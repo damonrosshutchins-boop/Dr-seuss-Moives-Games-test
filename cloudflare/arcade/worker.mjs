@@ -2253,6 +2253,42 @@ const SITE_MIRRORS = {
     ].join("; "),
     ads: /(?:googletagmanager|googlesyndication|doubleclick|google-analytics|cloudflareinsights|adservice|cookieyes|popads|propellerads|onclickads)/i
   },
+  // SillyOS is a whole desktop in one page: its shell, apps, games, themes and
+  // chat come from its own Cloudflare-hosted origin, which the relay's sockets
+  // cannot reach. Serving it from this route keeps the browser on this mirror.
+  // The UV bundle, bare-mux and libcurl transport it loads from the origin root
+  // are aliased so its proxy stack can start, and the app, game and theme paths
+  // it builds at runtime are sent back inside the route.
+  sillyos: {
+    root: "/approved-games/sillyos",
+    origin: "https://os.sillyprootsoda.com",
+    entry: "/",
+    navPaths: ["/app/", "/games/", "/themes/"],
+    // /games/ and /api/ are also on now.gg's root-path list; naming them here
+    // makes this page's referer win the claim, so its games and avatar URLs
+    // come back here instead of reaching now.gg.
+    aliases: ["/uv/", "/baremux/", "/libcurl/", "/games/", "/api/", "/blocklist.js"],
+    hosts: [],
+    // A desktop loads more than one page: themes from Google Fonts, pictures
+    // and media from user-chosen hosts, and its own Wisp endpoints for the
+    // built-in browser. The policy names those by scheme so the desktop works;
+    // it is a mirror, not an ad network, so nothing here is stripped.
+    policy: [
+      "default-src 'self' data: blob: https:",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https:",
+      "style-src 'self' 'unsafe-inline' https:",
+      "img-src 'self' data: blob: https:",
+      "font-src 'self' data: https:",
+      "media-src 'self' data: blob: https:",
+      "connect-src 'self' data: blob: https: ws: wss:",
+      "frame-src 'self' blob: https:",
+      "worker-src 'self' blob:",
+      "base-uri 'self'",
+      "form-action 'self' https:",
+      "object-src 'none'"
+    ].join("; "),
+    ads: /$^/
+  },
   // YouShows is a Next.js film and TV catalogue. Its page, its chunks and its own
   // catalogue API come back through this origin; the TMDB art it renders and the
   // players it embeds are named in the policy, while the ad, consent and metric
