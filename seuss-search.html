@@ -452,7 +452,7 @@
 <script type="module">
 // The ?v= keeps returning visitors off a cached copy of the client, so a new
 // search endpoint or transport change reaches them on the next load.
-import { browse, resolveTarget, relayEndpoint, relayHttpOrigin, readRelay, writeRelay, relayLabel, measureRelaySpeed, measureRelayPings, primeRelay } from "./search-client.js?v=13";
+import { browse, resolveTarget, searchFallbacks, isChallengePage, frameDestination, isRelayOrigin, relayEndpoint, readRelay, writeRelay, relayLabel, measureRelaySpeed, measureRelayPings, primeRelay } from "./search-client.js?v=16";
 
 const $ = id => document.getElementById(id);
 const hero = $("hero"), view = $("view"), frame = $("frame"), err = $("err");
@@ -494,7 +494,9 @@ function renderSpeed(active, rows) {
   speedBtn.textContent = text.pill;
   speedDetail.textContent = text.detail;
 
-  const cloudflare = rows.find(row => row.key === "cloudflare");
+  // The built-in relay is listed as "arcade"; "cloudflare" is the key for a
+  // custom Cloudflare URL. Both describe the Cloudflare pill.
+  const cloudflare = rows.find(row => row.key === "cloudflare") || rows.find(row => row.key === "arcade");
   cfBtn.dataset.quality = qualityOf(cloudflare ? cloudflare.ping : null);
   cfBtn.textContent = !cloudflare
     ? "Cloudflare · no URL"
@@ -538,22 +540,32 @@ function paintCachedSpeed() {
   return cached.at || 0;
 }
 async function testSpeed(mode = "auto") {
+  // A click while the periodic test is running used to start a second set of
+  // probes; the pills are already disabled and show the running test.
+  if (speedBtn.disabled) return;
   const full = mode === "click";
   speedBtn.disabled = true;
   cfBtn.disabled = true;
   speedBtn.textContent = relayLabel() + " · testing…";
   cfBtn.textContent = "Cloudflare · testing…";
-  const [result, rows] = await Promise.all([
-    measureRelaySpeed({ bytes: full ? 1200000 : mode === "refresh" ? 400000 : 0, pings: full ? 3 : 1 }),
-    measureRelayPings(full ? 2 : 1)
-  ]);
-  if (!full && result.mbps === null && lastSpeed) result.mbps = lastSpeed.mbps;
-  lastSpeed = result;
-  lastTest = Date.now();
-  try { localStorage.setItem(SPEED_KEY, JSON.stringify({ at: lastTest, result, rows })); } catch {}
-  renderSpeed(result, rows);
-  speedBtn.disabled = false;
-  cfBtn.disabled = false;
+  try {
+    const [result, rows] = await Promise.all([
+      measureRelaySpeed({ bytes: full ? 1200000 : mode === "refresh" ? 400000 : 0, pings: full ? 3 : 1 }),
+      measureRelayPings(full ? 2 : 1)
+    ]);
+    if (!full && result.mbps === null && lastSpeed) result.mbps = lastSpeed.mbps;
+    lastSpeed = result;
+    lastTest = Date.now();
+    try { localStorage.setItem(SPEED_KEY, JSON.stringify({ at: lastTest, result, rows })); } catch {}
+    renderSpeed(result, rows);
+  } catch (error) {
+    console.warn("[Seuss search] Speed test failed:", error);
+    speedDetail.textContent = "Could not measure this relay: " + (error?.message || error);
+  } finally {
+    // The pills must always become usable again, even when a measurement throws.
+    speedBtn.disabled = false;
+    cfBtn.disabled = false;
+  }
 }
 speedBtn.addEventListener("click", () => testSpeed("click"));
 cfBtn.addEventListener("click", () => testSpeed("click"));
@@ -575,7 +587,13 @@ function clearError() { $("errText").textContent = ""; err.classList.remove("on"
 // The address that failed is kept so the reader can retry the same page instead
 // of retyping it, which matters most when the failure is a relay hiccup.
 let lastRaw = "";
+let openToken = 0;
 $("errRetry").addEventListener("click", () => { if (lastRaw) open(lastRaw); });
+// The two frame modes need different grants: a proxied page must be able to open
+// a popup (search results do this constantly), while a direct relay mirror is
+// cross-origin and keeps the extra grant it already had.
+const PROXIED_SANDBOX = "allow-scripts allow-forms allow-same-origin allow-pointer-lock allow-modals allow-popups allow-downloads";
+const MIRROR_SANDBOX = PROXIED_SANDBOX + " allow-popups-to-escape-sandbox";
 // The proxied document is served from this page's own origin (Scramjet rewrites
 // it under a scramjet/ prefix), so its title can label the view bar; direct relay
 // mirrors are cross-origin and keep the hostname label.
@@ -585,69 +603,107 @@ function syncViewTitle() {
     if (title) viewTitle.textContent = title.length > 120 ? title.slice(0, 120) + "…" : title;
   } catch { /* cross-origin mirror */ }
 }
-frame.addEventListener("load", syncViewTitle);
+// A load event is the exact moment the frame's URL changed, so repaint both the
+// title and the address bar here instead of waiting for the next poll. The poll
+// only has to catch history changes that fire no load event.
+frame.addEventListener("load", () => { syncViewTitle(); paintDestination(); });
+// Following a link inside the proxied page changes the frame's URL without
+// calling open(), so the address bar is repainted from the frame's own location.
+// frameDestination() returns null for a cross-origin mirror, which leaves the
+// address that was just set alone.
+function paintDestination() {
+  if (!view.classList.contains("on")) return;
+  const destination = frameDestination(frame);
+  if (!destination || destination === addr.value) return;
+  addr.value = destination;
+  try {
+    const url = new URL(destination);
+    viewTitle.textContent = url.hostname + (url.pathname === "/" ? "" : url.pathname);
+  } catch { viewTitle.textContent = destination; }
+}
+setInterval(paintDestination, 900);
+// Keep the current query in the page URL, so a reload or a shared link reopens it
+// instead of dropping the reader back on an empty landing page.
+function rememberQuery(raw) {
+  try {
+    const url = new URL(location.href);
+    if (String(raw || "").trim()) url.searchParams.set("q", String(raw).trim());
+    else url.searchParams.delete("q");
+    url.searchParams.delete("url");
+    url.searchParams.delete("target");
+    history.replaceState(null, "", url);
+  } catch { /* file://, or a browser that refuses the update */ }
+}
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function open(raw) {
   let target;
   try { target = resolveTarget(raw); }
   catch (error) { showError(error.message); return; }
   lastRaw = raw;
+  const token = ++openToken;
+  const engines = searchFallbacks(raw);
+  const query = engines.length ? String(raw).trim() : "";
+  clearError();
+  hero.style.display = "none";
+  view.classList.add("on");
+  q.value = raw;
+  addr.value = target.href;
+  rememberQuery(raw);
+
   // The relay's own pages cannot be tunnelled by that same relay (the Wisp
   // handshake to its Cloudflare host fails with SSL 35), so a mirrored site is
   // framed directly instead of through Scramjet.
-  if (target.origin === relayHttpOrigin()) {
-    clearError();
-    hero.style.display = "none";
-    view.classList.add("on");
-    addr.value = target.href;
-    q.value = raw;
+  if (isRelayOrigin(target.href)) {
     viewTitle.textContent = target.hostname + (target.pathname === "/" ? "" : target.pathname);
     viewStage.textContent = "Direct relay mirror";
-    frame.setAttribute("sandbox", "allow-scripts allow-forms allow-same-origin allow-pointer-lock allow-modals allow-popups allow-downloads");
+    frame.setAttribute("sandbox", MIRROR_SANDBOX);
     frame.src = target.href;
     rememberRecent(target.href);
     return;
   }
-  clearError();
-  hero.style.display = "none";
-  view.classList.add("on");
-  addr.value = target.href;
-  q.value = raw;
-  viewTitle.textContent = target.hostname + (target.pathname === "/" ? "" : target.pathname);
-  viewStage.textContent = "Connecting to the relay…";
-  // Report real progress: the staged relay messages, a running clock, and the
-  // moment the proxied document actually loads.
+
+  viewTitle.textContent = query ? "Search: " + query : target.hostname + (target.pathname === "/" ? "" : target.pathname);
+  frame.setAttribute("sandbox", PROXIED_SANDBOX);
+  // Report real progress: the staged relay message stays beside a running clock,
+  // and the view only says "Loaded" once browse() has seen the document.
   const started = performance.now();
-  let finished = false;
   const elapsed = () => ((performance.now() - started) / 1000).toFixed(1);
-  const ticker = setInterval(() => {
-    if (!finished) viewStage.textContent = "Loading page… " + elapsed() + " s";
-  }, 250);
-  const stop = label => {
-    if (finished) return;
-    finished = true;
-    clearInterval(ticker);
-    frame.removeEventListener("load", onFrameLoad);
-    viewStage.textContent = label + " in " + elapsed() + " s";
-  };
-  const onFrameLoad = () => {
-    const src = frame.getAttribute("src") || "";
-    if (!src || src === "about:blank") return;
-    stop("Loaded");
-  };
-  frame.addEventListener("load", onFrameLoad);
+  let label = "Connecting to the relay…";
+  let finished = false;
+  const paint = () => { if (!finished) viewStage.textContent = label + " · " + elapsed() + " s"; };
+  const ticker = setInterval(paint, 250);
+  paint();
+  const stage = text => { label = text; paint(); };
   try {
-    await browse(frame, target.href, stage => { if (!finished) viewStage.textContent = stage; });
-    rememberRecent(target.href);
-    if (!finished) viewStage.textContent = "Page started… " + elapsed() + " s";
-  } catch (error) {
+    let result = null;
+    for (let attempt = 0; attempt < Math.max(1, engines.length); attempt++) {
+      const candidate = engines.length ? engines[attempt] : raw;
+      result = await browse(frame, candidate, stage);
+      if (token !== openToken) return;
+      if (!engines.length || attempt >= engines.length - 1) break;
+      if (!isChallengePage(result.state)) break;
+      stage("Search engine asked for a bot check · trying " + new URL(engines[attempt + 1]).hostname);
+      await sleep(500);
+      if (token !== openToken) return;
+    }
+    if (!result) throw new Error("The relay did not start.");
     finished = true;
-    clearInterval(ticker);
-    frame.removeEventListener("load", onFrameLoad);
+    paintDestination();
+    syncViewTitle();
+    const label = result.state.status === "loading" ? "Still loading"
+      : isChallengePage(result.state) ? "Loaded with a bot check" : "Loaded";
+    viewStage.textContent = label + " in " + elapsed() + " s";
+    rememberRecent(result.target.href);
+  } catch (error) {
+    if (token !== openToken) return;
     console.error(error);
     viewStage.textContent = "Failed after " + elapsed() + " s";
     showError("Could not open " + target.hostname + ": " + (error?.message || error) +
       " — check Settings → Relay if this keeps happening.");
+  } finally {
+    finished = true;
+    clearInterval(ticker);
   }
 }
 
@@ -713,7 +769,10 @@ $("chips").addEventListener("click", event => {
   if (button) open(button.dataset.go);
 });
 $("home").addEventListener("click", () => {
-  hero.style.display = ""; view.classList.remove("on"); clearError(); q.focus();
+  // Abandon any navigation still in flight, so its late result cannot pull the
+  // reader back into the view they just left.
+  openToken++;
+  hero.style.display = ""; view.classList.remove("on"); clearError(); rememberQuery(""); q.focus();
 });
 // Tab disguise. The disguise itself lives in cloak.js, which the arcade loads
 // too, so the tab stays cloaked when a game opens on that page. This half is
@@ -867,7 +926,7 @@ if (libraryGrid && Array.isArray(window.SEUSS_LIBRARY)) {
     tile.nameEl.replaceChildren(tile.label.slice(0, at), mark, tile.label.slice(at + needle.length));
   }
   function filterLibrary(raw) {
-    const tokens = raw.trim().toLowerCase().split(/s+/).filter(Boolean);
+    const tokens = raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
     let shown = 0;
     for (const tile of libraryTiles) {
       const keep = tokens.every(token => tile.hay.includes(token));

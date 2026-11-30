@@ -239,10 +239,21 @@ to confirm the new routes are actually serving.
 
 `seuss-search.html` and `search-client.js` are a search-driven browser on the same
 Scramjet runtime as the player, but with no destination allowlist: they open any
-http(s) page the relay can reach. Queries go to Bing (`https://www.bing.com/search?q=`), which renders through the
-relay; DuckDuckGo and Mojeek both answer proxied traffic with a block page. Anything
-that looks like a host opens directly. The page is published by the Pages build, served by `server.mjs` at
-`/seuss-search.html`, and linked from the library sidebar.
+http(s) page the relay can reach. Queries go to DuckDuckGo's HTML endpoint
+(`https://html.duckduckgo.com/html/?q=`), which answers with a server-rendered
+results page (its 202 status is normal and still carries results). Bing is tried
+automatically when DuckDuckGo returns a bot check instead of results. Anything
+that looks like a host opens directly. The page is published by the Pages build,
+served by `server.mjs` at `/seuss-search.html`, and linked from the library
+sidebar.
+
+Navigation is verified rather than assumed. Before each open the client probes
+its Scramjet route, re-runs the controller handshake when the browser has stopped
+the service worker, and retries once if GitHub Pages' 404 page arrives in place of
+the proxy; a page that still fails is reported instead of being shown as loaded.
+Links followed inside the proxied page update the address bar (the destination is
+decoded from the frame's Scramjet prefix), and the current query is kept in `?q=`
+so a reload or a shared link reopens it.
 
 Relay policy in `server.mjs`:
 

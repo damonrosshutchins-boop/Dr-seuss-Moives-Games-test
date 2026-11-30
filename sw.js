@@ -68,6 +68,8 @@
       console.error("Worker routing error:", error);
     }
   });
-  self.addEventListener("install", () => self.skipWaiting());
+  // waitUntil keeps the worker alive until skipWaiting settles; without it the
+  // browser may stop the worker mid-install and leave the old build controlling.
+  self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
   self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 })();

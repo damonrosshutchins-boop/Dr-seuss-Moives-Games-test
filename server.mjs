@@ -1233,8 +1233,12 @@ app.use("/utils/",express.static(dirOf("@mercuryworkshop/scramjet-utils")));
 app.use("/controller/",express.static(dirOf("@mercuryworkshop/scramjet-controller")));
 app.use("/libcurl/",express.static(dirOf("@mercuryworkshop/libcurl-transport")));
 app.use("/epoxy/",express.static(dirOf("@mercuryworkshop/epoxy-transport")));
+// The tab-disguise icons and the tab-away cover are public artwork, and the
+// search page and arcade both request them. They were only served by GitHub
+// Pages, so a local run logged a wall of 404s for images that are in the repo.
+app.use("/assets",express.static(path.join(process.cwd(),"assets")));
 // Publish only the frontend entrypoints, not server source or configuration files.
-for (const file of ["index.html","library.js","proxy-client.js","proxy-headers.js","proxy-politeness.js","proxy-fallback.js","sw.js","calls.js","calls.css","glass.css","arctic-tokens.css","arctic.css","cloak.js","blob-cloak.js","seuss-search.html","search-client.js"]) {
+for (const file of ["index.html","library.js","proxy-client.js","proxy-headers.js","proxy-politeness.js","proxy-fallback.js","sw.js","calls.js","calls.css","glass.css","arctic-tokens.css","arctic.css","cloak.js","blob-cloak.js","seuss-search.html","search-client.js","ares.html"]) {
  const route=file==="index.html"?"/":"/"+file;
  app.get(route,(req,res)=>res.sendFile(path.join(process.cwd(),file),{
   headers:{"Cache-Control":file==="index.html"?"no-cache":"no-store"}
@@ -1245,7 +1249,11 @@ server.on("upgrade",(req,socket,head)=>{
  try{
  const pathname=new URL(req.url??"/","http://localhost").pathname;
  const origin=req.headers.origin;
- const isOwnOrigin=typeof origin==="string"&&origin===("https://"+req.headers.host);
+ // The server's own origin is http when it runs directly on a laptop and https
+ // behind a TLS-terminating host, so accept either scheme for its own host.
+ // Comparing only https made the default loopback relay unreachable at
+ // http://localhost:10000, which is exactly where the search page uses it.
+ const isOwnOrigin=typeof origin==="string"&&(origin==="https://"+req.headers.host||origin==="http://"+req.headers.host);
  if(pathname!=="/wisp/"||typeof origin!=="string"||(!allowedOrigin.has(origin)&&!isOwnOrigin)){socket.destroy();return;}
  req.url=pathname;wisp.routeRequest(req,socket,head);
  }catch{socket.destroy();}

@@ -1,0 +1,6 @@
+# The Horizon game is committed as 12 byte-exact chunks of one standalone HTML
+# file, and the build verifies their SHA-256 before publishing. They are data,
+# not source: Git must never convert their line endings, or a Windows checkout
+# (core.autocrlf=true) changes the bytes and the build stops with an integrity
+# mismatch even though the committed file is correct.
+games/horizon/parts/* -text

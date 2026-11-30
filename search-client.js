@@ -57,16 +57,29 @@ function pickEndpoint() {
 
 const endpoint = pickEndpoint();
 export const relaySource = onLoopback && endpoint === loopbackEndpoint ? "local" : "remote";
-// DuckDuckGo's HTML endpoint rather than the main duckduckgo.com app: it answers
-// with a plain results page instead of a JavaScript shell that has to boot inside
-// the proxied frame, and the app endpoint replies to relay traffic with a bot
-// challenge (HTTP 202) where this one still returns results.
-const SEARCH_ENDPOINT = "https://html.duckduckgo.com/html/?q=";
+// DuckDuckGo's HTML endpoint is the default: it answers with a plain, server-
+// rendered results page instead of a JavaScript shell that has to boot inside
+// the proxied frame. Its 202 status is normal for this endpoint and still
+// carries results. Bing is the second URL because a relay's shared egress
+// address can be challenged by either engine; the page then tries the next one
+// instead of leaving the reader on the challenge.
+const SEARCH_ENGINES = [
+  { name: "DuckDuckGo", base: "https://html.duckduckgo.com/html/?q=" },
+  { name: "Bing", base: "https://www.bing.com/search?q=" }
+];
+const SEARCH_ENDPOINT = SEARCH_ENGINES[0].base;
 const MAX_STARTUP_MS = 20000;
+const ROUTE_PROBE_MS = 2500;
+const PAGE_WAIT_MS = 20000;
 let controller;
 let initialization;
 let frame;
+let activeWorker;
 let keepAlive;
+// One frame handle per iframe element, as the player does. Scramjet stamps a
+// handle's routing prefix when the handle is created, and a second handle for
+// the same element produces requests that match no frame.
+let frameHandle = null, frameElement = null, frameController = null;
 
 // Browsers stop an idle service worker after ~30s and the relay registry lives
 // inside it, so routing silently falls through to the host until something
@@ -102,6 +115,22 @@ export function relayLabelOf(url) {
 }
 
 export function relayLabel() { return relayLabelOf(endpoint); }
+
+// True for a page served by any relay this browser knows about, not just the one
+// currently selected. A relay cannot tunnel its own HTTP(S) origin, so those
+// pages are framed directly; checking only the active relay missed the default
+// Cloudflare mirrors whenever the loopback or a custom relay was in use.
+export function isRelayOrigin(value) {
+  try {
+    const origin = new URL(value).origin;
+    return relayCandidates().some(candidate => {
+      try { return new URL(candidate.endpoint.replace(/^ws/, "http")).origin === origin; }
+      catch { return false; }
+    });
+  } catch {
+    return false;
+  }
+}
 
 // Every relay this browser has configured, so an override and the default can
 // be compared side by side instead of only seeing the one currently selected.
@@ -170,7 +199,15 @@ export async function measureRelaySpeed({ pings = 3, bytes = 1200000 } = {}) {
   if (bytes > 0) {
     try {
       const started = performance.now();
-      const response = await fetch(relayHttpOrigin() + "/speedtest?bytes=" + bytes, { cache: "no-store" });
+      // A relay that accepts the request but never finishes would otherwise
+      // leave both speed pills disabled with no way to retry.
+      const response = await fetch(relayHttpOrigin() + "/speedtest?bytes=" + bytes, {
+        cache: "no-store",
+        signal: typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+          ? AbortSignal.timeout(12000)
+          : undefined
+      });
+      if (!response.ok) throw new Error("speedtest answered HTTP " + response.status);
       const payload = await response.arrayBuffer();
       const seconds = (performance.now() - started) / 1000;
       if (payload.byteLength > 0 && seconds > 0) mbps = (payload.byteLength * 8) / 1e6 / seconds;
@@ -183,13 +220,26 @@ export function searchUrl(query) {
   return SEARCH_ENDPOINT + encodeURIComponent(String(query || "").trim());
 }
 
+// A bare host or IP, optionally with a port, path, query or fragment.
+function looksLikeAddress(value) {
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+(?::\d+)?([/?#]|$)/i.test(value);
+}
+
+// Every engine URL for a plain-text query, in the order they should be tried.
+// A full URL or a bare host returns an empty list, because those open directly.
+export function searchFallbacks(raw) {
+  const value = String(raw || "").trim();
+  if (!value || /^https?:\/\//i.test(value)) return [];
+  if (!/\s/.test(value) && looksLikeAddress(value)) return [];
+  return SEARCH_ENGINES.map(engine => engine.base + encodeURIComponent(value));
+}
+
 // "cats" searches, "example.com" opens a site, and a full URL is used as-is.
 export function resolveTarget(raw) {
   const value = String(raw || "").trim();
   if (!value) throw new Error("Type a search or a URL first.");
   if (/^https?:\/\//i.test(value)) return new URL(value);
-  const looksLikeHost = /^[a-z0-9-]+(\.[a-z0-9-]+)+(?::\d+)?([/?#]|$)/i.test(value);
-  if (looksLikeHost && !/\s/.test(value)) return new URL("https://" + value);
+  if (!/\s/.test(value) && looksLikeAddress(value)) return new URL("https://" + value);
   return new URL(searchUrl(value));
 }
 
@@ -264,6 +314,7 @@ async function createController(onStage) {
   await timeout(navigator.serviceWorker.ready, "Service-worker activation");
   const worker = registration.active || (await navigator.serviceWorker.getRegistration(base))?.active;
   if (!worker) throw new Error("Service worker is not active; reload the page and try again.");
+  activeWorker = worker;
   report("Checking service-worker runtime…", onStage);
   await checkWorker(worker);
   keepWorkerWarm(worker);
@@ -312,6 +363,143 @@ async function createController(onStage) {
   return instance;
 }
 
+function frameHandleFor(instance, iframe) {
+  if (!frameHandle || frameElement !== iframe || frameController !== instance) {
+    frameHandle = instance.createFrame(iframe);
+    frameElement = iframe;
+    frameController = instance;
+  }
+  return frameHandle;
+}
+function documentUrl(iframe) {
+  try { return iframe.contentDocument?.URL || ""; } catch { return ""; }
+}
+// A document served by the static host instead of by Scramjet is a lost route:
+// it has no Scramjet runtime, and GitHub Pages answers with its own 404 page.
+function readFrame(iframe) {
+  try {
+    const doc = iframe.contentDocument;
+    if (!doc) return { status: "loading", title: "", text: "" };
+    const title = (doc.title || "").trim();
+    const text = (doc.body?.textContent || "").replace(/\s+/g, " ").trim();
+    if (doc.readyState !== "complete")
+      return { status: "loading", title, text: text.slice(0, 400) };
+    // Every proxied HTML document carries Scramjet's runtime, which Scramjet
+    // injects before the page's own scripts. A text/html document without it
+    // was served by the static host instead of the proxy: its 404 page, an
+    // error page, or the worker's failure document. Images, PDFs and other
+    // raw proxied files have no runtime either and are not HTML, so they stay
+    // loaded.
+    const unproxied = !doc.defaultView?.$scramjet;
+    if (unproxied && /^text\/html/i.test(doc.contentType || "") && !/^about:blank/i.test(doc.URL || ""))
+      return { status: "failed", title, text: text.slice(0, 400) };
+    return { status: "loaded", title, text: text.slice(0, 400) };
+  } catch {
+    return { status: "unknown", title: "", text: "" };
+  }
+}
+// Resolves with the state of the document that replaces `previous`, or with the
+// current state when the wait runs out. The waiter starts before navigation, so
+// a fast response cannot fire a load event with no listener attached.
+function waitForFrame(iframe, previous, ms) {
+  return new Promise(resolve => {
+    let settled = false;
+    let poll, timer;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearInterval(poll);
+      clearTimeout(timer);
+      try { iframe.removeEventListener("load", onLoad); } catch {}
+      resolve(readFrame(iframe));
+    };
+    const inspect = () => {
+      const url = documentUrl(iframe);
+      if (!url || url === previous?.url) return;
+      if (readFrame(iframe).status !== "loading") finish();
+    };
+    const onLoad = () => setTimeout(() => {
+      if (iframe.contentDocument === previous?.doc) return;
+      finish();
+    }, 60);
+    poll = setInterval(inspect, 150);
+    timer = setTimeout(finish, ms);
+    iframe.addEventListener("load", onLoad);
+    inspect();
+  });
+}
+async function navigate(handle, iframe, target) {
+  const previous = { doc: iframe.contentDocument, url: documentUrl(iframe) };
+  const waiting = waitForFrame(iframe, previous, PAGE_WAIT_MS);
+  handle.go(target.href);
+  return waiting;
+}
+// The routing table lives in the service worker, which the browser stops after
+// about 30 idle seconds. A navigation without a route lands on the static host's
+// 404 page, so prove the route (or restore it) before navigating.
+async function probeRouting(prefix) {
+  try {
+    const response = await fetch(new URL(prefix + "route-check", location.href).href, {
+      cache: "no-store",
+      signal: typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+        ? AbortSignal.timeout(ROUTE_PROBE_MS)
+        : undefined
+    });
+    // A routed request is answered by the worker (a 500 for an unknown frame); a
+    // 404 comes from the static host, which means the worker is not routing.
+    return response.status !== 404;
+  } catch {
+    return false;
+  }
+}
+async function ensureRouting(instance, prefix, onStage) {
+  if (await probeRouting(prefix)) return true;
+  report("Waking the relay route…", onStage);
+  for (let attempt = 0; attempt < 12; attempt++) {
+    // Re-running the controller handshake both wakes a stopped worker and
+    // restores this page's frame prefix in its routing table.
+    try {
+      if (typeof instance.setupMessagePort === "function") instance.setupMessagePort();
+      else activeWorker?.postMessage("seuss-keepalive");
+    } catch (error) {
+      console.warn("[Seuss search] Route handshake failed:", error);
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+    if (await probeRouting(prefix)) return true;
+  }
+  return false;
+}
+function frameFailure(state) {
+  const detail = String(state?.text || "").slice(0, 160).trim();
+  return detail
+    ? "The relay could not load this page: " + detail
+    : "The relay could not load this page. Try Reload, or open another destination.";
+}
+// Search engines answer a relay's shared egress address with a bot check before
+// they answer with results. These are the phrases those pages open with; a
+// results page's snippets sit much further down, so only the opening is read.
+const CHALLENGE_TEXT = /unusual traffic|verify you are human|complete the following challenge|bots use duckduckgo|checking your browser|enable javascript and cookies to continue|just a moment/i;
+export function isChallengePage(state) {
+  if (!state || state.status !== "loaded") return false;
+  return CHALLENGE_TEXT.test((state.title || "") + " " + String(state.text || "").slice(0, 240));
+}
+// The proxied document is served from this origin under the frame's Scramjet
+// prefix, so its own URL can be recovered when a link inside the page navigates.
+export function frameDestination(iframe) {
+  try {
+    if (!frameHandle || frameElement !== iframe) return null;
+    const href = iframe.contentWindow.location.href;
+    if (!href.startsWith(location.origin)) return null;
+    const prefix = frameHandle.prefix;
+    const at = prefix ? href.indexOf(prefix) : -1;
+    if (at < 0) return null;
+    const decoded = decodeURIComponent(href.slice(at + prefix.length).split("#")[0]);
+    return /^https?:\/\//i.test(decoded) ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function browse(iframe, raw, onStage) {
   const target = resolveTarget(raw);
   if (target.protocol !== "https:" && target.protocol !== "http:")
@@ -326,19 +514,23 @@ export async function browse(iframe, raw, onStage) {
     }).finally(() => { initialization = undefined; });
     await initialization;
   }
+  const handle = frameHandleFor(controller, iframe);
+  const prefix = handle.prefix || controller.prefix || (base + "scramjet/");
+  await ensureRouting(controller, prefix, onStage);
   report("Opening page…", onStage);
-  if (!frame) frame = controller.createFrame(iframe);
-  try {
-    await timeout(Promise.resolve(frame.go(target.href)), "Starting page");
-  } catch (error) {
-    // A wisp socket that drops during the request usually recovers on the second
-    // attempt, and the controller is already up, so retrying costs one request
-    // instead of making the reader type the address again.
-    report("First attempt failed, retrying…", onStage);
-    await new Promise(resolve => setTimeout(resolve, 700));
-    await timeout(Promise.resolve(frame.go(target.href)), "Starting page");
+  let state = await navigate(handle, iframe, target);
+  if (state.status === "failed") {
+    // The route can still be lost between the probe and the navigation; one
+    // repair and one retry recovers it. A destination that still fails is
+    // reported instead of being left on a 404 page.
+    report("Relay route was lost · retrying", onStage);
+    if (!await ensureRouting(controller, prefix, onStage))
+      throw new Error("The relay route could not be restored. Reload the page and try again.");
+    state = await navigate(handle, iframe, target);
+    if (state.status === "failed") throw new Error(frameFailure(state));
   }
-  return target;
+  frame = handle;
+  return { target, state };
 }
 
 export function currentFrame() {
