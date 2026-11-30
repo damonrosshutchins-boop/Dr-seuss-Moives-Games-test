@@ -51,6 +51,9 @@ export function readRelay() {
 function normalizedRelay(value) {
   let url;
   try { url = new URL(String(value || "").trim()); } catch { return null; }
+  // A URL that carries credentials would store and display a password in the
+  // footer and the settings field; a Wisp endpoint never needs one.
+  if (url.username || url.password) return null;
   const loopback = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname);
   if (url.protocol === "https:") url.protocol = "wss:";
   else if (url.protocol === "http:" && loopback) url.protocol = "ws:";
@@ -501,11 +504,12 @@ export function frameFailure(state) {
 // cannot be the only guard. When the worker was stopped, that navigation lands
 // on the static host's 404; re-prove the route and reload the same proxied
 // address, which now matches a frame route and returns the real page.
-export async function recoverFrame(iframe, onStage) {
+export async function recoverFrame(iframe, onStage, isCurrent = () => true) {
   if (!controller || frameElement !== iframe) return null;
   const prefix = frameHandle?.prefix || controller.prefix || (base + "scramjet/");
   report("Reconnecting the relay route…", onStage);
-  if (!await ensureRouting(controller, prefix, onStage)) return null;
+  if (!await ensureRouting(controller, prefix, onStage) || !isCurrent()) return null;
+  let settle;
   const loaded = new Promise(resolve => {
     let settled = false;
     let timer;
@@ -519,17 +523,23 @@ export async function recoverFrame(iframe, onStage) {
     const onLoad = () => setTimeout(finish, 80);
     timer = setTimeout(finish, PAGE_WAIT_MS);
     iframe.addEventListener("load", onLoad);
+    settle = finish;
   });
+  // A newer open may have claimed the frame while the route was repaired.
+  if (!isCurrent()) { settle(); return null; }
+  let reloaded = true;
   try { iframe.contentWindow.location.reload(); }
-  catch { return null; }
+  catch { reloaded = false; }
+  if (!reloaded) { settle(); return null; }
   await loaded;
+  if (!isCurrent()) return null;
   // Give the repaired document a moment to finish parsing before reporting.
   for (let i = 0; i < 50; i++) {
     const state = readFrame(iframe);
     if (state.status !== "loading") return state;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  return readFrame(iframe);
+  return isCurrent() ? readFrame(iframe) : null;
 }
 // Search engines answer a relay's shared egress address with a bot check before
 // they answer with results. These are the phrases those pages open with; a

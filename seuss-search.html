@@ -611,7 +611,7 @@ function syncViewTitle() {
 // A load event is the exact moment the frame's URL changed, so repaint both the
 // title and the address bar here instead of waiting for the next poll. The poll
 // only has to catch history changes that fire no load event.
-let browsing = false, recovering = false;
+let browsingToken = 0, recovering = false;
 frame.addEventListener("load", () => { syncViewTitle(); paintDestination(); recoverLostFrame(); });
 // Following a link inside the proxied page changes the frame's URL without
 // calling open(), so the address bar is repainted from the frame's own location.
@@ -635,7 +635,7 @@ setInterval(paintDestination, 900);
 // used; browse() only guards navigations the page starts. Check every landed
 // document, and repair a static-host 404 instead of leaving it on screen.
 async function recoverLostFrame() {
-  if (browsing || recovering || !view.classList.contains("on")) return;
+  if (browsingToken === openToken || recovering || !view.classList.contains("on")) return;
   if (frameState(frame).status !== "failed") return;
   recovering = true;
   const token = openToken;
@@ -643,7 +643,7 @@ async function recoverLostFrame() {
   try {
     const repaired = await recoverFrame(frame, text => {
       if (token === openToken) viewStage.textContent = text;
-    });
+    }, () => token === openToken);
     if (token !== openToken) return;
     if (!repaired) throw new Error("The relay route could not be restored. Reload the page and try again.");
     if (repaired.status === "failed") throw new Error(frameFailure(repaired));
@@ -651,7 +651,10 @@ async function recoverLostFrame() {
     paintDestination();
     viewStage.textContent = repaired.status === "loading" ? "Reconnected · still loading" : "Reconnected";
   } catch (error) {
-    if (token === openToken) showError(error?.message || String(error));
+    if (token === openToken) {
+      viewStage.textContent = "Reconnect failed";
+      showError(error?.message || String(error));
+    }
   } finally {
     recovering = false;
   }
@@ -717,7 +720,7 @@ async function open(raw) {
   const ticker = setInterval(paint, 250);
   paint();
   const stage = text => { label = text; paint(); };
-  browsing = true;
+  browsingToken = token;
   try {
     let result = null;
     for (let attempt = 0; attempt < Math.max(1, engines.length); attempt++) {
@@ -745,7 +748,7 @@ async function open(raw) {
     showError("Could not open " + target.hostname + ": " + (error?.message || error) +
       " — check Settings → Relay if this keeps happening.");
   } finally {
-    browsing = false;
+    if (browsingToken === token) browsingToken = 0;
     finished = true;
     clearInterval(ticker);
   }
