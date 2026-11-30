@@ -31,17 +31,26 @@ const onLoopback = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 const loopbackEndpoint = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/";
 
 export function readRelay() {
-  let stored = {};
-  try { stored = JSON.parse(localStorage.getItem(RELAY_KEY) || "{}") || {}; } catch { stored = {}; }
+  let raw = null, stored = {};
+  try { raw = localStorage.getItem(RELAY_KEY); stored = JSON.parse(raw || "{}") || {}; } catch { stored = {}; }
   // "render" and "cloudflare" are the older stored names for the same relay.
   const mode = ["arcade", "render", "cloudflare", "custom"].includes(stored.mode) ? stored.mode : null;
-  return {
+  // Older builds stored raw input, including URLs with credentials. Return only
+  // a normalized endpoint so Settings can never display a stored password.
+  const relay = {
     mode: mode === "render" || mode === "cloudflare" ? "arcade" : mode,
-    cloudflare: typeof stored.cloudflare === "string" && stored.cloudflare.trim()
-      ? stored.cloudflare.trim()
+    cloudflare: typeof stored.cloudflare === "string"
+      ? normalizedRelay(stored.cloudflare) || ARCADE_ENDPOINT
       : ARCADE_ENDPOINT,
-    custom: typeof stored.custom === "string" ? stored.custom.trim() : ""
+    custom: typeof stored.custom === "string" ? normalizedRelay(stored.custom) || "" : ""
   };
+  // A legacy value that no longer passes the check is not used or shown, so
+  // rewrite the record instead of leaving a password in localStorage forever.
+  try {
+    if (raw && (stored.custom !== relay.custom || stored.cloudflare !== relay.cloudflare || stored.mode !== relay.mode))
+      localStorage.setItem(RELAY_KEY, JSON.stringify(relay));
+  } catch { /* private mode */ }
+  return relay;
 }
 
 // The relay socket carries every proxied page and its cookies, and its Wisp
@@ -581,13 +590,7 @@ export async function browse(iframe, raw, onStage, isCurrent = () => true) {
   if (!navigator.serviceWorker)
     throw new Error("This browser does not support service workers, which the relay needs.");
 
-  if (!controller) {
-    if (!initialization) initialization = createController(onStage).then(value => {
-      controller = value;
-      return value;
-    }).finally(() => { initialization = undefined; });
-    await initialization;
-  }
+  await ensureController(onStage);
   const handle = frameHandleFor(controller, iframe);
   const prefix = handle.prefix || controller.prefix || (base + "scramjet/");
   await ensureRouting(controller, prefix, onStage);
@@ -640,16 +643,24 @@ export function preconnectRelay() {
   } catch { /* hints are optional */ }
 }
 
+// One controller per page, whether a search or the idle warm-up starts it. Two
+// separate starts raced on ?q= loads and created two Wisp transports and two
+// worker registrations for the same frame.
+function ensureController(onStage) {
+  if (controller) return Promise.resolve(controller);
+  if (!initialization) initialization = createController(onStage).then(value => {
+    controller = value;
+    return value;
+  }).finally(() => { initialization = undefined; });
+  return initialization;
+}
+
 let priming;
 export function primeRelay() {
   preconnectRelay();
-  if (controller) return Promise.resolve(controller);
   if (!navigator.serviceWorker) return Promise.resolve(null);
   if (!priming) {
-    priming = createController(() => {}).then(value => {
-      controller = value;
-      return value;
-    }).catch(error => {
+    priming = ensureController(() => {}).catch(error => {
       console.info("[Seuss search] Warm-up skipped:", error?.message || error);
       return null;
     }).finally(() => { priming = undefined; });
