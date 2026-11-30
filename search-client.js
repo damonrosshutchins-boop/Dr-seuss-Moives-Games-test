@@ -44,14 +44,33 @@ export function readRelay() {
   };
 }
 
+// The relay socket carries every proxied page and its cookies, and its Wisp
+// transport is plaintext when the URL is ws://. A plaintext endpoint is only
+// acceptable on loopback; https/http input is upgraded rather than used raw.
+// Values stored by older builds are normalized here too, not just on save.
+function normalizedRelay(value) {
+  let url;
+  try { url = new URL(String(value || "").trim()); } catch { return null; }
+  const loopback = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname);
+  if (url.protocol === "https:") url.protocol = "wss:";
+  else if (url.protocol === "http:" && loopback) url.protocol = "ws:";
+  if (url.protocol === "wss:") return url.href;
+  if (url.protocol === "ws:" && loopback) return url.href;
+  return null;
+}
+
 export function writeRelay(next) {
-  try { localStorage.setItem(RELAY_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+  const clean = { ...next };
+  if ("custom" in clean) clean.custom = normalizedRelay(clean.custom) || "";
+  if ("cloudflare" in clean) clean.cloudflare = normalizedRelay(clean.cloudflare) || ARCADE_ENDPOINT;
+  try { localStorage.setItem(RELAY_KEY, JSON.stringify(clean)); } catch { /* private mode */ }
 }
 
 function pickEndpoint() {
   const relay = readRelay();
-  if (relay.mode === "arcade" && relay.cloudflare) return relay.cloudflare;
-  if (relay.mode === "custom" && relay.custom) return relay.custom;
+  const custom = normalizedRelay(relay.custom);
+  if (relay.mode === "arcade") return normalizedRelay(relay.cloudflare) || ARCADE_ENDPOINT;
+  if (relay.mode === "custom" && custom) return custom;
   return onLoopback ? loopbackEndpoint : ARCADE_ENDPOINT;
 }
 
@@ -136,10 +155,12 @@ export function isRelayOrigin(value) {
 // be compared side by side instead of only seeing the one currently selected.
 export function relayCandidates() {
   const relay = readRelay();
+  const cloudflare = normalizedRelay(relay.cloudflare);
+  const custom = normalizedRelay(relay.custom);
   const list = [{ key: "arcade", name: "Cloudflare", endpoint: ARCADE_ENDPOINT }];
-  if (relay.cloudflare && relay.cloudflare !== ARCADE_ENDPOINT)
-    list.push({ key: "cloudflare", name: "Cloudflare", endpoint: relay.cloudflare });
-  if (relay.custom) list.push({ key: "custom", name: relayLabelOf(relay.custom), endpoint: relay.custom });
+  if (cloudflare && cloudflare !== ARCADE_ENDPOINT)
+    list.push({ key: "cloudflare", name: "Cloudflare", endpoint: cloudflare });
+  if (custom) list.push({ key: "custom", name: relayLabelOf(custom), endpoint: custom });
   if (onLoopback) list.push({ key: "local", name: "Local", endpoint: loopbackEndpoint });
   const seen = new Set();
   return list
@@ -469,11 +490,46 @@ async function ensureRouting(instance, prefix, onStage) {
   }
   return false;
 }
-function frameFailure(state) {
+export function frameFailure(state) {
   const detail = String(state?.text || "").slice(0, 160).trim();
   return detail
     ? "The relay could not load this page: " + detail
     : "The relay could not load this page. Try Reload, or open another destination.";
+}
+
+// A frame can navigate on its own (a link, Back/Forward, or Reload), so browse()
+// cannot be the only guard. When the worker was stopped, that navigation lands
+// on the static host's 404; re-prove the route and reload the same proxied
+// address, which now matches a frame route and returns the real page.
+export async function recoverFrame(iframe, onStage) {
+  if (!controller || frameElement !== iframe) return null;
+  const prefix = frameHandle?.prefix || controller.prefix || (base + "scramjet/");
+  report("Reconnecting the relay route…", onStage);
+  if (!await ensureRouting(controller, prefix, onStage)) return null;
+  const loaded = new Promise(resolve => {
+    let settled = false;
+    let timer;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { iframe.removeEventListener("load", onLoad); } catch {}
+      resolve();
+    };
+    const onLoad = () => setTimeout(finish, 80);
+    timer = setTimeout(finish, PAGE_WAIT_MS);
+    iframe.addEventListener("load", onLoad);
+  });
+  try { iframe.contentWindow.location.reload(); }
+  catch { return null; }
+  await loaded;
+  // Give the repaired document a moment to finish parsing before reporting.
+  for (let i = 0; i < 50; i++) {
+    const state = readFrame(iframe);
+    if (state.status !== "loading") return state;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return readFrame(iframe);
 }
 // Search engines answer a relay's shared egress address with a bot check before
 // they answer with results. These are the phrases those pages open with; a
@@ -483,6 +539,10 @@ export function isChallengePage(state) {
   if (!state || state.status !== "loaded") return false;
   return CHALLENGE_TEXT.test((state.title || "") + " " + String(state.text || "").slice(0, 240));
 }
+// Scramjet marks rewritten links with its own routing parameters; they are
+// transport details, not part of the destination, and leaving them in makes a
+// copied address wrong and carries the source page along with it.
+const SCRAMJET_PARAMS = new Set(["$rfp", "$rfs", "$module", "$tf", "$pf", "$iframe", "$mode", "$cred", "$dest", "$io", "$fs", "$csr", "$fakedataurl"]);
 // The proxied document is served from this origin under the frame's Scramjet
 // prefix, so its own URL can be recovered when a link inside the page navigates.
 export function frameDestination(iframe) {
@@ -493,14 +553,18 @@ export function frameDestination(iframe) {
     const prefix = frameHandle.prefix;
     const at = prefix ? href.indexOf(prefix) : -1;
     if (at < 0) return null;
-    const decoded = decodeURIComponent(href.slice(at + prefix.length).split("#")[0]);
-    return /^https?:\/\//i.test(decoded) ? decoded : null;
+    const url = new URL(decodeURIComponent(href.slice(at + prefix.length).split("#")[0]));
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    for (const key of [...url.searchParams.keys()])
+      if (SCRAMJET_PARAMS.has(key)) url.searchParams.delete(key);
+    return url.href;
   } catch {
     return null;
   }
 }
+export function frameState(iframe) { return readFrame(iframe); }
 
-export async function browse(iframe, raw, onStage) {
+export async function browse(iframe, raw, onStage, isCurrent = () => true) {
   const target = resolveTarget(raw);
   if (target.protocol !== "https:" && target.protocol !== "http:")
     throw new Error("Only http and https pages can be opened.");
@@ -517,15 +581,19 @@ export async function browse(iframe, raw, onStage) {
   const handle = frameHandleFor(controller, iframe);
   const prefix = handle.prefix || controller.prefix || (base + "scramjet/");
   await ensureRouting(controller, prefix, onStage);
+  // A newer open may have claimed the frame while this one waited for the route.
+  if (!isCurrent()) return { target, state: { status: "cancelled", title: "", text: "" } };
   report("Opening page…", onStage);
   let state = await navigate(handle, iframe, target);
   if (state.status === "failed") {
     // The route can still be lost between the probe and the navigation; one
     // repair and one retry recovers it. A destination that still fails is
     // reported instead of being left on a 404 page.
+    if (!isCurrent()) return { target, state };
     report("Relay route was lost · retrying", onStage);
     if (!await ensureRouting(controller, prefix, onStage))
       throw new Error("The relay route could not be restored. Reload the page and try again.");
+    if (!isCurrent()) return { target, state };
     state = await navigate(handle, iframe, target);
     if (state.status === "failed") throw new Error(frameFailure(state));
   }

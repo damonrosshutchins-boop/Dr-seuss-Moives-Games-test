@@ -252,8 +252,10 @@ its Scramjet route, re-runs the controller handshake when the browser has stoppe
 the service worker, and retries once if GitHub Pages' 404 page arrives in place of
 the proxy; a page that still fails is reported instead of being shown as loaded.
 Links followed inside the proxied page update the address bar (the destination is
-decoded from the frame's Scramjet prefix), and the current query is kept in `?q=`
-so a reload or a shared link reopens it.
+decoded from the frame's Scramjet prefix and stripped of Scramjet's own routing
+parameters), and a navigation the page did not start — a result link, Back, or
+Reload — gets the same route check and repair before a 404 is left on screen. The
+current query is kept in `?q=` so a reload or a shared link reopens it.
 
 Relay policy in `server.mjs`:
 
@@ -277,7 +279,9 @@ The ⚙ button opens Settings on `seuss-search.html`:
   `localStorage` as `seuss-bg` and swapped live, without a reload.
 - **Relay**: Cloudflare (default), Cloudflare, or a custom `wss://…/wisp/` URL.
   Stored as `seuss-relay`; applying reloads the page because the transport is
-  bound to one endpoint at startup. On `localhost` the page defaults to the relay
+  bound to one endpoint at startup. The URL is normalized on save and on load:
+  `https` becomes `wss`, and plaintext `ws`/`http` is accepted only on loopback,
+  because that socket carries every proxied page. On `localhost` the page defaults to the relay
   `server.mjs` serves on the same origin.
 - **🎮 Library** in the top bar (and the brand mark, and the footer link) returns
   to the arcade catalogue.

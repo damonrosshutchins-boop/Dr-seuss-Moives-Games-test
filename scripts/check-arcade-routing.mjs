@@ -90,7 +90,7 @@ for(const [label,source,required] of [
   ["Cloudflare relay policy",arcadeWorker,["isPrivateHost","connect({ hostname: host, port })","function denyOrigin","ALLOW_PRIVATE_IPS","const SELF_ORIGIN"]],
   // The search client navigates through a frame handle it owns, and a lost route
   // must be probed and repaired before the reader sees a static-host 404.
-  ["Seuss Search v2 client",searchClient,["wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/",".go(target.href)","html.duckduckgo.com/html/?q=","Only http and https pages","browserLikeTransport","politeTransport","probeRouting","setupMessagePort","frameDestination"]],
+  ["Seuss Search v2 client",searchClient,["wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/",".go(target.href)","html.duckduckgo.com/html/?q=","Only http and https pages","browserLikeTransport","politeTransport","probeRouting","setupMessagePort","recoverFrame","normalizedRelay","SCRAMJET_PARAMS","frameDestination"]],
   ["Rate-limit politeness",politeness,["429","503","retry-after","politeTransport"]],
   ["Blank disguise full screen",cloak,["requestFullscreen","exitFullscreen","fullscreenchange","userActivation","focusIsInOwnFrame","FRAME_FOCUS_MS"]],
   // The blob:null tab only works if its launcher stays inside a sandboxed frame

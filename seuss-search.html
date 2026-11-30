@@ -452,7 +452,7 @@
 <script type="module">
 // The ?v= keeps returning visitors off a cached copy of the client, so a new
 // search endpoint or transport change reaches them on the next load.
-import { browse, resolveTarget, searchFallbacks, isChallengePage, frameDestination, isRelayOrigin, relayEndpoint, readRelay, writeRelay, relayLabel, measureRelaySpeed, measureRelayPings, primeRelay } from "./search-client.js?v=16";
+import { browse, resolveTarget, searchFallbacks, isChallengePage, frameDestination, frameState, recoverFrame, frameFailure, isRelayOrigin, relayEndpoint, readRelay, writeRelay, relayLabel, measureRelaySpeed, measureRelayPings, primeRelay } from "./search-client.js?v=17";
 
 const $ = id => document.getElementById(id);
 const hero = $("hero"), view = $("view"), frame = $("frame"), err = $("err");
@@ -579,6 +579,11 @@ void primeRelay().finally(() => {
 setInterval(() => { if (!document.hidden) testSpeed("auto"); }, 300000);
 
 function showError(message) {
+  // The error card lives inside the view, so an error raised before the first
+  // navigation (an invalid address typed on the landing page) has to bring the
+  // view on screen, or the reader sees a button that does nothing.
+  hero.style.display = "none";
+  view.classList.add("on");
   $("errText").textContent = message;
   err.classList.add("on");
   $("errRetry").hidden = !lastRaw;
@@ -606,13 +611,17 @@ function syncViewTitle() {
 // A load event is the exact moment the frame's URL changed, so repaint both the
 // title and the address bar here instead of waiting for the next poll. The poll
 // only has to catch history changes that fire no load event.
-frame.addEventListener("load", () => { syncViewTitle(); paintDestination(); });
+let browsing = false, recovering = false;
+frame.addEventListener("load", () => { syncViewTitle(); paintDestination(); recoverLostFrame(); });
 // Following a link inside the proxied page changes the frame's URL without
 // calling open(), so the address bar is repainted from the frame's own location.
 // frameDestination() returns null for a cross-origin mirror, which leaves the
 // address that was just set alone.
 function paintDestination() {
   if (!view.classList.contains("on")) return;
+  // A focused address bar belongs to the reader: the poll must not overwrite a
+  // draft that is still being typed.
+  if (document.activeElement === addr) return;
   const destination = frameDestination(frame);
   if (!destination || destination === addr.value) return;
   addr.value = destination;
@@ -622,6 +631,31 @@ function paintDestination() {
   } catch { viewTitle.textContent = destination; }
 }
 setInterval(paintDestination, 900);
+// The frame navigates on its own when a result link, Back/Forward or Reload is
+// used; browse() only guards navigations the page starts. Check every landed
+// document, and repair a static-host 404 instead of leaving it on screen.
+async function recoverLostFrame() {
+  if (browsing || recovering || !view.classList.contains("on")) return;
+  if (frameState(frame).status !== "failed") return;
+  recovering = true;
+  const token = openToken;
+  clearError();
+  try {
+    const repaired = await recoverFrame(frame, text => {
+      if (token === openToken) viewStage.textContent = text;
+    });
+    if (token !== openToken) return;
+    if (!repaired) throw new Error("The relay route could not be restored. Reload the page and try again.");
+    if (repaired.status === "failed") throw new Error(frameFailure(repaired));
+    syncViewTitle();
+    paintDestination();
+    viewStage.textContent = repaired.status === "loading" ? "Reconnected · still loading" : "Reconnected";
+  } catch (error) {
+    if (token === openToken) showError(error?.message || String(error));
+  } finally {
+    recovering = false;
+  }
+}
 // Keep the current query in the page URL, so a reload or a shared link reopens it
 // instead of dropping the reader back on an empty landing page.
 function rememberQuery(raw) {
@@ -639,7 +673,15 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function open(raw) {
   let target;
   try { target = resolveTarget(raw); }
-  catch (error) { showError(error.message); return; }
+  catch (error) {
+    lastRaw = String(raw || "");
+    addr.value = lastRaw;
+    viewStage.textContent = "That address could not be opened";
+    showError(error.message);
+    addr.focus();
+    addr.select();
+    return;
+  }
   lastRaw = raw;
   const token = ++openToken;
   const engines = searchFallbacks(raw);
@@ -675,11 +717,12 @@ async function open(raw) {
   const ticker = setInterval(paint, 250);
   paint();
   const stage = text => { label = text; paint(); };
+  browsing = true;
   try {
     let result = null;
     for (let attempt = 0; attempt < Math.max(1, engines.length); attempt++) {
       const candidate = engines.length ? engines[attempt] : raw;
-      result = await browse(frame, candidate, stage);
+      result = await browse(frame, candidate, stage, () => token === openToken);
       if (token !== openToken) return;
       if (!engines.length || attempt >= engines.length - 1) break;
       if (!isChallengePage(result.state)) break;
@@ -702,6 +745,7 @@ async function open(raw) {
     showError("Could not open " + target.hostname + ": " + (error?.message || error) +
       " — check Settings → Relay if this keeps happening.");
   } finally {
+    browsing = false;
     finished = true;
     clearInterval(ticker);
   }
