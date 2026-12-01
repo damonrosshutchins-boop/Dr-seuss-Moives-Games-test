@@ -59,7 +59,7 @@ function livePage(game) {
   }
   if (game.embed) {
     return `${head}<header><a href="/">← Arcade</a><strong>${title}</strong><a href="${src}" target="_blank" rel="noopener noreferrer">Open in a new tab ↗</a></header>
-<iframe src="${src}" title="${title}" allow="fullscreen; autoplay; clipboard-write; encrypted-media; gamepad; microphone; camera; display-capture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+<iframe src="${src}" title="${title}" allow="fullscreen; autoplay; clipboard-write; encrypted-media; gamepad" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
 <noscript><p style="padding:60px 20px">This page needs JavaScript and frames to show ${title}. <a href="${src}">Open it directly</a>.</p></noscript></body></html>`;
   }
   return `${head}<main><section class="card"><div class="icon" aria-hidden="true">${icon}</div><h1>${title}</h1><p>${note}</p>
