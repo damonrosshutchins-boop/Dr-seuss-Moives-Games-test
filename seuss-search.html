@@ -946,9 +946,19 @@ if (libraryGrid && Array.isArray(window.SEUSS_LIBRARY)) {
   for (const item of window.SEUSS_LIBRARY) {
     const tile = document.createElement("a");
     tile.className = "lib-tile";
-    // from=search lets the arcade close a game back to this page instead of the
-    // shelf. It cannot rely on the referrer: this page sends none.
-    tile.href = "./index.html?play=" + encodeURIComponent(item.id) + "&from=search";
+    if (item.newTab || item.external) {
+      // These cards hand the tab to a live service or an official site, so the
+      // tile is the new-tab link itself. A ?play hop opened the arcade and then
+      // called window.open while that page loaded, which browsers block as a
+      // popup; the fallback replaced this page instead of opening a tab.
+      tile.href = new URL(item.url, location.href).href;
+      tile.target = "_blank";
+      tile.rel = "noopener";
+    } else {
+      // from=search lets the arcade close a game back to this page instead of
+      // the shelf. It cannot rely on the referrer: this page sends none.
+      tile.href = "./index.html?play=" + encodeURIComponent(item.id) + "&from=search";
+    }
     tile.title = item.desc ? item.name + " — " + item.desc : item.name;
     const icon = document.createElement("span");
     icon.className = "lib-icon";
