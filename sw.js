@@ -52,6 +52,62 @@
     }
     return null;
   }
+  // A page that ships <base href="./"> resolves its build files against this
+  // worker's flat routing prefix instead of its own folder, so a Unity or Godot
+  // port that stitches split parts 404s every one of them (The Man in the
+  // Window, Milkman Karlson, Baldi Remastered, Minesweeper+). The base only
+  // tells the page where relative URLs start, so resolve a relative base
+  // against the real page URL before the document arrives and let the proxy
+  // encode the absolute target exactly as it does for every other page.
+  function proxiedPage(url) {
+    let parsed;
+    try { parsed = new URL(url); } catch { return null; }
+    for (const segment of parsed.pathname.split("/")) {
+      if (!segment || segment.length < 8) continue;
+      let decoded;
+      try { decoded = decodeURIComponent(segment); } catch { continue; }
+      if (!/^https?:\/\//i.test(decoded)) continue;
+      try { return new URL(decoded); } catch { return null; }
+    }
+    return null;
+  }
+  function resolveRelativeBase(html, page) {
+    let changed = false;
+    const patched = html.replace(/<base\b[^>]*>/gi, (tag) => {
+      const match = tag.match(/(\bhref\s*=\s*)(["']?)([^"'\s>]*)\2/i);
+      if (!match) return tag;
+      const value = match[3];
+      // A base that names an origin, or one protocol-relative to it, is the
+      // page's own business; only a relative base depends on the prefix.
+      if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value)) return tag;
+      let directory;
+      try { directory = new URL(value, page).href; } catch { return tag; }
+      changed = true;
+      return tag.replace(match[0], match[1] + '"' + directory + '"');
+    });
+    return changed ? patched : null;
+  }
+  // Read the routed document through a clone so an untouched page keeps its
+  // original body; only a page with a relative base is rebuilt.
+  async function proxyResponse(event) {
+    const response = await self.$scramjetController.route(event);
+    try {
+      if (!response || !response.body ||
+        !/text\/html/i.test(response.headers.get("content-type") || "")) return response;
+      const page = proxiedPage(event.request.url);
+      if (!page) return response;
+      const patched = resolveRelativeBase(await response.clone().text(), page);
+      if (patched === null) return response;
+      const headers = new Headers(response.headers);
+      // The body was decoded to text, so the encoded length no longer applies.
+      headers.delete("content-length");
+      headers.delete("content-encoding");
+      return new Response(patched, { status: response.status, statusText: response.statusText, headers });
+    } catch (error) {
+      console.warn("[Seuss proxy] Base resolution skipped:", error);
+      return response;
+    }
+  }
   self.addEventListener("fetch", (event) => {
     if (!controllerLoaded) return;
     try {
@@ -62,7 +118,7 @@
         return;
       }
       if (self.$scramjetController.shouldRoute(event)) {
-        event.respondWith(self.$scramjetController.route(event));
+        event.respondWith(proxyResponse(event));
       }
     } catch (error) {
       console.error("Worker routing error:", error);
