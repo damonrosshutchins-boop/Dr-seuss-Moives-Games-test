@@ -9,7 +9,7 @@
     <script>
       window.gameconfig = {
         name: "Plants vs. Zombies (U)",
-        url: "https://cdn.jsdelivr.net/gh/greeniYT/ROM-s@main/pvz/5495%20-%20Plants%20vs.%20Zombies%20(U).nds",
+        url: "https://raw.githubusercontent.com/greeniYT/ROM-s/8aed9f193f86c2065539d497ff791a7652b9149d/pvz/5495%20-%20Plants%20vs.%20Zombies%20(U).nds",
         core: "nds",
         min: 1,
         max: 4
@@ -109,11 +109,11 @@ getParts("asd.js", 0, 100)
           EJS_gameName = window.gameconfig.name;
           EJS_color = "#0064ff";
           EJS_startOnLoaded = true;
-          EJS_pathtodata = "https://cdn.jsdelivr.net/gh/bubblfan/emu@main/";
+          EJS_pathtodata = "https://cdn.jsdelivr.net/gh/bubblfan/emu@7bf5cbb0b94866568d2aaa1fd42ebb5acd517e0d/";
           EJS_gameUrl = gameUrl;
           const script = document.createElement("script");
           script.src =
-            "https://cdn.jsdelivr.net/gh/bubblfan/emu@main/loader.js";
+            "https://cdn.jsdelivr.net/gh/bubblfan/emu@7bf5cbb0b94866568d2aaa1fd42ebb5acd517e0d/loader.js";
           document.body.appendChild(script);
         })
         .catch((error) => {

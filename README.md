@@ -10,8 +10,8 @@ GitHub Actions builds the browser assets into `dist/` and deploys them to GitHub
 2. Check **Actions → Deploy Cinema Arcade to GitHub Pages** to see build/deploy results.
 3. Visit https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/
 
-The static site serves the Scramjet worker under the GitHub Pages repository path. All proxy transports connect to the separately hosted Cloudflare Wisp endpoint:
-`wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/`.
+The static site serves the Scramjet worker under the GitHub Pages repository path. The search page and the curated player's tunneled requests use the separately hosted Cloudflare Wisp endpoint:
+`wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/`. The player's direct CORS fetches for pinned CDNs do not use the relay.
 
 GitHub Pages cannot run a Wisp server, so proxied pages depend on the Cloudflare Worker below. The worker is the transport, not the game host: every static game page is published on Surge and each game loads its own pinned assets.
 
@@ -23,7 +23,7 @@ directory and published with:
 
 ```bash
 cd surge-games
-surge . seuss-arcade-hub.surge.sh
+npx surge . seuss-arcade-hub.surge.sh
 ```
 
 No game page or launcher points at `seuss-arcade-relay.damonrosshutchins.workers.dev`.

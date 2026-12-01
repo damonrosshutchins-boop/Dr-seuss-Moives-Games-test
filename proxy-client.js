@@ -165,7 +165,7 @@ async function makeLibcurl() {
 // them directly because they send Access-Control-Allow-Origin: *. Use each
 // path where it works instead of one global transport, and fall back to the
 // relay for anything outside the CDN list.
-const CORS_HOSTS = ["cdn.jsdelivr.net", "raw.githubusercontent.com", "media.githubusercontent.com", "cdn.emulatorjs.org", "github.io", "gitlab.io", "pages.dev"];
+const CORS_HOSTS = ["cdn.jsdelivr.net", "raw.githubusercontent.com", "media.githubusercontent.com", "cdn.emulatorjs.org", "github.io", "gitlab.io"];
 function isCorsHost(host) {
   return CORS_HOSTS.some(name => host === name || host.endsWith("." + name));
 }
@@ -227,7 +227,8 @@ class HybridTransport {
       try { return await this.cors.request(remote, method, body, headers, signal); }
       catch (error) { console.warn("[Seuss player] Direct CDN request failed; using the relay.", host, error); }
     }
-    if (this.epoxy && this.isSurge(host)) {
+    if (this.isSurge(host)) {
+      if (!this.epoxy) throw new Error("Surge pages need the Epoxy transport, which could not start in this browser.");
       [method, headers] = this.asRangeGet(method, headers);
       return this.epoxy.request(remote, method, body, headers, signal);
     }
