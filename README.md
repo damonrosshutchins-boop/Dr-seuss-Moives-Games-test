@@ -17,8 +17,9 @@ GitHub Pages cannot run a Wisp server, so proxied pages depend on the Cloudflare
 
 ## Game hosting (Surge)
 
-The 25 static game pages live on `https://seuss-arcade-hub.surge.sh/`, built from
-`games/*/index.html` by `npm run build:surge` into the gitignored `surge-games/`
+The 25 static game pages that used to stream from the relay, plus 12
+live-service entries, live on `https://seuss-arcade-hub.surge.sh/`, built from `games/*/index.html` and the
+builder's live-service table by `npm run build:surge` into the gitignored `surge-games/`
 directory and published with:
 
 ```bash
@@ -28,8 +29,8 @@ npx surge . seuss-arcade-hub.surge.sh
 
 No game page or launcher points at `seuss-arcade-relay.damonrosshutchins.workers.dev`.
 `scripts/check-arcade-routing.mjs` fails if a `games/*` page (or a built Surge
-page) names it again. Seven library cards for live services still use the Worker
-as a dynamic mirror; they are listed at the end of this section.
+page) names it again. Every library card that used to point at the Worker now has
+a Surge destination, so no card names the Worker either.
 
 The curated player reaches a game through the path that works for each host:
 
@@ -44,10 +45,13 @@ A page is only proxied when the combination works; EmulatorJS games that cannot
 run under Scramjet, the Minecraft clients, Dispatch, Happy Wheels and UwU are
 framed directly from the same Surge mirror.
 
-A few live services still require the relay's dynamic mirror because there is no
-static page to publish: Toby Web, 2v2.io, Find The Needle, now.gg, Blooket,
-Kahoot, SillyOS and the movie sites whose shells the Worker rewrites. They keep
-their existing relay entries; they are not rehostable on Surge.
+Live services get a Surge page too, but the service itself cannot be copied:
+its accounts, matchmaking and streams need its own backend. Toby Web, 2v2.io,
+Find The Needle, Kahoot, SillyOS, Projection Studios and ShuttleTV allow
+embedding, so their Surge page is a full-height frame. Blooket, now.gg, Movy,
+YouShows and Minecraft Legacy send `X-Frame-Options` or a `frame-ancestors`
+policy, so their Surge page is a launcher that opens the service in a new tab.
+Either way the card stays on the Surge host.
 
 GitHub Pages cannot stream game files, so the pinned upstream and Surge hosts
 above carry the content. Existing origin checks and destination restrictions are
