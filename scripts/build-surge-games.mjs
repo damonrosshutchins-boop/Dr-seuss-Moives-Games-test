@@ -18,10 +18,10 @@ const slugs = ["1v1-lol","balatro","btd6","buckshot","centipede-arcade","fnae","
 const liveGames = [
   { slug:"toby", title:"Toby Web", icon:"❤️", src:"https://toby.booksforschool.online/", embed:true,
     note:"The live Undertale and Deltarune hub, framed by this Surge page." },
-  { slug:"2v2", title:"2v2.io", icon:"🔫", src:"https://2v2.io/", embed:true,
-    note:"The live building-simulator battle royale, framed by this Surge page. Matchmaking uses 2v2's own servers." },
-  { slug:"find-the-needle", title:"Find The Needle", icon:"🪡", src:"https://nawsif.github.io/FindTheNeedle/", embed:true,
-    note:"The Godot build framed by this Surge page. Its 1.7 GB pack streams from the game's own GitHub Pages host; first open is long." },
+  { slug:"2v2", title:"2v2.io", icon:"🔫", src:"https://2v2.io/", embed:false, redirect:true,
+    note:"The live building-simulator battle royale. This Surge page hands the whole tab to 2v2 so its Unity build gets a normal top-level origin; matchmaking uses 2v2's own servers." },
+  { slug:"find-the-needle", title:"Find The Needle", icon:"🪡", src:"https://nawsif.github.io/FindTheNeedle/", embed:false, redirect:true,
+    note:"The Godot build. This Surge page hands the whole tab to the game so its service worker can enable cross-origin isolation; its 1.7 GB pack streams from GitHub Pages. First open is long." },
   { slug:"kahoot", title:"Kahoot!", icon:"🟪", src:"https://kahoot.it/", embed:true,
     note:"The live Kahoot player, framed by this Surge page. Join with a PIN; games run on Kahoot's own servers." },
   { slug:"sillyos", title:"SillyOS", icon:"🖥️", src:"https://os.sillyprootsoda.com/", embed:true,
@@ -52,13 +52,18 @@ function livePage(game) {
   const icon = escapeHtml(game.icon);
   const head = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Seuss Arcade</title>
 <style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b0c0f;color:#f3f0e8;font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}a{color:#ffd166}header{position:fixed;inset:0 0 auto;height:42px;display:flex;align-items:center;gap:14px;padding:0 14px;background:#0b0c0fe8;border-bottom:1px solid #ffffff18;backdrop-filter:blur(10px);z-index:3;font-size:13px}header a{text-decoration:none;white-space:nowrap}header strong{flex:1;text-align:center;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}iframe{position:fixed;inset:42px 0 0;width:100%;height:calc(100% - 42px);border:0;background:#000}main{min-height:100vh;display:grid;place-items:center;padding:28px}.card{width:min(620px,100%);padding:34px;border:1px solid #ffffff1f;border-radius:22px;background:radial-gradient(120% 120% at 0 0,#1b2230 0,#101116 55%,#0b0c0f 100%);box-shadow:0 24px 80px #0009}.icon{font-size:54px;line-height:1;margin-bottom:14px}h1{margin:0 0 10px;font-size:clamp(28px,5vw,40px);letter-spacing:-.03em}p{margin:0 0 22px;color:#b9b4a8}.button{display:inline-block;padding:13px 20px;border-radius:999px;background:#ffd166;color:#15120a;font-weight:700;text-decoration:none}.button:focus-visible,header a:focus-visible{outline:3px solid #8ce2ff;outline-offset:3px}.back{display:inline-block;margin-top:18px;color:#b9b4a8;text-decoration:none;font-size:13px}</style></head><body>`;
+  if (game.redirect) {
+    return `${head}<main><section class="card"><div class="icon" aria-hidden="true">${icon}</div><h1>${title}</h1><p>${note}</p>
+<a class="button" href="${src}">Continue to ${title} ↗</a><br><a class="back" href="/">← Back to the arcade</a></section></main>
+<script>setTimeout(function(){location.replace(${JSON.stringify(game.src)})},900);</script></body></html>`;
+  }
   if (game.embed) {
     return `${head}<header><a href="/">← Arcade</a><strong>${title}</strong><a href="${src}" target="_blank" rel="noopener noreferrer">Open in a new tab ↗</a></header>
 <iframe src="${src}" title="${title}" allow="fullscreen; autoplay; clipboard-write; encrypted-media; gamepad; microphone; camera; display-capture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
 <noscript><p style="padding:60px 20px">This page needs JavaScript and frames to show ${title}. <a href="${src}">Open it directly</a>.</p></noscript></body></html>`;
   }
   return `${head}<main><section class="card"><div class="icon" aria-hidden="true">${icon}</div><h1>${title}</h1><p>${note}</p>
-<a class="button" href="${src}" target="_blank" rel="noopener noreferrer">Open ${title} ↗</a><br><a class="back" href="/">← Back to the arcade</a></section></main></body></html>`;
+<a class="button" href="${src}">Open ${title} ↗</a><br><a class="back" href="/">← Back to the arcade</a></section></main></body></html>`;
 }
 
 async function get(url, type = "text") {

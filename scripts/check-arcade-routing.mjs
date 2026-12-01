@@ -42,10 +42,11 @@ const entries=rows.map(line=>({
   url:line.match(/url:'([^']+)'/)?.[1],
   local:line.includes("local:true"),
   direct:line.includes("direct:true"),
+  newTab:line.includes("newTab:true"),
   isolated:line.includes("needsIsolation:true"),
   external:line.includes("external:true")
 }));
-let localCount=0,remoteCount=0,isolatedCount=0,directCount=0,externalCount=0;
+let localCount=0,remoteCount=0,isolatedCount=0,directCount=0,newTabCount=0,externalCount=0;
 for(const entry of entries){
   if(!entry.id||!entry.url){errors.push("Unrecognized catalogue row: "+JSON.stringify(entry));continue;}
   let url;
@@ -73,7 +74,7 @@ for(const entry of entries){
   }else{
     // Cloudflare-held hosts refuse the relay's TCP sockets, so those approved
     // pages load their pinned URL in the frame instead of through the proxy.
-    if(entry.direct)directCount++; else remoteCount++;
+    if(entry.direct)directCount++; else if(entry.newTab)newTabCount++; else remoteCount++;
     const host=url.hostname.toLowerCase();
     if(url.protocol!=="https:" ||
        ![...allowed].some(candidate=>host===candidate||host.endsWith("."+candidate)))
@@ -187,8 +188,9 @@ if(errors.length){
   for(const error of errors)console.error("ROUTING CHECK FAILED:",error);
   process.exitCode=1;
 }else{
-  console.log("Routing audit passed: "+entries.length+" entries ("+localCount+" local, "+remoteCount+" via restricted Wisp, "+directCount+" direct Cloudflare-hosted pages, "+externalCount+" links out, "+isolatedCount+" same-origin top-level isolation exceptions).");
+  console.log("Routing audit passed: "+entries.length+" entries ("+localCount+" local, "+remoteCount+" via restricted Wisp, "+directCount+" direct framed pages, "+newTabCount+" full-tab pages, "+externalCount+" links out, "+isolatedCount+" same-origin top-level isolation exceptions).");
   console.log("Proxied games use Surge through Epoxy, pinned CDNs through direct CORS, and the Wisp relay for other hosts; no Render host remains.");
   if(directCount)console.log(directCount+" entries load their pinned page directly because Cloudflare refuses the relay's sockets to its own addresses, or because the relay mirrors the site itself.");
+  if(newTabCount)console.log(newTabCount+" live-service entries open their Surge page in a full tab, where framing and launchers work without the player sandbox.");
   console.log("This checks routing and published files, not emulator gameplay or third-party asset availability.");
 }
