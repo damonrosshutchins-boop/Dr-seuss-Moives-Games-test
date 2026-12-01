@@ -148,7 +148,7 @@ function renderHero(item){
   // A page served by the arcade relay is proxied even though the player frames
   // it directly: the Worker fetches and rewrites that site for the browser.
   const relayHost='seuss-arcade-relay.damonrosshutchins.workers.dev';
-  const route=item.local?'Local build':item.external?'Official site':new URL(item.url,location.href).hostname===relayHost?'Proxied by arcade':item.direct?'Direct frame':'Proxied';
+  const route=item.local?'Local build':item.external?'Official site':new URL(item.url,location.href).hostname===relayHost?'Proxied by arcade':item.direct?'Direct frame':item.newTab?'Full-tab page':'Proxied';
   for(const label of [route,item.kind==='movie'?'Movies & TV':item.kind==='web'?'Web site':item.kind==='nowgg'?'Web site':'Games',item.external||item.newTab?'New tab':item.needsIsolation?'Full tab':'In player']){
     const chip=document.createElement('span');
     chip.textContent=label;
