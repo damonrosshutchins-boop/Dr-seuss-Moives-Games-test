@@ -25,9 +25,9 @@ function reloadOnWorkerUpdate() {
   }, { once: true });
 }
 reloadOnWorkerUpdate();
-const allowed = new Set(["cdn.jsdelivr.net", "game.azgame.io", "nostaligafun.pages.dev", "wasm.rip", "shuttletv.pk", "raw.githack.com", "ripjaw1219.github.io", "c00lkiddtech.github.io", "mollomm1.github.io", "sagaofowlz.github.io", "stg420.github.io", "projection-studios.dogeeats531.workers.dev", "2v2.io", "gd-webport.pages.dev", "seuss-arcade-games.surge.sh", "seuss-centipede.surge.sh", "seuss-games-a1.surge.sh", "seuss-games-a2.surge.sh", "seuss-games-a3.surge.sh", "seuss-games-a5.surge.sh", "seuss-bergentruck.surge.sh", "seuss-games-a6.surge.sh", "damonrosshutchins-boop.github.io", "seuss-arcade-relay.damonrosshutchins.workers.dev", "seuss-pvz-fusion.surge.sh", "seuss-pvz-data-b.surge.sh", "seuss-pvz-data-a.surge.sh", "seuss-gorilla-tag.surge.sh", "seuss-vice-city.surge.sh", "teaserlua.github.io", "m1stermo.github.io"]);
+const allowed = new Set(["cdn.jsdelivr.net", "game.azgame.io", "nostaligafun.pages.dev", "wasm.rip", "shuttletv.pk", "raw.githack.com", "ripjaw1219.github.io", "c00lkiddtech.github.io", "mollomm1.github.io", "sagaofowlz.github.io", "stg420.github.io", "projection-studios.dogeeats531.workers.dev", "2v2.io", "gd-webport.pages.dev", "seuss-arcade-games.surge.sh", "seuss-arcade-hub.surge.sh", "seuss-centipede.surge.sh", "seuss-games-a1.surge.sh", "seuss-games-a2.surge.sh", "seuss-games-a3.surge.sh", "seuss-games-a5.surge.sh", "seuss-bergentruck.surge.sh", "seuss-games-a6.surge.sh", "damonrosshutchins-boop.github.io", "seuss-arcade-relay.damonrosshutchins.workers.dev", "seuss-pvz-fusion.surge.sh", "seuss-pvz-data-b.surge.sh", "seuss-pvz-data-a.surge.sh", "seuss-gorilla-tag.surge.sh", "seuss-vice-city.surge.sh", "teaserlua.github.io", "m1stermo.github.io"]);
 // Exact entry points on shared hosting domains prevent arbitrary navigation.
-const gameEntries = new Set(["https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/nowgg/","https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/kahoot/","https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/blooket/","https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/2v2/","https://seuss-games-a1.surge.sh/milkman-karlson/index.html","https://seuss-games-a1.surge.sh/minesweeperplus/index.html","https://seuss-games-a2.surge.sh/baldi-remaster/index.html","https://seuss-games-a3.surge.sh/speed-stars/index.html","https://seuss-games-a5.surge.sh/the-man-in-the-window/index.html","https://seuss-bergentruck.surge.sh/index.html","https://cdn.jsdelivr.net/gh/3cfl/balatro-webport@7255b72aaae4b572d171a8ff24ace071aa02f3f7/balatro.html","https://seuss-arcade-relay.damonrosshutchins.workers.dev/", "https://game.azgame.io/wacky-flip/", "https://nostaligafun.pages.dev/games/games-accualy/GC/PaperMarioTheThousandYearDoor_Data/index.html", "https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/toby/","https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/sillyos/","https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/rocketleague/","https://gd-webport.pages.dev/","https://ripjaw1219.github.io/super-mario-64-javascript/start.html","https://c00lkiddtech.github.io/md-/","https://mollomm1.github.io/test/","https://sagaofowlz.github.io/hmm/","https://stg420.github.io/ultrakill/","https://raw.githack.com/web-ports/fish/main/index.html", "https://seuss-pvz-fusion.surge.sh/", "https://seuss-gorilla-tag.surge.sh/", "https://seuss-vice-city.surge.sh/", "https://teaserlua.github.io/GangBeast-WebPort/index.html","https://m1stermo.github.io/gta2/", "https://projection-studios.dogeeats531.workers.dev/", "https://seuss-arcade-relay.damonrosshutchins.workers.dev/movies/projection/","https://seuss-arcade-relay.damonrosshutchins.workers.dev/movies/movy/", "https://seuss-arcade-relay.damonrosshutchins.workers.dev/movies/shuttle/", "https://seuss-arcade-relay.damonrosshutchins.workers.dev/movies/youshows/", "https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/needle/", "https://seuss-arcade-games.surge.sh/cheese/index.html", "https://seuss-arcade-games.surge.sh/run2/index.html", "https://seuss-arcade-games.surge.sh/balatro/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/centipede/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/karlson/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/happy-sheepies/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/sonic-exe/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/slender/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/tattletail/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/jelly-drift/index.html", "https://damonrosshutchins-boop.github.io/deltatraveler-mirror/index.html", "https://damonrosshutchins-boop.github.io/undertale-yellow-mirror/index.html", "https://damonrosshutchins-boop.github.io/thats-not-my-neighbor-mirror/index.html", "https://damonrosshutchins-boop.github.io/donottakethiscathome-mirror/index.html", "https://damonrosshutchins-boop.github.io/dead-plate-mirror/index.html", "https://seuss-arcade-games.surge.sh/centipede/index.html","https://seuss-centipede.surge.sh/index.html","https://seuss-centipede.surge.sh/index.html?autostart=1", "https://damonrosshutchins-boop.github.io/Geometry-Dash-webport/"]);
+const gameEntries = new Set(["https://seuss-arcade-hub.surge.sh/1v1-lol/index.html","https://seuss-arcade-hub.surge.sh/centipede-arcade/index.html","https://seuss-arcade-hub.surge.sh/dispatch/index.html","https://seuss-arcade-hub.surge.sh/happywheels/index.html","https://seuss-arcade-hub.surge.sh/mario-kart-64/index.html","https://seuss-arcade-hub.surge.sh/minecraft-18-mods/index.html","https://seuss-arcade-hub.surge.sh/minecraft-18-wrust/index.html","https://seuss-arcade-hub.surge.sh/plants-vs-zombies-ds/index.html","https://seuss-arcade-hub.surge.sh/uwu-client/index.html","https://seuss-arcade-hub.surge.sh/zelda-oot/index.html","https://seuss-arcade-hub.surge.sh/balatro/index.html","https://seuss-arcade-hub.surge.sh/btd6/index.html","https://seuss-arcade-hub.surge.sh/buckshot/index.html","https://seuss-arcade-hub.surge.sh/fnae/index.html","https://seuss-arcade-hub.surge.sh/garten-of-banban/index.html","https://seuss-arcade-hub.surge.sh/lobcorp/index.html","https://seuss-arcade-hub.surge.sh/peak/index.html","https://seuss-arcade-hub.surge.sh/plague-inc/index.html","https://seuss-arcade-hub.surge.sh/pvz-portable/index.html","https://seuss-arcade-hub.surge.sh/repo-halloween/index.html","https://seuss-arcade-hub.surge.sh/run-2/index.html","https://seuss-arcade-hub.surge.sh/slimeranch/index.html","https://seuss-arcade-hub.surge.sh/snow-rider-3d/index.html","https://seuss-arcade-hub.surge.sh/tabs/index.html","https://seuss-arcade-hub.surge.sh/tomb-of-the-mask/index.html","https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/nowgg/","https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/kahoot/","https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/blooket/","https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/2v2/","https://seuss-games-a1.surge.sh/milkman-karlson/index.html","https://seuss-games-a1.surge.sh/minesweeperplus/index.html","https://seuss-games-a2.surge.sh/baldi-remaster/index.html","https://seuss-games-a3.surge.sh/speed-stars/index.html","https://seuss-games-a5.surge.sh/the-man-in-the-window/index.html","https://seuss-bergentruck.surge.sh/index.html","https://cdn.jsdelivr.net/gh/3cfl/balatro-webport@7255b72aaae4b572d171a8ff24ace071aa02f3f7/balatro.html","https://seuss-arcade-relay.damonrosshutchins.workers.dev/", "https://game.azgame.io/wacky-flip/", "https://nostaligafun.pages.dev/games/games-accualy/GC/PaperMarioTheThousandYearDoor_Data/index.html", "https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/toby/","https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/sillyos/","https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/rocketleague/","https://gd-webport.pages.dev/","https://ripjaw1219.github.io/super-mario-64-javascript/start.html","https://c00lkiddtech.github.io/md-/","https://mollomm1.github.io/test/","https://sagaofowlz.github.io/hmm/","https://stg420.github.io/ultrakill/","https://raw.githack.com/web-ports/fish/main/index.html", "https://seuss-pvz-fusion.surge.sh/", "https://seuss-gorilla-tag.surge.sh/", "https://seuss-vice-city.surge.sh/", "https://teaserlua.github.io/GangBeast-WebPort/index.html","https://m1stermo.github.io/gta2/", "https://projection-studios.dogeeats531.workers.dev/", "https://seuss-arcade-relay.damonrosshutchins.workers.dev/movies/projection/","https://seuss-arcade-relay.damonrosshutchins.workers.dev/movies/movy/", "https://seuss-arcade-relay.damonrosshutchins.workers.dev/movies/shuttle/", "https://seuss-arcade-relay.damonrosshutchins.workers.dev/movies/youshows/", "https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/needle/", "https://seuss-arcade-games.surge.sh/cheese/index.html", "https://seuss-arcade-games.surge.sh/run2/index.html", "https://seuss-arcade-games.surge.sh/balatro/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/centipede/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/karlson/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/happy-sheepies/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/sonic-exe/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/slender/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/tattletail/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/jelly-drift/index.html", "https://damonrosshutchins-boop.github.io/deltatraveler-mirror/index.html", "https://damonrosshutchins-boop.github.io/undertale-yellow-mirror/index.html", "https://damonrosshutchins-boop.github.io/thats-not-my-neighbor-mirror/index.html", "https://damonrosshutchins-boop.github.io/donottakethiscathome-mirror/index.html", "https://damonrosshutchins-boop.github.io/dead-plate-mirror/index.html", "https://seuss-arcade-games.surge.sh/centipede/index.html","https://seuss-centipede.surge.sh/index.html","https://seuss-centipede.surge.sh/index.html?autostart=1", "https://damonrosshutchins-boop.github.io/Geometry-Dash-webport/"]);
 const endpoint = "wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/";
 const MAX_STARTUP_MS = 15000;
 const KEEPALIVE_MS = 15000;
@@ -141,6 +141,109 @@ async function frameState(iframe) {
     return "loading";
   }
 }
+// Epoxy's Rust/WASM TLS stack reaches hosts that libcurl's older TLS cannot
+// handshake with. Surge is one: every player request for a Surge page failed
+// with SSL error 35 or "could not connect" on libcurl, while Epoxy loads the
+// same page. The hybrid transport below selects Epoxy per request for Surge.
+async function makeEpoxy() {
+  const module = await timeout(import(asset("epoxy/index.mjs")), "Loading Epoxy transport module");
+  const EpoxyClient = module.default;
+  if (typeof EpoxyClient !== "function") throw new Error("Epoxy transport module did not export a client.");
+  const transport = new (politeTransport(browserLikeTransport(EpoxyClient)))({ wisp: endpoint });
+  await timeout(transport.init(), "Starting Epoxy transport", 20000);
+  return transport;
+}
+async function makeLibcurl() {
+  const module = await timeout(import(asset("libcurl/index.mjs")), "Loading libcurl transport module");
+  const LibcurlClient = module.default;
+  if (typeof LibcurlClient !== "function") throw new Error("Libcurl transport module did not export a client.");
+  return new (politeTransport(browserLikeTransport(LibcurlClient)))({ wisp: endpoint, connections: [64, 48, 8] });
+}
+// A game mixes hosts with different network paths. Surge (DigitalOcean) works
+// through Epoxy but not libcurl's older TLS; Cloudflare-fronted CDNs such as
+// jsDelivr reject the relay's TCP tunnel entirely, while the browser can fetch
+// them directly because they send Access-Control-Allow-Origin: *. Use each
+// path where it works instead of one global transport, and fall back to the
+// relay for anything outside the CDN list.
+const CORS_HOSTS = ["cdn.jsdelivr.net", "raw.githubusercontent.com", "media.githubusercontent.com", "cdn.emulatorjs.org", "github.io", "gitlab.io", "pages.dev"];
+function isCorsHost(host) {
+  return CORS_HOSTS.some(name => host === name || host.endsWith("." + name));
+}
+class CorsFetchTransport {
+  constructor() { this.ready = true; }
+  async init() {}
+  async request(remote, method, body, headers, signal) {
+    // Only send headers that will not force a CORS preflight: the CDNs expose
+    // what a game check needs, and Range is the one extra they allow.
+    const outgoing = new Headers();
+    for (const [key, value] of headers || []) {
+      const name = String(key).toLowerCase();
+      if (name === "range" || (name === "content-type" && !/^(GET|HEAD)$/i.test(String(method))))
+        outgoing.append(key, value);
+    }
+    const init = { method, headers: outgoing, signal, redirect: "manual", credentials: "omit" };
+    if (body != null && !/^(GET|HEAD)$/i.test(String(method))) {
+      init.body = body;
+      if (typeof body?.getReader === "function") init.duplex = "half";
+    }
+    const response = await fetch(remote.href ?? String(remote), init);
+    return { body: response.body, headers: [...response.headers], status: response.status, statusText: response.statusText };
+  }
+  connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
+    onerror("WebSocket through a CORS fetch is not supported");
+  }
+}
+class HybridTransport {
+  constructor(epoxy, makeLibcurl) {
+    this.epoxy = epoxy;
+    this.makeLibcurl = makeLibcurl;
+    this.cors = new CorsFetchTransport();
+    this.libcurl = null;
+    this.loading = null;
+  }
+  get ready() { return true; }
+  get transport() { return this.epoxy?.transport || "libcurl"; }
+  async init() {
+    if (this.epoxy && !this.epoxy.ready) await this.epoxy.init();
+  }
+  async libcurlClient() {
+    if (!this.libcurl) {
+      if (!this.loading) this.loading = this.makeLibcurl().then(client => (this.libcurl = client));
+      await this.loading;
+    }
+    if (!this.libcurl.ready) await this.libcurl.init();
+    return this.libcurl;
+  }
+  isSurge(host) { return host === "surge.sh" || host.endsWith(".surge.sh"); }
+  // Epoxy answers HEAD with a 500; a one-byte ranged GET carries the same
+  // status and headers without pulling the whole asset.
+  asRangeGet(method, headers) {
+    if (!/^HEAD$/i.test(String(method || ""))) return [method, headers];
+    return ["GET", [...(Array.isArray(headers) ? headers : []), ["range", "bytes=0-0"]]];
+  }
+  async request(remote, method, body, headers, signal) {
+    const host = String(remote?.hostname || "").toLowerCase();
+    if (isCorsHost(host)) {
+      try { return await this.cors.request(remote, method, body, headers, signal); }
+      catch (error) { console.warn("[Seuss player] Direct CDN request failed; using the relay.", host, error); }
+    }
+    if (this.epoxy && this.isSurge(host)) {
+      [method, headers] = this.asRangeGet(method, headers);
+      return this.epoxy.request(remote, method, body, headers, signal);
+    }
+    const active = await this.libcurlClient();
+    return active.request(remote, method, body, headers, signal);
+  }
+  connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
+    let hostname = "";
+    try { hostname = new URL(url).hostname.toLowerCase(); } catch {}
+    if (this.epoxy && this.isSurge(hostname))
+      return this.epoxy.connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror);
+    void this.libcurlClient().then(active =>
+      active.connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror)
+    ).catch(onerror);
+  }
+}
 async function createController(onProgress) {
   report("Registering service worker…", onProgress);
   registration = await timeout(
@@ -168,15 +271,17 @@ async function createController(onProgress) {
   }
 
   report("Setting up Cloudflare transport…", onProgress);
-  const module = await timeout(import(asset("libcurl/index.mjs")), "Loading transport module");
-  const LibcurlClient = module.default;
-  if (typeof LibcurlClient !== "function") {
-    throw new Error("Libcurl transport module did not export a client.");
-  }
   // Every outbound request leaves with Chrome-shaped headers, no proxy headers,
   // and a 429/503 that asks for a pause is honoured instead of retried at once.
-  const BrowserLibcurl = politeTransport(browserLikeTransport(LibcurlClient));
-  const transport = new BrowserLibcurl({wisp: endpoint});
+  let epoxy = null;
+  try {
+    epoxy = await makeEpoxy();
+    console.info("[Seuss player] Transport: Epoxy for Surge, direct CORS for CDNs, libcurl fallback");
+  } catch (error) {
+    console.warn("[Seuss player] Epoxy unavailable; Surge pages will have no transport.", error);
+  }
+  // libcurl is built on the first request outside Surge and the CDN list.
+  const transport = new HybridTransport(epoxy, makeLibcurl);
   const instance = new window.$scramjetController.Controller({
     serviceworker: worker,
     transport,
@@ -212,12 +317,13 @@ export function warmupPlayer() {
 // handle whose element was replaced, produces requests that match no frame and
 // the worker answers them with 500 "No frame found for request". Keep exactly
 // one handle per element and rebuild it only when the controller is replaced.
-let frameElement = null, frameHandle = null, frameController = null;
+let frameElement = null, frameHandle = null, frameController = null, frameFresh = false;
 function frameHandleFor(controller, iframe) {
   if (!frameHandle || frameElement !== iframe || frameController !== controller) {
     frameHandle = controller.createFrame(iframe);
     frameElement = iframe;
     frameController = controller;
+    frameFresh = true;
   }
   return frameHandle;
 }
@@ -250,6 +356,15 @@ export async function openProxied(iframe, url, onProgress) {
   const prefix = controller.prefix || proxyPrefix || (base + "scramjet/");
   await ensureRouting(controller, prefix, onProgress);
   const frame = frameHandleFor(controller, iframe);
+  // createFrame registers the handle with the service worker over its message
+  // port. A navigation sent in the same tick can reach the worker first and is
+  // answered with "No frame found" (a 500 that Chrome refuses to frame), so the
+  // first game after a reload failed while the second one loaded. Let the
+  // registration message arrive before the first navigation.
+  if (frameFresh) {
+    frameFresh = false;
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
   await timeout(Promise.resolve(frame.go(target.href)), "Starting content");
   // The route can still be lost between the probe and the navigation; a lost
   // route shows up as the host's 404 page, which one retry recovers from.

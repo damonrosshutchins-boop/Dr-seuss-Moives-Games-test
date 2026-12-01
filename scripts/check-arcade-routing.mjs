@@ -130,16 +130,28 @@ for(const name of await fs.readdir("games")){
   try{source=await fs.readFile(file,"utf8");}catch{continue;}
   if(/onrender\.com/.test(source))errors.push(file+": still points at the retired Render service");
 }
-// No launcher may bypass the Worker: every game file comes from the relay, a
-// same-site path, or nothing at all.
-const directHost=/https?:\/\/(?:cdn\.jsdelivr\.net|cdn\.emulatorjs\.org|fonts\.googleapis\.com|raw\.githubusercontent\.com|www\.googleapis\.com|firestore\.googleapis\.com|securetoken\.googleapis\.com)/;
+// No game may reach the retired relay. Launchers either keep their files on
+// the same site or name one of the pinned mirrors: jsDelivr, EmulatorJS, GitHub
+// raw, a game's own host, or the Surge mirror that hosts the de-relayed pages.
 for(const name of await fs.readdir("games")){
   const file=path.join("games",name,"index.html");
   let source;
   try{source=await fs.readFile(file,"utf8");}catch{continue;}
-  const hit=source.match(directHost);
-  if(hit)errors.push(file+": still loads "+hit[0]+" directly instead of through the Worker");
+  if(/seuss-arcade-relay\.damonrosshutchins\.workers\.dev/.test(source))
+    errors.push(file+": still points at the retired game relay");
 }
+try{
+  const surgeIndex=await fs.readFile(path.join("surge-games","index.html"),"utf8");
+  if(!/<title>Seuss Arcade games<\/title>/.test(surgeIndex))errors.push("Surge game mirror has no hub page");
+  for(const name of await fs.readdir(path.join("surge-games"))){
+    const file=path.join("surge-games",name,"index.html");
+    let source;
+    try{source=await fs.readFile(file,"utf8");}catch{continue;}
+    if(/seuss-arcade-relay\.damonrosshutchins\.workers\.dev/.test(source))
+      errors.push(file+": still points at the retired game relay");
+  }
+}catch{}
+
 // God of Sparta is published from this site now, so the page and its gzipped
 // build must be in the deployed folder and nothing may point at the relay.
 for(const file of ["index.html","gow-boot.js","index.js","index.wasm.gz","index.data.gz","coi-serviceworker.js"]){
@@ -176,7 +188,7 @@ if(errors.length){
   process.exitCode=1;
 }else{
   console.log("Routing audit passed: "+entries.length+" entries ("+localCount+" local, "+remoteCount+" via restricted Wisp, "+directCount+" direct Cloudflare-hosted pages, "+externalCount+" links out, "+isolatedCount+" same-origin top-level isolation exceptions).");
-  console.log("Every proxied game asset route resolves to the Cloudflare Worker; no Render host remains.");
+  console.log("Proxied games use Surge through Epoxy, pinned CDNs through direct CORS, and the Wisp relay for other hosts; no Render host remains.");
   if(directCount)console.log(directCount+" entries load their pinned page directly because Cloudflare refuses the relay's sockets to its own addresses, or because the relay mirrors the site itself.");
   console.log("This checks routing and published files, not emulator gameplay or third-party asset availability.");
 }

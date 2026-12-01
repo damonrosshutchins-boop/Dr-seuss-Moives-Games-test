@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<base href="https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-assets/garten/">
+<base href="https://cdn.jsdelivr.net/gh/web-ports/garten-of-banban@a82c94ea3e9a2f2cbc2e1d925007947134b4f156/">
 <style>
   :root { color-scheme: dark; --bg: #000; --panel: rgba(12, 14, 18, 0.86); --ink: #fff; --dim: #8b95a3; --accent: #fff; }
   * { box-sizing: border-box; }
@@ -63,7 +63,7 @@
   <div class="start-row"><button id="play">Play</button><label><input id="multithreading" type="checkbox" disabled> Multithreading</label></div>
   <pre id="startup-log" role="log" aria-live="polite"></pre>
   <div id="loading-text" role="status">Ready. The game downloads a large WebAssembly package after you click Play.</div>
-  <div id="status">Pinned game files load only through the approved Cloudflare route. Browser WebAssembly JSPI support is required.</div>
+  <div id="status">Pinned game files load only from this Surge mirror and pinned upstream files. Browser WebAssembly JSPI support is required.</div>
   <div id="bar"><div></div></div>
 </div></div>
 <script src="split-loader.js"></script>
@@ -309,19 +309,7 @@ const PORT_ENV = {
   });
   $('play').onclick = async () => {
     if (started) return;
-    // Fail visibly if the pinned Cloudflare game route is not live yet.
-    try {
-      for (const part of ['split-assets.json','gbb.js','gbb.wasm.part1']) {
-        const response=await fetch(new URL(part,document.baseURI),{
-          method:'HEAD',cache:'no-store',mode:'cors',signal:AbortSignal.timeout(60000)
-        });
-        if (!response.ok) throw new Error(part+' returned HTTP '+response.status);
-      }
-    } catch (error) {
-      status('Garten approved game assets unavailable: '+(error?.message||String(error)));
-      console.error('Garten proxy preflight:',error);
-      return;
-    } started = true; checkingPackages = true;
+    started = true; checkingPackages = true;
     startupLogStart = performance.now(); startupLogActive = true; startupLog.textContent = '[0.0s] Starting…\n';
     $('play').disabled = true; mt.disabled = true; status('Downloading game…');
     mt.checked = false;

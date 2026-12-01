@@ -1,57 +1,7 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Minecraft 1.8 Wurst · Seuss Arcade</title><script src="../../cloak.js"></script><style>
-:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b1410;color:#f4fff7;font:14px system-ui,sans-serif;min-height:100dvh;display:flex;flex-direction:column}
-header{background:#15241c;border-bottom:1px solid #3b694c;display:flex;align-items:center;gap:12px;padding:10px 15px;flex-wrap:wrap}
-header strong{font-size:16px}header span{color:#b7d5c0;font-size:12px;flex:1}
-button,a{border:1px solid #6caa7b;border-radius:8px;padding:9px 12px;background:#315e3e;color:white;cursor:pointer;text-decoration:none;font:inherit}
-button:focus-visible,a:focus-visible{outline:3px solid #ffe09c;outline-offset:2px}
-main{flex:1;display:flex;flex-direction:column;min-height:0}
-#status{padding:8px 15px;color:#d2eedb;margin:0;background:#182d20}
-iframe{display:block;flex:1;min-height:65vh;width:100%;border:0;background:#0b1410}
-#help{display:none;padding:12px 15px;background:#352626;color:#ffe3e3}
-</style></head>
-<body><header><strong>⛏ Minecraft 1.8 Wurst</strong><span>The Minecraft offline build runs inside the GitHub Pages player while its HTML is delivered from the restricted Cloudflare route.</span>
-<a href="../../index.html">← Back to Arcade</a><button id="reload" type="button">↻ Reload game</button></header>
-<main><p id="status" role="status" aria-live="polite">Loading approved Minecraft game from Cloudflare inside GitHub Pages…</p>
-<iframe id="game" title="Minecraft 1.8 Wurst" allow="fullscreen; gamepad; autoplay; pointer-lock" allowfullscreen referrerpolicy="no-referrer" sandbox="allow-scripts allow-forms allow-same-origin allow-pointer-lock allow-popups-to-escape-sandbox"></iframe>
-<div id="help" role="alert">The Cloudflare game could not be confirmed. Use Reload game to retry. The arcade remains on GitHub Pages.</div></main>
-<script>
-const GAME_URL="https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/minecraft-18-wrust/index.html";
-const frame=document.getElementById("game");
-const status=document.getElementById("status");
-const help=document.getElementById("help");
-let loadNumber=0;
-async function load(){
- const n=++loadNumber;
- help.style.display="none";
- status.textContent="Fetching approved Wurst game through Cloudflare, keeping GitHub Pages open…";
- frame.removeAttribute("src");
- frame.srcdoc="<p style='font:16px system-ui;padding:1em'>Preparing Minecraft…</p>";
- try{
-  const response=await fetch(GAME_URL,{cache:"no-store",mode:"cors",signal:AbortSignal.timeout(150000)});
-  if(!response.ok)throw Error("Game server returned HTTP "+response.status);
-  const contentType=response.headers.get("content-type")||"";
-  if(!contentType.toLowerCase().includes("text/html"))throw Error("Cloudflare did not return Minecraft HTML");
-  const gameHtml=await response.text();
-  if(n!==loadNumber)return;
-  if(!gameHtml.toLowerCase().includes("<html"))throw Error("Cloudflare returned an unexpected game document");
-  // srcdoc keeps the game document on the GitHub Pages origin; external
-  // resources explicitly come from the approved Cloudflare asset routes.
-  // Use a BASE element so assets in the EaglerForge HTML resolve correctly.
-  const base='<base href="https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/minecraft-18-wrust/">';
-  const patched=/<head[^>]*>/i.test(gameHtml)
-    ?gameHtml.replace(/<head[^>]*>/i,match=>match+base)
-    :base+gameHtml;
-  frame.srcdoc=patched;
-  status.textContent="Wurst loaded inside the GitHub Pages arcade. Initializing game…";
- }catch(error){
-  if(n!==loadNumber)return;
-  status.textContent="Game could not load from Cloudflare: "+(error.message||String(error));
-  help.style.display="block";
-  frame.srcdoc="<p style='font:16px system-ui;padding:1em'>Game unavailable. Check the status above and retry.</p>";
- }
-}
-document.getElementById("reload").addEventListener("click",load);
-load();
-</script></body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Minecraft 1.8 Wurst - Arcade</title>
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#141b24;color:#e6f6ff;font:15px/1.5 system-ui,sans-serif}iframe{border:0;display:block;width:100%;height:100%;background:#0b121b}#status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#142033;text-align:center}#status[hidden]{display:none}.panel{max-width:540px;padding:22px;border:1px solid #6a8994;border-radius:14px;background:#1b2c41}h1{margin:0 0 8px;font-size:22px}p{margin:0;color:#c0d5e5}</style>
+</head><body><iframe id="game" title="Minecraft 1.8 Wurst" allow="fullscreen; gamepad; autoplay; pointer-lock" allowfullscreen src="https://seuss-arcade-hub.surge.sh/minecraft-18-wrust/"></iframe>
+<div id="status" role="status" aria-live="polite"><div class="panel"><h1>Minecraft 1.8 Wurst</h1><p>Opening the offline Minecraft build from its Surge host...</p></div></div>
+<script>"use strict";const frame=document.getElementById("game"),status=document.getElementById("status");frame.addEventListener("load",()=>{status.hidden=true;},{once:true});</script>
+</body></html>

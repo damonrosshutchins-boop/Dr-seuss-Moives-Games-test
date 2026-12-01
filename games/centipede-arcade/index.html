@@ -51,7 +51,7 @@ button{cursor:pointer}button:disabled{opacity:.55;cursor:wait}
 </style></head><body>
 <section id="setup">
 <h1>Centipede (Arcade)</h1>
-<p>Runs inside Seuss Arcade using EmulatorJS 4.2.3. The game file and runtime load from this page's own folder when it is published together with them, and from the approved Cloudflare route when it is served without them.</p>
+<p>Runs inside Seuss Arcade using EmulatorJS 4.2.3. The game file and runtime load from this page's own folder when it is published together with them, and from this Surge mirror and pinned upstream files when it is served without them.</p>
 <label for="core">Emulator core</label>
 <select id="core"><option value="mame2003_plus">MAME 2003 Plus</option><option value="fbneo">FinalBurn Neo</option></select>
 <label><input id="legacy" type="checkbox"> Use legacy WebGL 1 (try if video is black)</label>
@@ -71,12 +71,11 @@ button{cursor:pointer}button:disabled{opacity:.55;cursor:wait}
 // This page is published in three places from one file: the Surge bundle, the
 // GitHub Pages mirror, and the arcade's own catalogue. The first two ship the
 // romset and the EmulatorJS runtime in the page's folder; the catalogue does
-// not, so the approved Cloudflare route stands in for them. Which one to use is
+// not, so the pinned Surge mirror stands in for them. Which one to use is
 // decided by asking for the bundled romset, not by guessing from the URL.
-const ROOT="https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-assets/imported/";
 const BUNDLED_GAME="centtime.zip";
-const REMOTE_RUNTIME=ROOT+"emu-4.2.3/";
-const REMOTE_GAME=ROOT+"centipede/rom.zip";
+const REMOTE_RUNTIME="https://cdn.emulatorjs.org/4.2.3/data/";
+const REMOTE_GAME="https://cdn.jsdelivr.net/gh/ap-math-class/exams@main/mame/centiped.zip";
 let runtime="./";
 let game=BUNDLED_GAME;
 const playerView=document.getElementById("playerView");
@@ -158,8 +157,8 @@ async function chooseAssets(){
  // what the folder holds, so no copy needs to be edited for its host.
  const bundled=new URL(BUNDLED_GAME,location.href).href;
  try{
-  const response=await fetch(bundled,{method:"HEAD",mode:"cors",cache:"no-store",signal:AbortSignal.timeout(15000)});
-  if(response.ok){runtime=new URL("./",location.href).href;game=bundled;return "bundle";}
+  const response=await fetch(bundled,{headers:{Range:"bytes=0-0"},mode:"cors",cache:"no-store",signal:AbortSignal.timeout(15000)});
+  if(response.ok){await response.body?.cancel().catch(()=>{});runtime=new URL("./",location.href).href;game=bundled;return "bundle";}
  }catch(error){console.warn("Bundled romset check failed",error);}
  runtime=REMOTE_RUNTIME;
  game=REMOTE_GAME;

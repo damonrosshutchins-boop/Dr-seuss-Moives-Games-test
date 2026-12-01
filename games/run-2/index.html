@@ -21,7 +21,7 @@ button:disabled{opacity:.5;cursor:wait}
   <div id="player" aria-label="Run 2 Flash game"></div>
   <section id="overlay">
     <h1>🏃 Run 2</h1>
-    <p>Run 2 runs using the Ruffle Flash emulator. The game and runtime files load through the approved Cloudflare asset route, without leaving Seuss Arcade.</p>
+    <p>Run 2 runs using the Ruffle Flash emulator. The game and runtime files load from this Surge mirror and jsDelivr, without leaving Seuss Arcade.</p>
     <button id="start" type="button">Play Run 2</button>
     <button id="retry" type="button">Retry</button>
     <div id="status" role="status" aria-live="polite">Ready</div>
@@ -29,9 +29,8 @@ button:disabled{opacity:.5;cursor:wait}
 </div>
 <script>
 "use strict";
-const ROOT="https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-assets/imported/run2/";
-const SCRIPT=ROOT+"ruffle.js";
-const GAME=ROOT+"Run2.swf";
+const SCRIPT="https://cdn.jsdelivr.net/npm/@ruffle-rs/ruffle@0.2.0-nightly.2025.10.2/ruffle.js";
+const GAME="https://cdn.jsdelivr.net/gh/bubbls/UGS-file-encryption@f69cc42a2ca577ff18acdf1158d3dc6940afd3d3/Run2.swf";
 const playerHost=document.getElementById("player");
 const overlay=document.getElementById("overlay");
 const statusNode=document.getElementById("status");
@@ -58,26 +57,15 @@ function loadScript(src){
   script.src=src;
   script.async=true;
   script.onload=resolve;
-  script.onerror=()=>reject(Error("Ruffle runtime failed to load from the approved Cloudflare route"));
+  script.onerror=()=>reject(Error("Ruffle runtime failed to load from jsDelivr"));
   document.head.appendChild(script);
  });
-}
-async function checkAsset(url,label){
- const controller=new AbortController();
- const timeout=setTimeout(()=>controller.abort(),45000);
- try{
-  const response=await fetch(url,{method:"HEAD",signal:controller.signal,cache:"no-store"});
-  if(!response.ok)throw Error(label+" returned HTTP "+response.status);
- }finally{clearTimeout(timeout);}
 }
 async function launch(){
  start.disabled=true;
  retry.disabled=true;
- report("Checking approved Run 2 game file and Flash runtime…");
+ report("Loading the Ruffle Flash emulator…");
  try{
-  await checkAsset(SCRIPT,"Ruffle runtime");
-  await checkAsset(GAME,"Run 2 game");
-  report("Loading the Ruffle Flash emulator…");
   if(!window.RufflePlayer?.newest)await loadScript(SCRIPT);
   const factory=window.RufflePlayer?.newest?.();
   if(!factory?.createPlayer)throw Error("Ruffle did not initialize its player");

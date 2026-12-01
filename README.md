@@ -10,10 +10,47 @@ GitHub Actions builds the browser assets into `dist/` and deploys them to GitHub
 2. Check **Actions → Deploy Cinema Arcade to GitHub Pages** to see build/deploy results.
 3. Visit https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/
 
-The static site serves the Scramjet worker under the GitHub Pages repository path. Its Epoxy transport connects to the separately hosted Cloudflare endpoint, with libcurl as a lazy fallback if Epoxy cannot complete a request:
+The static site serves the Scramjet worker under the GitHub Pages repository path. All proxy transports connect to the separately hosted Cloudflare Wisp endpoint:
 `wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/`.
 
-GitHub Pages cannot run a Wisp server or stream game files, so proxied pages and every pinned game route depend on the Cloudflare Worker below. Existing origin checks and destination restrictions are enforced inside the Worker.
+GitHub Pages cannot run a Wisp server, so proxied pages depend on the Cloudflare Worker below. The worker is the transport, not the game host: every static game page is published on Surge and each game loads its own pinned assets.
+
+## Game hosting (Surge)
+
+The 25 static game pages live on `https://seuss-arcade-hub.surge.sh/`, built from
+`games/*/index.html` by `npm run build:surge` into the gitignored `surge-games/`
+directory and published with:
+
+```bash
+cd surge-games
+surge . seuss-arcade-hub.surge.sh
+```
+
+No game page or launcher points at `seuss-arcade-relay.damonrosshutchins.workers.dev`.
+`scripts/check-arcade-routing.mjs` fails if a `games/*` page (or a built Surge
+page) names it again.
+
+The curated player reaches a game through the path that works for each host:
+
+- **Surge pages** use the relay's Epoxy transport, which completes the TLS
+  handshake that libcurl cannot.
+- **Pinned CDNs** (jsDelivr, GitHub raw, EmulatorJS, GitHub Pages) are fetched
+  directly by the browser with CORS, because Cloudflare refuses the relay's own
+  TCP tunnels to Cloudflare-fronted addresses.
+- **Anything else** uses the relay's libcurl transport as before.
+
+A page is only proxied when the combination works; EmulatorJS games that cannot
+run under Scramjet, the Minecraft clients, Dispatch, Happy Wheels and UwU are
+framed directly from the same Surge mirror.
+
+A few live services still require the relay's dynamic mirror because there is no
+static page to publish: Toby Web, 2v2.io, Find The Needle, now.gg, Blooket,
+Kahoot, SillyOS and the movie sites whose shells the Worker rewrites. They keep
+their existing relay entries; they are not rehostable on Surge.
+
+GitHub Pages cannot stream game files, so the pinned upstream and Surge hosts
+above carry the content. Existing origin checks and destination restrictions are
+enforced inside the Worker and in the player allowlist.
 
 ## Cloudflare deployment
 

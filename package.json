@@ -7,7 +7,8 @@
     "start": "node server.mjs",
     "build:pages": "node scripts/build-pages.mjs",
     "publish:centipede": "node scripts/publish-centipede.mjs",
-    "check:centipede": "node scripts/publish-centipede.mjs --check"
+    "check:centipede": "node scripts/publish-centipede.mjs --check",
+    "build:surge": "node scripts/build-surge-games.mjs"
   },
   "engines": {
     "node": ">=22"

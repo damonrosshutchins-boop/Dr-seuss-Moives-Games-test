@@ -6,7 +6,7 @@
 <title>PEAK</title>
 <!-- Every game file comes from this mirror; the old wasm.rip embed pointed at
      cdn.jsdelivr.net/gh/wasmdotrip/Peak-Port, which no longer exists (404). -->
-<base href="https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/peak/">
+<base href="https://cdn.jsdelivr.net/gh/skibbsz/jsdelivr-cdns@d4ce675e5ab1bddd8ef03994129d31a8c8b34c67/peak/">
 <style>
   html,body{margin:0;height:100%;background:#000;color:#e8e8e8;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
   #unity-canvas{background:#000;max-width:100%;max-height:100%;outline:none;display:block;margin:0 auto}
@@ -40,7 +40,7 @@
     code:{file:"WebGL.wasm.unityweb",bytes:12657365},
     framework:{file:"WebGL.framework.js.unityweb",bytes:85982}
   };
-  var MIRROR="https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/peak";
+  var MIRROR="https://cdn.jsdelivr.net/gh/skibbsz/jsdelivr-cdns@d4ce675e5ab1bddd8ef03994129d31a8c8b34c67/peak";
   var BUILD=MIRROR+"/Build";
   var TOTAL=MANIFEST.data.bytes+MANIFEST.code.bytes+MANIFEST.framework.bytes;
   var downloaded=0,CONCURRENCY=4;

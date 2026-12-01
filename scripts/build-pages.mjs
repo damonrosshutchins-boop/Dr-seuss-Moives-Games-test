@@ -85,9 +85,9 @@ let horizonHTML=horizonInput.toString("utf8");
 // Default quick launch skips the 355 MB audio archive.
 for(const [from,to] of [
  ["const SOUND_CDN = \x60https://cdn.jsdelivr.net/gh/AlexBoops/mc-rust-onweb@\x24{SOUND_COMMIT}/\x60;",
-  'const SOUND_CDN = "https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/horizon/";'],
+  'const SOUND_CDN = "https://raw.githubusercontent.com/AlexBoops/mc-rust-onweb/b21a7ae704b415182631429a7e71c797287661df/";'],
  ['const SOUND_FALLBACK = "https://alexboops.github.io/mc-rust-onweb/";',
-  'const SOUND_FALLBACK = "https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/horizon/";'],
+  'const SOUND_FALLBACK = "https://raw.githubusercontent.com/AlexBoops/mc-rust-onweb/b21a7ae704b415182631429a7e71c797287661df/";'],
  ["const files = await downloadSoundArchive();",
   'const files = new URLSearchParams(location.search).get("audio") === "1" ? await downloadSoundArchive() : new Map();']
 ]){
@@ -147,6 +147,9 @@ for(const slug of importedGames){
     throw Error("Invalid imported game launcher: "+destination);
   console.log("Published imported launcher: "+slug);
 }
+// 1v1.LOL's Unity manifest is pinned locally because the upstream copy points
+// its build files at the moving @main branch.
+await fs.copyFile(path.join("games","1v1-lol","2.7.json"),path.join(out,"games","1v1-lol","2.7.json"));
 
 await copyRuntime("scram",scramjetPath,"scramjet.js");
 await copyRuntime("controller",pkgDir("@mercuryworkshop/scramjet-controller"),"controller.api.js");
@@ -300,7 +303,7 @@ await addRemoteAssetLauncher("granny3","AlexBoops/granny3rip","a8e59b3d10ff96d54
 // fixed, pinned Render game route, which allows this site's origin by CORS.
 {
   const gambleCommit="d7b3ac61ce6d2cb98e212dfa01ba0df413539a53";
-  const gambleRoute="https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/gamble-with-your-friends/";
+  const gambleRoute="https://cdn.jsdelivr.net/gh/Camzzz-vrgt/gamble-with-your-friends-web@d7b3ac61ce6d2cb98e212dfa01ba0df413539a53/game/";
   const gambleSource="https://raw.githubusercontent.com/Camzzz-vrgt/gamble-with-your-friends-web/"+
     gambleCommit+"/game/index.html";
   const gambleResponse=await fetch(gambleSource);
@@ -529,7 +532,7 @@ try{
 // a document base, so the browser never leaves this site.
 {
   const buckshotCommit="f8a263b4da11c181e02e31086e5a5c8bc2dd1457";
-  const buckshotRoute="https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/buckshot/";
+  const buckshotRoute="https://cdn.jsdelivr.net/gh/Random-Red-Dude-809-4456/buckshot@f8a263b4da11c181e02e31086e5a5c8bc2dd1457/";
   const buckshotSource="https://raw.githubusercontent.com/Random-Red-Dude-809-4456/buckshot/"+
     buckshotCommit+"/index.html";
   // The upstream repository behind this launcher was deleted, so the fetch can
