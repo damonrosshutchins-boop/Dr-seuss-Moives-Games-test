@@ -13,7 +13,7 @@ GitHub Actions builds the browser assets into `dist/` and deploys them to GitHub
 The static site serves the Scramjet worker under the GitHub Pages repository path. The search page and the curated player's tunneled requests use the separately hosted Cloudflare Wisp endpoint:
 `wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/`. The player's direct CORS fetches for pinned CDNs do not use the relay.
 
-GitHub Pages cannot run a Wisp server, so proxied pages depend on the Cloudflare Worker below. The worker is the transport, not the game host: every static game page is published on Surge and each game loads its own pinned assets.
+GitHub Pages cannot run a Wisp server, so proxied pages depend on the Cloudflare Worker below. The worker is the transport, not the game host: every static game page that formerly streamed from the relay is published on Surge, and each game loads its own pinned assets. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
 
 ## Game hosting (Surge)
 
@@ -28,7 +28,8 @@ npx surge . seuss-arcade-hub.surge.sh
 
 No game page or launcher points at `seuss-arcade-relay.damonrosshutchins.workers.dev`.
 `scripts/check-arcade-routing.mjs` fails if a `games/*` page (or a built Surge
-page) names it again.
+page) names it again. Seven library cards for live services still use the Worker
+as a dynamic mirror; they are listed at the end of this section.
 
 The curated player reaches a game through the path that works for each host:
 
@@ -97,9 +98,8 @@ The game uses the browser's WebGPU runtime and local save storage.
 
 Default play skips the game's ~355 MB optional sound archive.
 The optional sound mode requests only pinned `parts.json` and 18 fixed
-numbered sound chunks via the existing Cloudflare service:
-`https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/horizon/`.
-The server-side restriction does not permit arbitrary URL fetches.
+numbered sound chunks from raw GitHub at commit
+`b21a7ae704b415182631429a7e71c797287661df`, so the relay is not contacted.
 
 Build success does not guarantee playability on every WebGPU device.
 

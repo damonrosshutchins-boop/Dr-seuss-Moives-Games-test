@@ -165,7 +165,7 @@ async function makeLibcurl() {
 // them directly because they send Access-Control-Allow-Origin: *. Use each
 // path where it works instead of one global transport, and fall back to the
 // relay for anything outside the CDN list.
-const CORS_HOSTS = ["cdn.jsdelivr.net", "raw.githubusercontent.com", "media.githubusercontent.com", "cdn.emulatorjs.org", "github.io", "gitlab.io"];
+const CORS_HOSTS = ["cdn.jsdelivr.net", "raw.githubusercontent.com", "media.githubusercontent.com", "cdn.emulatorjs.org", "github.io", "gitlab.io", "pages.dev"];
 function isCorsHost(host) {
   return CORS_HOSTS.some(name => host === name || host.endsWith("." + name));
 }
