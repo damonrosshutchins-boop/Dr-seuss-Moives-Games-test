@@ -6,6 +6,10 @@ import path from "node:path";
 // the pinned upstream mirror named in the page itself.
 const OUT = "surge-games";
 const ORIGIN = "https://seuss-arcade-hub.surge.sh";
+// This mirror is its own origin, so "/" is the mirror's hub, not the arcade.
+// #library is the one hash where the arcade opens its shelf; any other arcade
+// URL sends the reader on to Seuss Search, so every way back names it.
+const ARCADE = "https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/#library";
 const JSD = "https://cdn.jsdelivr.net/gh";
 const HW_ROOT = `${JSD}/nawsif/host@80b52b89d6e2739e79378ef2512cd86e2ef79c7c/HappyWheels/`;
 const EAGLER = `${JSD}/shayderrr/eaglercraft@ba062f533d86966ff2bcddec4f5859aab7c23346`;
@@ -54,16 +58,16 @@ function livePage(game) {
 <style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b0c0f;color:#f3f0e8;font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}a{color:#ffd166}header{position:fixed;inset:0 0 auto;height:42px;display:flex;align-items:center;gap:14px;padding:0 14px;background:#0b0c0fe8;border-bottom:1px solid #ffffff18;backdrop-filter:blur(10px);z-index:3;font-size:13px}header a{text-decoration:none;white-space:nowrap}header strong{flex:1;text-align:center;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}iframe{position:fixed;inset:42px 0 0;width:100%;height:calc(100% - 42px);border:0;background:#000}main{min-height:100vh;display:grid;place-items:center;padding:28px}.card{width:min(620px,100%);padding:34px;border:1px solid #ffffff1f;border-radius:22px;background:radial-gradient(120% 120% at 0 0,#1b2230 0,#101116 55%,#0b0c0f 100%);box-shadow:0 24px 80px #0009}.icon{font-size:54px;line-height:1;margin-bottom:14px}h1{margin:0 0 10px;font-size:clamp(28px,5vw,40px);letter-spacing:-.03em}p{margin:0 0 22px;color:#b9b4a8}.button{display:inline-block;padding:13px 20px;border-radius:999px;background:#ffd166;color:#15120a;font-weight:700;text-decoration:none}.button:focus-visible,header a:focus-visible{outline:3px solid #8ce2ff;outline-offset:3px}.back{display:inline-block;margin-top:18px;color:#b9b4a8;text-decoration:none;font-size:13px}</style></head><body>`;
   if (game.redirect) {
     return `${head}<main><section class="card"><div class="icon" aria-hidden="true">${icon}</div><h1>${title}</h1><p>${note}</p>
-<a class="button" href="${src}">Continue to ${title} ↗</a><br><a class="back" href="/">← Back to the arcade</a></section></main>
+<a class="button" href="${src}">Continue to ${title} ↗</a><br><a class="back" href="${ARCADE}">← Back to the arcade</a></section></main>
 <script>setTimeout(function(){location.replace(${JSON.stringify(game.src)})},900);</script></body></html>`;
   }
   if (game.embed) {
-    return `${head}<header><a href="/">← Arcade</a><strong>${title}</strong><a href="${src}" target="_blank" rel="noopener noreferrer">Open in a new tab ↗</a></header>
+    return `${head}<header><a href="${ARCADE}">← Arcade</a><strong>${title}</strong><a href="${src}" target="_blank" rel="noopener noreferrer">Open in a new tab ↗</a></header>
 <iframe src="${src}" title="${title}" allow="fullscreen; autoplay; clipboard-write; encrypted-media; gamepad" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
 <noscript><p style="padding:60px 20px">This page needs JavaScript and frames to show ${title}. <a href="${src}">Open it directly</a>.</p></noscript></body></html>`;
   }
   return `${head}<main><section class="card"><div class="icon" aria-hidden="true">${icon}</div><h1>${title}</h1><p>${note}</p>
-<a class="button" href="${src}">Open ${title} ↗</a><br><a class="back" href="/">← Back to the arcade</a></section></main></body></html>`;
+<a class="button" href="${src}">Open ${title} ↗</a><br><a class="back" href="${ARCADE}">← Back to the arcade</a></section></main></body></html>`;
 }
 
 async function get(url, type = "text") {
@@ -165,7 +169,16 @@ await write("index.html", `<!doctype html><html lang="en"><head><meta charset="u
 <ul>${links.map(slug => `<li><a href="/${slug}/index.html">${slug}</a></li>`).join("")}</ul>
 <h2>Live services</h2><p>Framed from Surge, or opened in their own tab where the service forbids embedding.</p>
 <ul>${liveGames.map(game => `<li><a href="/${game.slug}/index.html">${escapeHtml(game.title)}</a></li>`).join("")}</ul>
-<p><a href="https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/">Back to the arcade</a></p></body></html>`);
+<p><a href="${ARCADE}">Back to the arcade</a></p></body></html>`);
+
+// The mirror is its own origin, so "/" is the mirror hub and the arcade root
+// itself bounces to Seuss Search. Every generated page that offers a way back
+// must name the shelf hash, and none may keep a root-relative back link.
+for (const page of [...liveSlugs.map(slug => `${slug}/index.html`), "index.html"]) {
+  const text = await fs.readFile(path.join(OUT, page), "utf8");
+  if (!text.includes(`href="${ARCADE}"`)) throw new Error(`${page} has no link back to ${ARCADE}`);
+  if (text.includes('href="/"')) throw new Error(`${page} still has a root-relative back link`);
+}
 
 // Fail the build if any published page still names the retired relay.
 for (const slug of [...links, ...liveSlugs]) {
