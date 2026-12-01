@@ -239,6 +239,10 @@
     border:1px solid var(--a-line-soft);border-radius:11px;text-decoration:none;color:var(--a-soft);
     font-size:11.5px;font-weight:650;line-height:1.3;transition:background .15s,border-color .15s}
   .lib-tile:hover{background:var(--a-wash);border-color:var(--a-blue)}
+  /* A tile that leaves for its own tab says so; the arrow is decorative and the
+     link's aria-label carries the same hint for assistive technology. */
+  .lib-ext{margin-left:auto;flex:0 0 auto;font-size:10.5px;font-weight:800;color:var(--a-mut)}
+  .lib-tile:hover .lib-ext{color:var(--a-blue)}
   .lib-icon{flex:0 0 auto;display:grid;place-items:center;width:26px;height:26px;border-radius:7px;
     background:var(--a-wash);border:1px solid var(--a-line);font-size:12px}
   .lib-name{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
@@ -946,20 +950,22 @@ if (libraryGrid && Array.isArray(window.SEUSS_LIBRARY)) {
   for (const item of window.SEUSS_LIBRARY) {
     const tile = document.createElement("a");
     tile.className = "lib-tile";
-    if (item.newTab || item.external) {
-      // These cards hand the tab to a live service or an official site, so the
-      // tile is the new-tab link itself. A ?play hop opened the arcade and then
-      // called window.open while that page loaded, which browsers block as a
-      // popup; the fallback replaced this page instead of opening a tab.
+    // A live service or an official site needs its own tab, so the tile is the
+    // new-tab link itself: a ?play hop called window.open while the arcade
+    // loaded, and browsers block that as a popup.
+    const opensNewTab = !!(item.newTab || item.external);
+    if (opensNewTab) {
       tile.href = new URL(item.url, location.href).href;
       tile.target = "_blank";
       tile.rel = "noopener";
+      tile.setAttribute("aria-label", item.name + " (opens in a new tab)");
     } else {
       // from=search lets the arcade close a game back to this page instead of
       // the shelf. It cannot rely on the referrer: this page sends none.
       tile.href = "./index.html?play=" + encodeURIComponent(item.id) + "&from=search";
     }
-    tile.title = item.desc ? item.name + " — " + item.desc : item.name;
+    tile.title = (item.desc ? item.name + " — " + item.desc : item.name) +
+      (opensNewTab ? " — opens in a new tab" : "");
     const icon = document.createElement("span");
     icon.className = "lib-icon";
     icon.textContent = item.icon;
@@ -967,6 +973,13 @@ if (libraryGrid && Array.isArray(window.SEUSS_LIBRARY)) {
     name.className = "lib-name";
     name.textContent = item.name;
     tile.append(icon, name);
+    if (opensNewTab) {
+      const hint = document.createElement("span");
+      hint.className = "lib-ext";
+      hint.setAttribute("aria-hidden", "true");
+      hint.textContent = "↗";
+      tile.append(hint);
+    }
     shelf.append(tile);
     libraryTiles.push({ el: tile, nameEl: name, label: item.name,
       hay: (item.name + " " + (item.desc || "") + " " + item.kind).toLowerCase() });
