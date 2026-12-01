@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createRequire } from "node:module";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
+import { stampLibraryVersion } from "./stamp-library-version.mjs";
 
 const require=createRequire(import.meta.url);
 const out="dist";
@@ -599,5 +600,9 @@ try{
   console.log("Published Buckshot Roulette entry page; game files stream from Cloudflare.");
   }
 }
+// library.js is copied verbatim, but Pages caches it for ten minutes: without a
+// versioned URL a fresh deploy can keep serving the old catalogue.
+const libraryVersion=await stampLibraryVersion(out);
+console.log("Stamped library.js?v="+libraryVersion+" into both pages that load it.");
 await fs.writeFile(path.join(out,".nojekyll"),"");
 console.log("GitHub Pages build verified.");

@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { createHash } from "node:crypto";
 
 // Build-time routing audit. Checks that catalogue links cannot accidentally
 // bypass the restricted proxy, that local launchers were actually built, and
@@ -176,6 +177,21 @@ try{await fs.access(path.join("dist","ares.html"));}
 catch{errors.push("Ares cloak page is missing from the build: ares.html");}
 try{await fs.access(path.join("dist","blob-cloak.js"));}
 catch{errors.push("Blob:null launcher module is missing from the build: blob-cloak.js");}
+// Pages serves library.js with a ten-minute max-age, so both built pages must
+// name its content hash; an unversioned or stale reference can show an old
+// catalogue for minutes after a deploy.
+try{
+  const builtLibrary=await fs.readFile(path.join("dist","library.js"));
+  const version=createHash("sha256").update(builtLibrary).digest("hex").slice(0,12);
+  for(const page of ["index.html","seuss-search.html"]){
+    const built=await fs.readFile(path.join("dist",page),"utf8");
+    const reference=built.match(/<script\s+src="\.\/library\.js(\?v=[0-9a-f]+)?"/);
+    if(!reference)errors.push("Built "+page+" does not load library.js");
+    else if(reference[1]!=="?v="+version)
+      errors.push("Built "+page+" loads "+(reference[1]||"an unversioned library.js")+
+        " instead of ?v="+version);
+  }
+}catch(error){errors.push("Built pages cannot be checked for the library version: "+error.message);}
 // Every disguise shows Google's own product artwork, so each preset needs its
 // file present in the published build.
 for(const name of ["classroom","docs","slides","drive","sheets","search","gmail","kahoot","canva","canvas","iready"]){
