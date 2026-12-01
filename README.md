@@ -160,95 +160,57 @@ the page is still not isolated is reported as stripped COOP/COEP headers instead
 
 ## Minecraft 1.8 Wrust Mod and Minecraft 1.8 Mods
 
-These two entries are added as separate Minecraft 1.8 Eaglercraft-style games in
-the Arcade. Clicking a card opens a same-site launcher, which checks Cloudflare and
-then navigates in the same tab to a **fixed** Cloudflare URL. No visitor-provided
-proxy destination, arbitrary Google Drive ID, or arbitrary CDN path is accepted.
+Both cards open a page on the Surge mirror. The Pages launcher is a small
+redirect to `https://seuss-arcade-hub.surge.sh/...`, and the replay is framed
+directly rather than through Scramjet.
 
-- **Minecraft 1.8 Wrust Mod:** the public Google Drive file
-  `clwurst.html` (27,847,113 bytes), fixed ID
-  `1TBtrBMMw9w9lqc3Z3aw4CARG_O04abIM`. The offline HTML is streamed
-  through `/approved-games/minecraft-18-wrust/index.html` on Cloudflare.
-- **Minecraft 1.8 Mods:** the public Google Drive file
-  `cleaglerforge.html` (1,035 bytes), fixed ID
-  `17mqNnsALl6ZvDVOtarz4EuP5pS8E4-R9`. Its four hardcoded CDN
-  downloads are rewritten to the four Cloudflare routes
-  `/approved-games/minecraft-18-mods/assets/forge-part1` to
-  `forge-part4`. The server obtains those parts from a pinned GitHub
-  revision and does not accept unapproved hostnames. The four files total
-  about 79 MB.
+- **Minecraft 1.8 Wrust Mod:** the public Google Drive file `clwurst.html`
+  (27,847,113 bytes) is published as one self-contained Surge page by
+  `npm run build:surge`. Its ID is fixed at
+  `1TBtrBMMw9w9lqc3Z3aw4CARG_O04abIM` in the builder.
+- **Minecraft 1.8 Mods:** the EaglerForge shell is stitched from its pinned
+  parts into one Surge page. It fetches four game chunks from jsDelivr at a
+  fixed commit; those chunks total about 79 MB.
 
-The approved game **files** are delivered through Cloudflare. The original
-EaglercraftX client also contains external multiplayer relay addresses and
-links; these are **not** implicitly proxied or whitelisted. External network
-multiplayer may use direct game server connections or may be unavailable.
-Successful deployment verifies the routes, not gameplay or compatibility.
+The original EaglercraftX client also contains external multiplayer relay
+addresses and links; these are **not** implicitly proxied or whitelisted.
+External network multiplayer may use direct game server connections or may be
+unavailable. Successful deployment verifies the pages, not gameplay or
+compatibility.
 
 
 ## Gamble With Your Friends (camzzz solo web port)
 
 The Arcade card opens `games/gamble-with-your-friends/index.html` in the in-site
-player, so the browser stays on this website. The Pages build publishes an ~8 KB
-entry page whose loader, framework, addressables and all 69 split parts are
-absolute URLs on the fixed Cloudflare route; the bytes come from Cloudflare while the
-page itself stays on the Pages origin. The game is a
-Unity WebGL build of about 1.2 GB, committed upstream as 69 fixed parts
-(50 `chunks/build.data.partNNN` and 19 `chunks/build.wasm.partNNN`) plus its
-loader, framework, addressables catalog and localization bundles.
+player. The Pages build fetches the upstream entry at pinned commit
+`d7b3ac61ce6d2cb98e212dfa01ba0df413539a53` of
+`Camzzz-vrgt/gamble-with-your-friends-web` and rewrites its loader, framework,
+addressables and all 69 split parts to absolute URLs on jsDelivr at that same
+commit. Only the small entry page is published; the ~1.2 GB Unity build streams
+from jsDelivr, not the relay.
 
-`server.mjs` serves only those exact file shapes, only from the single pinned
-commit `d7b3ac61ce6d2cb98e212dfa01ba0df413539a53` of
-`Camzzz-vrgt/gamble-with-your-friends-web` (jsDelivr primary, GitHub raw
-fallback). Visitors cannot supply a host, URL, path or redirect. Byte ranges are
-passed through because the parts are large, and
-`/approved-games/gamble-with-your-friends/status` reports whether the source is
-reachable.
+The compiled game data still contains dormant Mirror multiplayer client strings
+(`api.diabolical.studio` REST and `wss`, plus `api.edgegap.com/v1/lobbies`), but
+they are baked into the C# bundle, unused by this solo port, and that REST host
+returns no CORS headers, so online play is not proxied and not available here.
 
-Network audit: a live run of the published page requests nothing outside this
-route — all 69 parts, the loader, the framework and the addressables files come
-from Cloudflare. The compiled game data still contains dormant Mirror multiplayer
-client strings (`api.diabolical.studio` REST and `wss`, plus
-`api.edgegap.com/v1/lobbies`), but they are baked into the C# bundle, unused by
-this solo port, and that REST host returns no CORS headers, so online play is not
-proxied and not available here.
-
-None of the game's own files are copied into the GitHub Pages artifact: the split
-parts exceed GitHub's per-file and repository limits, so only the entry page is
-published. The Cloudflare Worker must be redeployed for the new route to exist on
-`seuss-arcade-relay.damonrosshutchins.workers.dev`; the build fails loudly if the upstream entry
-page no longer matches the expected 69-part layout.
-
-### Local hosting
-
-`npm start` serves the same route on this computer. If the upstream `game/`
-folder is present at `local-games/gamble-with-your-friends/` (or
-`GAMBLE_LOCAL_DIR` points at it), those files are served from disk with no
-network access; otherwise they stream from the pinned commit. Open
-`http://localhost:10000/approved-games/gamble-with-your-friends/index.html`.
-
-A successful build and deploy verify that the routes respond, not that the
-Unity build plays on a given device.
+The build fails loudly if the upstream entry page no longer matches the expected
+69-part layout. A successful build and deploy verify that the entry page is
+published, not that the Unity build plays on a given device.
 
 ## Buckshot Roulette (Godot 4 web export)
 
 The Arcade card opens `games/buckshot/index.html` in the in-site player. The
 Pages build publishes the upstream Godot entry page with a document `<base>`
-pointing at the fixed Cloudflare game route, so the page stays on the Pages origin
-while all 20 game files come from Cloudflare: 17 `buckshot-roulette.pck.partN` parts,
-3 `buckshot-roulette.wasm.partN` parts, the engine script, the two audio
-worklets, `main.js`, `style.css` and the icons.
-
-`server.mjs` serves only those exact filenames from the single pinned commit
+pointing at jsDelivr commit
 `f8a263b4da11c181e02e31086e5a5c8bc2dd1457` of
-`Random-Red-Dude-809-4456/buckshot` (jsDelivr primary, GitHub raw fallback for
-ranged reads). The upstream export is flat, so the route rejects any path
-separator, subdirectory or redirect. The build is single-threaded
-(`GODOT_THREADS_ENABLED = false`), so it needs no cross-origin isolation, and a
-live audit of the source found no external hosts. ~594 MB is downloaded on
-first play.
+`Random-Red-Dude-809-4456/buckshot`; all 20 game files come from that pinned
+path. The build is single-threaded (`GODOT_THREADS_ENABLED = false`), so it
+needs no cross-origin isolation, and a live audit of the source found no
+external hosts. ~594 MB is downloaded on first play.
 
-Local hosting: `local-games/buckshot/` (or `BUCKSHOT_LOCAL_DIR`) serves the same
-files from disk at `http://localhost:10000/approved-games/buckshot/index.html`.
+A successful build verifies that the entry page is published, not that the
+Godot build plays on a given device.
 
 ## Cloudflare deploys
 
