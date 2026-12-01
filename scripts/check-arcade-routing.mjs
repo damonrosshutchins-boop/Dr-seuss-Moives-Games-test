@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { libraryVersion } from "./stamp-library-version.mjs";
 
 // Build-time routing audit. Checks that catalogue links cannot accidentally
 // bypass the restricted proxy, that local launchers were actually built, and
@@ -181,8 +181,7 @@ catch{errors.push("Blob:null launcher module is missing from the build: blob-clo
 // name its content hash; an unversioned or stale reference can show an old
 // catalogue for minutes after a deploy.
 try{
-  const builtLibrary=await fs.readFile(path.join("dist","library.js"));
-  const version=createHash("sha256").update(builtLibrary).digest("hex").slice(0,12);
+  const version=await libraryVersion("dist");
   for(const page of ["index.html","seuss-search.html"]){
     const built=await fs.readFile(path.join("dist",page),"utf8");
     const reference=built.match(/<script\s+src="\.\/library\.js(\?v=[0-9a-f]+)?"/);

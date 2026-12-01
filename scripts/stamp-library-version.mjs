@@ -7,9 +7,13 @@ import { createHash } from "node:crypto";
 // after the HTML around it has already been refreshed. Stamping the file's
 // content hash into the two pages that load it gives every changed catalogue a
 // new URL, which bypasses that cache without renaming the file.
-export async function stampLibraryVersion(out = "dist") {
+export async function libraryVersion(out = "dist") {
   const library = await fs.readFile(path.join(out, "library.js"));
-  const version = createHash("sha256").update(library).digest("hex").slice(0, 12);
+  return createHash("sha256").update(library).digest("hex").slice(0, 12);
+}
+
+export async function stampLibraryVersion(out = "dist") {
+  const version = await libraryVersion(out);
   for (const page of ["index.html", "seuss-search.html"]) {
     const file = path.join(out, page);
     const html = await fs.readFile(file, "utf8");
