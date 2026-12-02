@@ -227,6 +227,33 @@ external hosts. ~594 MB is downloaded on first play.
 A successful build verifies that the entry page is published, not that the
 Godot build plays on a given device.
 
+## Browser ports published from this site
+
+Five single-file launchers arrived as Google Drive files. Each one is committed
+as `games/<slug>/index.html`, copied into the Pages artifact by
+`scripts/build-pages.mjs`, and opened by its Arcade card in the in-site player.
+The launcher is ours; the build it streams is the port's own, pulled from
+jsDelivr at a pinned commit so a moved branch cannot change what a card runs.
+
+| Card | Google Drive file | Port mirror (pinned) |
+| --- | --- | --- |
+| Stardew Valley | `1GTZcUvZG_N3YUMDJkaBtl9NNPxVBA4HX` | `degloved-net/stardew-wasm@a664842` — 64 MB, or 540 MB with music |
+| PolyTrack | `1RiKFln6IXKhEbtSRhxiCFaT1L8AkqoyV` | `StaticQuasar931/Polytrack-0.6.2@7acedab` |
+| Gang Beasts (Single-File Port) | `17GISUZYcMKc0rj6CmJaxzJJXhCezIHmk` | `AlexBoops/GangBeast-WebPort@0a620ab` — 400 MB, stitched from parts |
+| WorldBox | `1cz3OjkH-RPZQe85or2ABOeDkxKkzHkea` | `Shindo957-Official/worldfox@a553840` |
+| Meccha Chameleon | `1v-iTN2HvVYSiV9knR-pShd2G20AX4BA7` | `mynamescrax/gamesforaetheris@49d00bc` — 3.1 GB of packed game data |
+
+Two more Drive files are deliberately absent. `clustertruck.html`
+(`1ypkPlIdUHKMF7p4m1udNNcD_2_yEISwX`) and `howtofish.html`
+(`1wOAYB3QYeaQJBmhLWo-InxkaLvoz2LEy`) load their entire build from
+`wasmdotrip/Clustertruck-Port` and `NotRexed/HowToFishPort`; both accounts no
+longer exist (GitHub answers 404), so there is nothing to serve or stream.
+
+Stardew Valley downloads its whole build before the engine starts, and its
+.NET runtime reported a crash during engine start on the machine this was
+checked from, so that card is the least proven of the five; PolyTrack, Gang
+Beasts, WorldBox and Meccha Chameleon were each seen rendering a frame.
+
 ## Cloudflare deploys
 
 GitHub Pages deploys on push, but the Cloudflare service does not, so

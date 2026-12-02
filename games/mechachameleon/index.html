@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head>
-<base href="https://cdn.jsdelivr.net/gh/mynamescrax/gamesforaetheris@main/mechachameleon/">
+<base href="https://cdn.jsdelivr.net/gh/mynamescrax/gamesforaetheris@49d00bc76b26b937245fa30de4fabc25b5d5d7d3/mechachameleon/">
 <script>
 // Relay keepalive and teardown. The proxy in front of the relay (Cloudflare) closes a WebSocket that sends no
 // data for about 100 s, and the game sends nothing while a map loads or a menu sits open. Once the page has said
@@ -178,7 +178,7 @@
     'rexcomp.wasm': { type: 'application/wasm', pad: 2, parts: 40 },
     'image.bin': { type: 'application/octet-stream', pad: 2, parts: 16 },
   };
-  var CDN_BASE = 'https://cdn.jsdelivr.net/gh/mynamescrax/gamesforaetheris@main/mechachameleon/';
+  var CDN_BASE = 'https://cdn.jsdelivr.net/gh/mynamescrax/gamesforaetheris@49d00bc76b26b937245fa30de4fabc25b5d5d7d3/mechachameleon/';
   var query = new URLSearchParams(location.search);
   var cdn = query.has('cdn') ? query.get('cdn') : CDN_BASE;
   globalThis.RXC_CDN = cdn ? new URL(cdn.endsWith('/') ? cdn : cdn + '/', location.href).href : '';
