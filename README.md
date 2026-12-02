@@ -237,22 +237,30 @@ jsDelivr at a pinned commit so a moved branch cannot change what a card runs.
 
 | Card | Google Drive file | Port mirror (pinned) |
 | --- | --- | --- |
-| Stardew Valley | `1GTZcUvZG_N3YUMDJkaBtl9NNPxVBA4HX` | `degloved-net/stardew-wasm@a664842` — 64 MB, or 540 MB with music |
+| Stardew Valley (experimental) | `1GTZcUvZG_N3YUMDJkaBtl9NNPxVBA4HX` | `degloved-net/stardew-wasm@a664842` — 64 MB, or 540 MB with music |
 | PolyTrack | `1RiKFln6IXKhEbtSRhxiCFaT1L8AkqoyV` | `StaticQuasar931/Polytrack-0.6.2@7acedab` |
 | Gang Beasts (Single-File Port) | `17GISUZYcMKc0rj6CmJaxzJJXhCezIHmk` | `AlexBoops/GangBeast-WebPort@0a620ab` — 400 MB, stitched from parts |
-| WorldBox | `1cz3OjkH-RPZQe85or2ABOeDkxKkzHkea` | `Shindo957-Official/worldfox@a553840` |
+| WorldBox | `1cz3OjkH-RPZQe85or2ABOeDkxKkzHkea` | `Shindo957-Official/worldfox@a553840` — its split manifest comes from GitHub first, see below |
 | Meccha Chameleon | `1v-iTN2HvVYSiV9knR-pShd2G20AX4BA7` | `mynamescrax/gamesforaetheris@49d00bc` — 3.1 GB of packed game data |
 
-Two more Drive files are deliberately absent. `clustertruck.html`
+Two more Drive files cannot be offered. `clustertruck.html`
 (`1ypkPlIdUHKMF7p4m1udNNcD_2_yEISwX`) and `howtofish.html`
 (`1wOAYB3QYeaQJBmhLWo-InxkaLvoz2LEy`) load their entire build from
 `wasmdotrip/Clustertruck-Port` and `NotRexed/HowToFishPort`; both accounts no
 longer exist (GitHub answers 404), so there is nothing to serve or stream.
+Their cards in `library.js` point at `games/unavailable/index.html`, which says
+so, and that page is the place to swap in a real launcher if the ports return.
 
-Stardew Valley downloads its whole build before the engine starts, and its
-.NET runtime reported a crash during engine start on the machine this was
-checked from, so that card is the least proven of the five; PolyTrack, Gang
-Beasts, WorldBox and Meccha Chameleon were each seen rendering a frame.
+WorldBox asks `Build/split-files.json` which files to fetch. jsDelivr answers
+that manifest with a 403 once a repository passes its size limit on an edge, and
+the page cannot fall back to `Build/WorldFox.data` because the repository only
+publishes `.partNNN` pieces, so the page fetches the same pinned manifest from
+`raw.githubusercontent.com` first and uses the CDN path only as a fallback.
+
+Stardew Valley is the one port whose title screen was never seen: its .NET
+runtime reported a crash during engine start on the machine this was checked
+from, so its card is labelled experimental. PolyTrack, Gang Beasts, WorldBox
+and Meccha Chameleon were each seen rendering a frame in the player.
 
 ## Cloudflare deploys
 

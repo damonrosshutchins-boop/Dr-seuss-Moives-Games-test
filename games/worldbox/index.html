@@ -442,15 +442,27 @@
           });
         };
 
-        fetch(buildUrl + "/split-files.json").then(function (response) {
-          return response.ok ? response.json() : {};
-        }).then(function (manifest) {
+        // jsDelivr answers this manifest with a 403 once a repo passes its size
+        // limit on an edge, and without it the page asks for Build/WorldFox.data,
+        // which is not published (only its .partNNN pieces are). Ask GitHub for
+        // the same pinned file first, then fall back to the CDN path.
+        var SPLIT_MANIFEST = "https://raw.githubusercontent.com/Shindo957-Official/worldfox/a553840b2f66a0c911225dc2f08a6ef8c728b553/Build/split-files.json";
+        var manifestUrls = [SPLIT_MANIFEST, buildUrl + "/split-files.json"];
+        function startEngine(manifest) {
           installSplitFileLoader(manifest || {});
           document.body.appendChild(script);
-        }).catch(function () {
-          installSplitFileLoader({});
-          document.body.appendChild(script);
-        });
+        }
+        (function loadManifest(i) {
+          if (i >= manifestUrls.length) return startEngine({});
+          fetch(manifestUrls[i]).then(function (response) {
+            return response.ok ? response.json() : null;
+          }).then(function (manifest) {
+            if (manifest) startEngine(manifest);
+            else loadManifest(i + 1);
+          }).catch(function () {
+            loadManifest(i + 1);
+          });
+        })(0);
       }
 
       launchEngineInstance();
