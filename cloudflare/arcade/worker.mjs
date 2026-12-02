@@ -2655,6 +2655,8 @@ export default {
     const navSites = refererSite ? [refererSite, ...SITE_MIRROR_LIST.filter((site) => site !== refererSite)] : SITE_MIRROR_LIST;
     for (const site of navSites) {
       if (!isSiteNavPath(site, pathname) || isSiteMirrorPath(site, pathname)) continue;
+      // A form POST keeps its body and method; only a document load is moved.
+      if (request.method !== "GET" && request.method !== "HEAD") break;
       const back = new URL(site.root + pathname + url.search, url.origin);
       return withCors(request, new Response(null, { status: 302, headers: { location: back.toString() } }));
     }
