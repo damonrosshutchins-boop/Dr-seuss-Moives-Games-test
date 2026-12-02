@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,viewport-fit=cover,user-scalable=no">
+    <title>Google Docs</title>
+    <link rel="icon" href="https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico">
+    <base href="https://cdn.jsdelivr.net/gh/StaticQuasar931/Polytrack-0.6.2@main/">
+    <link href="https://fonts.googleapis.com/css2?family=Audiowide&display=swap" rel="stylesheet">
+    
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      html, body {
+        width: 100vw;
+        height: 100vh;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: #000;
+      }
+
+      #screen {
+        position: fixed;
+        inset: 0;
+        width: 100vw !important;
+        height: 100vh !important;
+        display: block;
+        outline: none;
+      }
+
+      /* Control Toolbar */
+      #top-bar {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        display: flex;
+        gap: 8px;
+        z-index: 999999;
+      }
+
+      .hud-btn {
+        background-color: #111;
+        color: #fff;
+        border: 2px solid #ff9900;
+        font-size: 11px;
+        font-family: 'Audiowide', sans-serif;
+        padding: 7px 14px;
+        cursor: pointer;
+        border-radius: 6px;
+        letter-spacing: 1px;
+        box-shadow: 0 0 8px rgba(255,153,0,0.4);
+        transition: all 0.3s ease;
+        user-select: none;
+      }
+
+      .hud-btn:hover, .fireInside {
+        background-image: linear-gradient(270deg, red, orange, yellow) !important;
+        background-size: 300% 300% !important;
+        animation: fireInside 3s linear infinite !important;
+        color: #fff !important;
+        text-shadow: 0 0 8px rgba(255,255,255,0.7);
+        box-shadow: inset 0 0 10px rgba(255,165,0,0.4), 0 0 14px #ff9900 !important;
+        border-color: #ff9900 !important;
+      }
+
+      @keyframes fireInside {
+        0%   { background-position: 0% 50%; }
+        50%  { background-position: 100% 50%; }
+        100% { background-position: 0% 50%; }
+      }
+    </style>
+
+    <script>
+        var cdnBase = "https://cdn.jsdelivr.net/gh/StaticQuasar931/Polytrack-0.6.2@main/";
+        var PROXY = "vpskodub.tmena1565.workers.dev";
+
+        function cleanAssetPath(rawUrl) {
+            if (!rawUrl || typeof rawUrl !== "string") return rawUrl;
+            if (rawUrl.startsWith("data:") || rawUrl.startsWith("blob:")) return rawUrl;
+
+            if (rawUrl.includes("draco_decoder") || rawUrl.includes("draco_wasm_wrapper") || rawUrl.includes("/lib/draco/")) {
+                var dracoFile = rawUrl.substring(rawUrl.lastIndexOf("/") + 1);
+                return cdnBase + "lib/draco/" + dracoFile;
+            }
+
+            if (rawUrl.includes("polytrack_physics.wasm")) {
+                return cdnBase + "polytrack_physics.wasm";
+            }
+
+            var match = rawUrl.match(/(?:images|audio|models|tracks|lib)\/[^?#]+|\b[\w-]+\.(?:glb|svg|png|jpg|jpeg|wasm|woff2|woff|ttf|json|bundle\.js)\b/i);
+            if (match) {
+                var file = match[0];
+                if (!file.includes("/")) {
+                    if (/\.(svg|png|jpg|jpeg)$/i.test(file)) file = "images/" + file;
+                    else if (/\.glb$/i.test(file)) file = "models/" + file;
+                    else if (/\.wasm$/i.test(file) && file.includes("draco")) file = "lib/draco/" + file;
+                }
+                return cdnBase + file;
+            }
+
+            if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://") && !rawUrl.startsWith("//")) {
+                return cdnBase + rawUrl.replace(/^\.?\//, "");
+            }
+            return rawUrl;
+        }
+
+        // Native property descriptor hook for all Image elements
+        var nativeSrcDescriptor = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+        Object.defineProperty(HTMLImageElement.prototype, "src", {
+            get: function() {
+                return nativeSrcDescriptor.get.call(this);
+            },
+            set: function(val) {
+                var target = cleanAssetPath(val);
+                this.crossOrigin = "anonymous";
+                nativeSrcDescriptor.set.call(this, target);
+            },
+            configurable: true,
+            enumerable: true
+        });
+
+        // Intercept setAttribute
+        var origSetAttribute = Element.prototype.setAttribute;
+        Element.prototype.setAttribute = function(name, value) {
+            if ((name === "src" || name === "href") && typeof value === "string") {
+                value = cleanAssetPath(value);
+            }
+            return origSetAttribute.call(this, name, value);
+        };
+
+        // User session mock profile
+        function getMockServerResponse(url) {
+            if (url.includes("/v6/user") || url.includes("/user")) {
+                return JSON.stringify({
+                    id: "guest_id",
+                    nickname: "Player",
+                    countryCode: null,
+                    token: "guest_token",
+                    authenticated: false,
+                    carStyle: "0|0|#ff0000|#ffffff|0",
+                    customization: "0|0|#ff0000|#ffffff|0",
+                    stats: {}
+                });
+            }
+            return JSON.stringify({});
+        }
+
+        // Intercept Fetch
+        var ogFetch = window.fetch;
+        window.fetch = function(input, init) {
+            var url = typeof input === "string" ? input : (input && input.url ? input.url : "");
+            
+            if (url.includes("vps.kodub.com") || url.includes(PROXY) || url.includes("/v6/")) {
+                return Promise.resolve(new Response(getMockServerResponse(url), {
+                    status: 200,
+                    headers: { "Content-Type": "application/json" }
+                }));
+            }
+
+            input = cleanAssetPath(url);
+            return ogFetch(input, init);
+        };
+
+        // Intercept XMLHttpRequest
+        var ogXHROpen = XMLHttpRequest.prototype.open;
+        var ogXHRSend = XMLHttpRequest.prototype.send;
+
+        XMLHttpRequest.prototype.open = function(method, url) {
+            this._url = url;
+            return ogXHROpen.apply(this, [method, cleanAssetPath(url)].concat(Array.prototype.slice.call(arguments, 2)));
+        };
+
+        XMLHttpRequest.prototype.send = function(body) {
+            var url = this._url || "";
+            if (url.includes("vps.kodub.com") || url.includes(PROXY) || url.includes("/v6/")) {
+                var self = this;
+                setTimeout(function() {
+                    var resp = getMockServerResponse(url);
+                    Object.defineProperty(self, "readyState", { value: 4, writable: false });
+                    Object.defineProperty(self, "status", { value: 200, writable: false });
+                    Object.defineProperty(self, "statusText", { value: "OK", writable: false });
+                    Object.defineProperty(self, "responseText", { value: resp, writable: false });
+                    Object.defineProperty(self, "response", { value: resp, writable: false });
+                    
+                    if (typeof self.onreadystatechange === "function") self.onreadystatechange();
+                    if (typeof self.onload === "function") self.onload();
+                }, 10);
+                return;
+            }
+            return ogXHRSend.apply(this, arguments);
+        };
+
+        // WebSocket Fallback
+        var NativeWebSocket = window.WebSocket;
+        window.WebSocket = function(url, protocols) {
+            try {
+                return protocols ? new NativeWebSocket(url, protocols) : new NativeWebSocket(url);
+            } catch(e) {
+                return {
+                    send: function() {},
+                    close: function() {},
+                    addEventListener: function() {},
+                    removeEventListener: function() {}
+                };
+            }
+        };
+
+        // Worker Thread Loader & Patch
+        var workerPatchLines = [
+            'var __cdnBase = "' + cdnBase + '";',
+            'function __resolveUrl(url) {',
+            '    if (typeof url !== "string") return url;',
+            '    if (url.indexOf("draco") !== -1) return __cdnBase + "lib/draco/" + url.substring(url.lastIndexOf("/") + 1);',
+            '    if (url.indexOf("polytrack_physics.wasm") !== -1) return __cdnBase + "polytrack_physics.wasm";',
+            '    if (url.indexOf("http") !== 0 && url.indexOf("blob:") !== 0 && url.indexOf("data:") !== 0 && url.indexOf("//") !== 0) {',
+            '        return __cdnBase + url.replace(/^\\.\\//, "").replace(/^\\//, "");',
+            '    }',
+            '    return url;',
+            '}',
+            'var __origFetch = self.fetch.bind(self);',
+            'self.fetch = function(input, init) {',
+            '    if (typeof input === "string") input = __resolveUrl(input);',
+            '    else if (input instanceof Request) input = new Request(__resolveUrl(input.url), input);',
+            '    return __origFetch(input, init);',
+            '};',
+            'var __origXHROpen = XMLHttpRequest.prototype.open;',
+            'XMLHttpRequest.prototype.open = function(method, url) {',
+            '    var args = Array.prototype.slice.call(arguments);',
+            '    args[1] = __resolveUrl(url);',
+            '    return __origXHROpen.apply(this, args);',
+            '};'
+        ];
+        var workerPatch = workerPatchLines.join("\n") + "\n";
+
+        window.simulationWorkerReady = fetch(cdnBase + "simulation_worker.bundle.js")
+            .then(function(res) { return res.text(); })
+            .then(function(text) {
+                text = text.split("replacethisplease").join(cdnBase);
+                text = text.replace(
+                    /importScripts\(\s*["'](?!https?:\/\/|blob:|data:)([^"']+)["']\s*\)/g,
+                    function(match, path) { return 'importScripts("' + cdnBase + path + '")'; }
+                );
+                text = workerPatch + text;
+                return "data:application/javascript," + encodeURIComponent(text);
+            });
+
+        var ogWorker = window.Worker;
+        window.Worker = function(scriptUrl, options) {
+            if (typeof scriptUrl === "string" && scriptUrl.toLowerCase().includes("simulation_worker")) {
+                var realWorker = null;
+                var pendingPosts = [];
+                var listeners = {};
+                var wrapper = {
+                    postMessage: function() {
+                        var args = arguments;
+                        if (realWorker) realWorker.postMessage.apply(realWorker, args);
+                        else pendingPosts.push(args);
+                    },
+                    terminate: function() { if (realWorker) realWorker.terminate(); },
+                    addEventListener: function(type, fn, opts) {
+                        if (!listeners[type]) listeners[type] = [];
+                        listeners[type].push({ fn: fn, opts: opts });
+                        if (realWorker) realWorker.addEventListener(type, fn, opts);
+                    },
+                    removeEventListener: function(type, fn) {
+                        if (realWorker) realWorker.removeEventListener(type, fn);
+                    }
+                };
+                Object.defineProperty(wrapper, "onmessage", {
+                    get: function() { return this._onmessage; },
+                    set: function(fn) { this._onmessage = fn; if (realWorker) realWorker.onmessage = fn; }
+                });
+                Object.defineProperty(wrapper, "onerror", {
+                    get: function() { return this._onerror; },
+                    set: function(fn) { this._onerror = fn; if (realWorker) realWorker.onerror = fn; }
+                });
+                window.simulationWorkerReady.then(function(dataUri) {
+                    realWorker = new ogWorker(dataUri, options);
+                    realWorker.onmessage = function(e) { if (wrapper._onmessage) wrapper._onmessage(e); };
+                    realWorker.onerror   = function(e) { if (wrapper._onerror)   wrapper._onerror(e); };
+                    Object.keys(listeners).forEach(function(type) {
+                        listeners[type].forEach(function(item) {
+                            realWorker.addEventListener(type, item.fn, item.opts);
+                        });
+                    });
+                    pendingPosts.forEach(function(args) {
+                        realWorker.postMessage.apply(realWorker, args);
+                    });
+                });
+                return wrapper;
+            }
+            return new ogWorker(cleanAssetPath(scriptUrl), options);
+        };
+        window.Worker.prototype = ogWorker.prototype;
+
+        // Auto AudioContext Unlocker
+        var _audioContexts = [];
+        var _gestured = false;
+        function _resumeAll() {
+            _gestured = true;
+            _audioContexts.forEach(function(ctx) {
+                if (ctx.state === "suspended") ctx.resume().catch(function() {});
+            });
+        }
+        document.addEventListener("click", _resumeAll, true);
+        document.addEventListener("keydown", _resumeAll, true);
+        document.addEventListener("touchstart", _resumeAll, true);
+
+        var NativeAC = window.AudioContext || window.webkitAudioContext;
+        if (NativeAC) {
+            var PatchedAC = function() {
+                var ctx = arguments.length ? new NativeAC(arguments[0]) : new NativeAC();
+                _audioContexts.push(ctx);
+                if (_gestured && ctx.state === "suspended") ctx.resume().catch(function() {});
+                return ctx;
+            };
+            PatchedAC.prototype = NativeAC.prototype;
+            try { window.AudioContext = PatchedAC; } catch(e) {}
+            try { window.webkitAudioContext = PatchedAC; } catch(e) {}
+        }
+    </script>
+</head>
+<body>
+    <div id="top-bar">
+        <button 
+            id="fullscreenButton" 
+            class="hud-btn" 
+            onclick="openAboutBlank(this)" 
+            onmouseover="this.classList.add('fireInside')" 
+            onmouseout="this.classList.remove('fireInside')">
+            about:blank
+        </button>
+        <button 
+            id="fsButton" 
+            class="hud-btn" 
+            onclick="toggleFullscreen()" 
+            onmouseover="this.classList.add('fireInside')" 
+            onmouseout="this.classList.remove('fireInside')">
+            Fullscreen
+        </button>
+    </div>
+
+    <canvas id="screen"></canvas>
+    <div id="ui"></div>
+    <div id="transition-layer"></div>
+
+    <script id="main-logic">
+      var ORIGINAL_TEXT = "about:blank";
+      var POPUP_TEXT = "Allow Popups!";
+
+      function setTemp(text, ms) {
+        var targetBtn = document.getElementById("fullscreenButton");
+        if (targetBtn) {
+          targetBtn.innerText = text;
+          targetBtn.classList.add("fireInside");
+          setTimeout(function() {
+            targetBtn.innerText = ORIGINAL_TEXT;
+            targetBtn.classList.remove("fireInside");
+          }, ms || 3500);
+        }
+      }
+
+      function openAboutBlank(buttonInstance) {
+        var win = window.open("about:blank", "_blank");
+        if (!win || win.closed) { 
+          setTemp(POPUP_TEXT, 4500);
+          return; 
+        }
+
+        var docClone = document.documentElement.cloneNode(true);
+        var topBar = docClone.querySelector("#top-bar");
+        if (topBar) topBar.remove();
+
+        var fullSource = "<!DOCTYPE html>\n" + docClone.outerHTML;
+        win.document.open();
+        win.document.write(fullSource);
+        win.document.close();
+
+        var checkReady = setInterval(function () {
+          try {
+            if (win.document && win.document.head) {
+              win.document.title = "Google Docs";
+              var link = win.document.querySelector("link[rel*='icon']");
+              if (!link) {
+                link = win.document.createElement("link");
+                link.rel = "icon";
+                win.document.head.appendChild(link);
+              }
+              link.href = "https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico";
+              clearInterval(checkReady);
+            }
+          } catch (err) {
+            clearInterval(checkReady);
+          }
+        }, 50);
+      }
+
+      function toggleFullscreen() {
+        var target = document.documentElement;
+        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+          var req = target.requestFullscreen || target.webkitRequestFullscreen;
+          if (req) req.call(target);
+        } else {
+          var exit = document.exitFullscreen || document.webkitExitFullscreen;
+          if (exit) exit.call(document);
+        }
+        var c = document.getElementById("screen");
+        if (c) c.focus();
+      }
+
+      function loadScript(src) {
+        return new Promise(function(resolve, reject) {
+          var s = document.createElement("script");
+          s.defer = true;
+          s.onload = resolve;
+          s.onerror = reject;
+          s.src = cdnBase + src;
+          document.head.appendChild(s);
+        });
+      }
+
+      loadScript("error_screen.bundle.js")
+        .then(function() { return loadScript("main.bundle.js"); })
+        .catch(function(err) { console.error("Polytrack script failed:", err); });
+    </script>
+</body>
+</html>

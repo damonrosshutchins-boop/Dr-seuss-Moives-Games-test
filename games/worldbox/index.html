@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Google Docs</title>
+    <link rel="icon" href="https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico">
+    <base href="https://cdn.jsdelivr.net/gh/Shindo957-Official/worldfox/">
+    <link href="https://fonts.googleapis.com/css2?family=Audiowide&display=swap" rel="stylesheet">
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body, html {
+        margin: 0;
+        padding: 0;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: #000;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      }
+
+      #unity-container {
+        width: 100vw !important;
+        height: 100vh !important;
+        position: fixed;
+        inset: 0;
+        background: #000;
+      }
+
+      #unity-canvas {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        display: block !important;
+        outline: none;
+      }
+
+      /* Top-Left Corner Toolbar */
+      #top-bar {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        display: flex;
+        gap: 8px;
+        z-index: 999999;
+      }
+
+      .hud-btn {
+        background-color: #111;
+        color: #fff;
+        border: 2px solid #ff9900;
+        font-size: 11px;
+        font-family: 'Audiowide', sans-serif;
+        padding: 7px 14px;
+        cursor: pointer;
+        border-radius: 6px;
+        letter-spacing: 1px;
+        box-shadow: 0 0 8px rgba(255,153,0,0.4);
+        transition: all 0.3s ease;
+        user-select: none;
+      }
+
+      .hud-btn:hover, .fireInside {
+        background-image: linear-gradient(270deg, red, orange, yellow) !important;
+        background-size: 300% 300% !important;
+        animation: fireInside 3s linear infinite !important;
+        color: #fff !important;
+        text-shadow: 0 0 8px rgba(255, 255, 255, 0.7);
+        box-shadow: inset 0 0 10px rgba(255, 165, 0, 0.4), 0 0 14px #ff9900 !important;
+        border-color: #ff9900 !important;
+      }
+
+      @keyframes fireInside {
+        0%   { background-position: 0% 50%; }
+        50%  { background-position: 100% 50%; }
+        100% { background-position: 0% 50%; }
+      }
+
+      /* Custom Dark Loader Overlay */
+      #loading-overlay {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(10, 10, 10, 0.95);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        z-index: 1000;
+        transition: opacity 0.5s ease;
+      }
+
+      #loading-overlay.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .loader-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        padding: 40px 50px;
+        border-radius: 20px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      }
+
+      .spinner {
+        width: 56px;
+        height: 56px;
+        border: 4px solid rgba(255, 153, 0, 0.15);
+        border-top-color: #ff9900;
+        border-radius: 50%;
+        animation: spin 0.9s cubic-bezier(0.55, 0.055, 0.675, 0.19) infinite;
+        filter: drop-shadow(0 0 12px rgba(255, 153, 0, 0.6));
+        margin-bottom: 8px;
+      }
+
+      #loadingTitle {
+        color: #ffffff;
+        font-family: 'Audiowide', sans-serif;
+        font-size: 26px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        margin-bottom: 2px;
+        text-shadow: 0 0 10px rgba(255, 255, 255, 0.2);
+      }
+
+      #loadingText {
+        color: #e0e0e0;
+        font-size: 14px;
+        font-weight: 500;
+        letter-spacing: 0.5px;
+      }
+
+      .loading-filename {
+        color: #a29bb0;
+        font-size: 12px;
+        font-family: monospace;
+        margin-bottom: 6px;
+      }
+
+      #loading-bar-track {
+        width: 280px;
+        height: 8px;
+        background: rgba(255, 255, 255, 0.08);
+        border-radius: 20px;
+        overflow: hidden;
+        position: relative;
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+      }
+
+      #loading-bar-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 20px;
+        background: linear-gradient(90deg, #ff9900, #ffbb33, #ff9900);
+        background-size: 200% 100%;
+        transition: width 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        box-shadow: 0 0 12px rgba(255, 153, 0, 0.8);
+      }
+
+      @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="top-bar">
+      <button 
+        id="btn-ab" 
+        class="hud-btn" 
+        onclick="openAboutBlank(this)"
+        onmouseover="this.classList.add('fireInside')" 
+        onmouseout="this.classList.remove('fireInside')">
+        about:blank
+      </button>
+      <button 
+        id="btn-fs" 
+        class="hud-btn" 
+        onclick="toggleFullscreen()"
+        onmouseover="this.classList.add('fireInside')" 
+        onmouseout="this.classList.remove('fireInside')">
+        Fullscreen
+      </button>
+    </div>
+
+    <div id="loading-overlay">
+      <div class="loader-card">
+        <div class="spinner"></div>
+        <div id="loadingTitle">WorldBox</div>
+        <span id="loadingText">Connecting... 0%</span>
+        <div id="loadingSubtext" class="loading-filename">Preparing split asset packages</div>
+        <div id="loading-bar-track">
+          <div id="loading-bar-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="unity-container">
+      <canvas id="unity-canvas" tabindex="-1"></canvas>
+      <div id="unity-warning"></div>
+    </div>
+
+    <script id="main-logic">
+      // Global AudioContext auto-unlock
+      var audioCtxs = [];
+      var OrigAudioContext = window.AudioContext || window.webkitAudioContext;
+      if (OrigAudioContext) {
+        var PatchedAudioContext = function (opts) {
+          var ctx = new OrigAudioContext(opts);
+          audioCtxs.push(ctx);
+          return ctx;
+        };
+        PatchedAudioContext.prototype = OrigAudioContext.prototype;
+        window.AudioContext = PatchedAudioContext;
+        if (window.webkitAudioContext) window.webkitAudioContext = PatchedAudioContext;
+
+        function resumeAllAudio() {
+          audioCtxs.forEach(function (c) {
+            if (c && c.state === "suspended") c.resume().catch(function () {});
+          });
+        }
+        window.addEventListener("pointerdown", resumeAllAudio, { passive: true });
+        window.addEventListener("keydown", resumeAllAudio, { passive: true });
+      }
+
+      // Pointer lock exception suppressor
+      const origPointerLock = Element.prototype.requestPointerLock || function() {};
+      Element.prototype.requestPointerLock = function() {
+        try {
+          const res = origPointerLock.apply(this, arguments);
+          if (res && typeof res.catch === 'function') res.catch(() => {});
+          return res;
+        } catch (e) {}
+      };
+
+      var ORIGINAL_TEXT = "about:blank";
+      var POPUP_TEXT = "Allow Popups!";
+
+      function setTemp(text, ms) {
+        var btn = document.getElementById("btn-ab");
+        if (!btn) return;
+        btn.innerText = text;
+        btn.classList.add("fireInside");
+        setTimeout(function() {
+          btn.innerText = ORIGINAL_TEXT;
+          btn.classList.remove("fireInside");
+        }, ms || 3500);
+      }
+
+      // Direct DOM-clone about:blank cloaker with Google Docs disguise
+      function openAboutBlank(btn) {
+        try {
+          var win = window.open("about:blank", "_blank");
+          if (!win || win.closed) {
+            setTemp(POPUP_TEXT, 4500);
+            return;
+          }
+
+          var docClone = document.documentElement.cloneNode(true);
+          var topBar = docClone.querySelector("#top-bar");
+          if (topBar) topBar.remove();
+
+          var doc = win.document;
+          doc.open();
+          doc.write("<!DOCTYPE html>\n" + docClone.outerHTML);
+          doc.close();
+
+          var checkReady = setInterval(function () {
+            try {
+              if (win.document && win.document.head) {
+                win.document.title = "Google Docs";
+                var link = win.document.querySelector("link[rel*='icon']");
+                if (!link) {
+                  link = win.document.createElement("link");
+                  link.rel = "icon";
+                  win.document.head.appendChild(link);
+                }
+                link.href = "https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico";
+                clearInterval(checkReady);
+              }
+            } catch (err) {
+              clearInterval(checkReady);
+            }
+          }, 50);
+        } catch (e) {
+          setTemp(POPUP_TEXT, 4500);
+        }
+      }
+
+      function toggleFullscreen() {
+        if (window.unityInstance && window.unityInstance.SetFullscreen) {
+          window.unityInstance.SetFullscreen(1);
+        } else {
+          var target = document.documentElement;
+          if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+            (target.requestFullscreen || target.webkitRequestFullscreen).call(target);
+          } else {
+            (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+          }
+        }
+        var c = document.querySelector("#unity-canvas");
+        if (c) c.focus();
+      }
+
+      const cdnBase = "https://cdn.jsdelivr.net/gh/Shindo957-Official/worldfox/";
+
+      function launchEngineInstance() {
+        var canvas = document.querySelector("#unity-canvas");
+        var warningBanner = document.querySelector("#unity-warning");
+
+        function unityShowBanner(msg, type) {
+          if (!warningBanner) return;
+          function updateBannerVisibility() {
+            warningBanner.style.display = warningBanner.children.length ? 'block' : 'none';
+          }
+          var div = document.createElement('div');
+          div.innerHTML = msg;
+          warningBanner.appendChild(div);
+          if (type == 'error') div.style = 'background: red; padding: 10px; font-family: monospace; font-size: 12px; margin-bottom: 4px;';
+          else {
+            if (type == 'warning') div.style = 'background: yellow; padding: 10px; font-family: monospace; font-size: 12px; margin-bottom: 4px;';
+            setTimeout(function() {
+              if (warningBanner && warningBanner.contains(div)) warningBanner.removeChild(div);
+              updateBannerVisibility();
+            }, 5000);
+          }
+          updateBannerVisibility();
+        }
+
+        var buildUrl = cdnBase + "Build";
+        var loaderUrl = buildUrl + "/WorldFox.loader.js";
+        var config = {
+          dataUrl: buildUrl + "/WorldFox.data",
+          frameworkUrl: buildUrl + "/WorldFox.framework.js",
+          codeUrl: buildUrl + "/WorldFox.wasm",
+          streamingAssetsUrl: cdnBase + "StreamingAssets",
+          companyName: "mkarpenko",
+          productName: "WorldBox",
+          productVersion: "0.51.2",
+          showBanner: unityShowBanner,
+          matchWebGLToCanvasSize: true,
+          devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2)
+        };
+
+        function installSplitFileLoader(manifest) {
+          var originalFetch = window.fetch.bind(window);
+          var rootUrl = new URL(cdnBase);
+
+          function normalizeSplitPath(input) {
+            var urlStr = typeof input === "string" ? input : (input && input.url ? input.url : "");
+            if (!urlStr.startsWith("http")) {
+              urlStr = cdnBase + urlStr.replace(/^\/+/, "");
+            }
+            var url = new URL(urlStr, cdnBase);
+            var path = decodeURIComponent(url.pathname);
+            var rootPath = rootUrl.pathname;
+            if (path.indexOf(rootPath) === 0) {
+              path = path.substring(rootPath.length);
+            } else {
+              path = path.replace(/^\/+/, "");
+            }
+            return path.replace(/\\/g, "/");
+          }
+
+          function contentTypeFor(path) {
+            if (path.endsWith(".wasm")) return "application/wasm";
+            if (path.endsWith(".js")) return "application/javascript";
+            if (path.endsWith(".data") || path.endsWith(".bank")) return "application/octet-stream";
+            return "application/octet-stream";
+          }
+
+          window.fetch = function (input, init) {
+            var splitPath = normalizeSplitPath(input);
+            var entry = manifest[splitPath];
+            if (!entry) {
+              return originalFetch(input, init);
+            }
+            return Promise.all(entry.parts.map(function (part) {
+              return originalFetch(new URL(part, rootUrl).href, init).then(function (response) {
+                if (!response.ok) {
+                  throw new Error("Failed to load split part " + part + ": " + response.status);
+                }
+                return response.arrayBuffer();
+              });
+            })).then(function (buffers) {
+              return new Response(new Blob(buffers, { type: contentTypeFor(splitPath) }), {
+                status: 200,
+                statusText: "OK",
+                headers: {
+                  "Content-Type": contentTypeFor(splitPath),
+                  "Content-Length": String(entry.size)
+                }
+              });
+            });
+          };
+        }
+
+        var script = document.createElement("script");
+        script.src = loaderUrl;
+        script.onload = () => {
+          createUnityInstance(canvas, config, (progress) => {
+            var pct = Math.floor(progress * 100);
+            var barFill = document.getElementById("loading-bar-fill");
+            var textEl = document.getElementById("loadingText");
+            var subtextEl = document.getElementById("loadingSubtext");
+
+            if (barFill) barFill.style.width = pct + "%";
+            if (textEl) textEl.innerText = "Loading... " + pct + "%";
+            if (subtextEl) {
+              if (pct < 30) subtextEl.innerText = "Downloading split packages...";
+              else if (pct < 70) subtextEl.innerText = "Streaming WebAssembly engine...";
+              else if (pct < 100) subtextEl.innerText = "Initializing graphics context...";
+              else subtextEl.innerText = "Launching WebGL...";
+            }
+          }).then((unityInstance) => {
+            window.unityInstance = unityInstance;
+            var overlay = document.getElementById("loading-overlay");
+            if (overlay) {
+              overlay.classList.add("hidden");
+              setTimeout(() => {
+                overlay.style.display = "none";
+                canvas.focus();
+              }, 400);
+            }
+          }).catch((message) => {
+            alert("Unity Launch Error: " + message);
+          });
+        };
+
+        fetch(buildUrl + "/split-files.json").then(function (response) {
+          return response.ok ? response.json() : {};
+        }).then(function (manifest) {
+          installSplitFileLoader(manifest || {});
+          document.body.appendChild(script);
+        }).catch(function () {
+          installSplitFileLoader({});
+          document.body.appendChild(script);
+        });
+      }
+
+      launchEngineInstance();
+    </script>
+  </body>
+</html>

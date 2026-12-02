@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Google Docs</title>
+    <link rel="icon" href="https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico" />
+    <base href="https://cdn.jsdelivr.net/gh/degloved-net/stardew-wasm@master/" />
+    <link href="https://fonts.googleapis.com/css2?family=Audiowide&display=swap" rel="stylesheet" />
+
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body {
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: #000;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      }
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        z-index: 1000;
+        background: rgba(10, 10, 10, 0.95);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        transition: opacity 0.5s ease;
+      }
+      #loading.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #music-choice {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.75rem;
+      }
+      #music-choice button {
+        font: 1.1rem/1 sans-serif;
+        padding: 0.6rem 1.5rem;
+        border: 2px solid #ff9900;
+        border-radius: 6px;
+        background: #111;
+        color: #fff;
+        cursor: pointer;
+        min-width: 260px;
+        transition: background 0.15s;
+        letter-spacing: 0.5px;
+      }
+      #music-choice button:hover {
+        background: #ff9900;
+        color: #000;
+      }
+      #music-choice .hint {
+        font-size: 0.85rem;
+        opacity: 0.6;
+      }
+      .loader-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        padding: 40px 50px;
+        border-radius: 20px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      }
+      .spinner {
+        width: 56px;
+        height: 56px;
+        border: 4px solid rgba(255, 153, 0, 0.15);
+        border-top-color: #ff9900;
+        border-radius: 50%;
+        animation: spin 0.9s cubic-bezier(0.55, 0.055, 0.675, 0.19) infinite;
+        filter: drop-shadow(0 0 12px rgba(255, 153, 0, 0.6));
+        margin-bottom: 8px;
+      }
+      @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+      #loadingTitle {
+        color: #ffffff;
+        font-size: 26px;
+        font-family: 'Audiowide', sans-serif;
+        font-weight: 700;
+        letter-spacing: 1px;
+        margin-bottom: 2px;
+      }
+      #loadingText {
+        color: #e0e0e0;
+        font-size: 14px;
+        font-weight: 500;
+        letter-spacing: 0.5px;
+      }
+      .loading-filename {
+        color: #a29bb0;
+        font-size: 12px;
+        font-family: monospace;
+        margin-bottom: 6px;
+      }
+      #loading-bar-track {
+        width: 280px;
+        height: 8px;
+        background: rgba(255, 255, 255, 0.08);
+        border-radius: 20px;
+        overflow: hidden;
+        position: relative;
+      }
+      #loading-bar-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 20px;
+        background: linear-gradient(90deg, #ff9900, #ffbb33, #ff9900);
+        transition: width 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        box-shadow: 0 0 12px rgba(255, 153, 0, 0.8);
+      }
+      canvas {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        display: block !important;
+        outline: none;
+      }
+
+      /* Corner Control Toolbar */
+      #top-bar {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        display: flex;
+        gap: 8px;
+        z-index: 9999999;
+      }
+
+      .hud-btn {
+        background-color: #111;
+        color: #fff;
+        border: 2px solid #ff9900;
+        font-size: 11px;
+        font-family: 'Audiowide', sans-serif;
+        padding: 7px 14px;
+        cursor: pointer;
+        border-radius: 6px;
+        letter-spacing: 1px;
+        box-shadow: 0 0 8px rgba(255, 153, 0, 0.4);
+        transition: all 0.3s ease;
+        user-select: none;
+      }
+
+      .hud-btn:hover,
+      .fireInside {
+        background-image: linear-gradient(270deg, red, orange, yellow) !important;
+        background-size: 300% 300% !important;
+        animation: fireInside 3s linear infinite !important;
+        color: #fff !important;
+        text-shadow: 0 0 8px rgba(255, 255, 255, 0.7) !important;
+        box-shadow: inset 0 0 10px rgba(255, 165, 0, 0.4), 0 0 14px #ff9900 !important;
+        border-color: #ff9900 !important;
+      }
+
+      @keyframes fireInside {
+        0%   { background-position: 0% 50%; }
+        50%  { background-position: 100% 50%; }
+        100% { background-position: 0% 50%; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="top-bar">
+      <button
+        id="btn-ab"
+        class="hud-btn"
+        onclick="openAboutBlank(this)"
+        onmouseover="this.classList.add('fireInside')"
+        onmouseout="this.classList.remove('fireInside')">
+        about:blank
+      </button>
+      <button
+        id="btn-fs"
+        class="hud-btn"
+        onclick="toggleFullscreen()"
+        onmouseover="this.classList.add('fireInside')"
+        onmouseout="this.classList.remove('fireInside')">
+        Fullscreen
+      </button>
+    </div>
+
+    <div id="loading">
+      <div id="music-choice">
+        <div style="font-size: 1.5rem; font-family: 'Audiowide', sans-serif; font-weight: bold; margin-bottom: 0.5rem; color: #ff9900;">Download options</div>
+        <button id="btn-no-music">
+          Play without music <span class="hint">(~64 MB)</span>
+        </button>
+        <button id="btn-with-music">
+          Play with music <span class="hint">(~540 MB)</span>
+        </button>
+      </div>
+
+      <div id="loader-card" class="loader-card" style="display: none;">
+        <div class="spinner"></div>
+        <div id="loadingTitle">Stardew Valley</div>
+        <span id="loadingText">Initializing...</span>
+        <div id="loadingSubtext" class="loading-filename">Preparing asset packages</div>
+        <div id="loading-bar-track">
+          <div id="loading-bar-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+
+    <script id="main-logic">
+      // Global AudioContext auto-unlock
+      var audioCtxs = [];
+      var OrigAudioContext = window.AudioContext || window.webkitAudioContext;
+      if (OrigAudioContext) {
+        var PatchedAudioContext = function (opts) {
+          var ctx = new OrigAudioContext(opts);
+          audioCtxs.push(ctx);
+          return ctx;
+        };
+        PatchedAudioContext.prototype = OrigAudioContext.prototype;
+        window.AudioContext = PatchedAudioContext;
+        if (window.webkitAudioContext) window.webkitAudioContext = PatchedAudioContext;
+
+        function resumeAllAudio() {
+          audioCtxs.forEach(function (c) {
+            if (c && c.state === "suspended") c.resume().catch(function () {});
+          });
+        }
+        window.addEventListener("pointerdown", resumeAllAudio, { passive: true });
+        window.addEventListener("keydown", resumeAllAudio, { passive: true });
+      }
+
+      // Pointer lock exception suppressor
+      const origPointerLock = Element.prototype.requestPointerLock || function () {};
+      Element.prototype.requestPointerLock = function () {
+        try {
+          const res = origPointerLock.apply(this, arguments);
+          if (res && typeof res.catch === "function") res.catch(() => {});
+          return res;
+        } catch (e) {}
+      };
+
+      var ORIGINAL_TEXT = "about:blank";
+      var POPUP_TEXT = "Allow Popups!";
+
+      function setTemp(text, ms) {
+        var btn = document.getElementById("btn-ab");
+        if (!btn) return;
+        btn.innerText = text;
+        btn.classList.add("fireInside");
+        setTimeout(function () {
+          btn.innerText = ORIGINAL_TEXT;
+          btn.classList.remove("fireInside");
+        }, ms || 3500);
+      }
+
+      // Direct DOM-clone about:blank cloaker with Google Docs disguise
+      function openAboutBlank(btn) {
+        try {
+          var win = window.open("about:blank", "_blank");
+          if (!win || win.closed) {
+            setTemp(POPUP_TEXT, 4500);
+            return;
+          }
+
+          var docClone = document.documentElement.cloneNode(true);
+          var topBar = docClone.querySelector("#top-bar");
+          if (topBar) topBar.remove();
+
+          var doc = win.document;
+          doc.open();
+          doc.write("<!doctype html>\n" + docClone.outerHTML);
+          doc.close();
+
+          var checkReady = setInterval(function () {
+            try {
+              if (win.document && win.document.head) {
+                win.document.title = "Google Docs";
+                var link = win.document.querySelector("link[rel*='icon']");
+                if (!link) {
+                  link = win.document.createElement("link");
+                  link.rel = "icon";
+                  win.document.head.appendChild(link);
+                }
+                link.href = "https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico";
+                clearInterval(checkReady);
+              }
+            } catch (err) {
+              clearInterval(checkReady);
+            }
+          }, 50);
+        } catch (e) {
+          setTemp(POPUP_TEXT, 4500);
+        }
+      }
+
+      function toggleFullscreen() {
+        var target = document.documentElement;
+        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+          var req = target.requestFullscreen || target.webkitRequestFullscreen;
+          if (req) req.call(target);
+        } else {
+          var exit = document.exitFullscreen || document.webkitExitFullscreen;
+          if (exit) exit.call(document);
+        }
+        var c = document.querySelector("#canvas");
+        if (c) c.focus();
+      }
+
+      const originalFetch = window.fetch;
+      window.fetch = function (resource, options = {}) {
+        options.credentials = "omit";
+        return originalFetch(resource, options);
+      };
+
+      (function() {
+        var originalGetDirectory = navigator.storage && navigator.storage.getDirectory
+          ? navigator.storage.getDirectory.bind(navigator.storage) : null;
+
+        function openIDB() {
+          return new Promise(function(resolve, reject) {
+            var req = indexedDB.open("stardew-opfs-polyfill", 1);
+            req.onupgradeneeded = function() { req.result.createObjectStore("files"); };
+            req.onsuccess = function() { resolve(req.result); };
+            req.onerror = function() { reject(req.error); };
+          });
+        }
+
+        var idbPromise = null;
+        function getIDB() {
+          if (!idbPromise) idbPromise = openIDB();
+          return idbPromise;
+        }
+
+        function idbGet(db, key) {
+          return new Promise(function(resolve, reject) {
+            var tx = db.transaction("files", "readonly");
+            var req = tx.objectStore("files").get(key);
+            req.onsuccess = function() { resolve(req.result); };
+            req.onerror = function() { reject(req.error); };
+          });
+        }
+
+        function idbPut(db, key, val) {
+          return new Promise(function(resolve, reject) {
+            var tx = db.transaction("files", "readwrite");
+            var req = tx.objectStore("files").put(val, key);
+            req.onsuccess = function() { resolve(); };
+            req.onerror = function() { reject(req.error); };
+          });
+        }
+
+        function makeWritable(db, name) {
+          var chunks = [];
+          return {
+            write: function(data) { chunks.push(data instanceof Uint8Array ? data.slice() : new Uint8Array(data)); return Promise.resolve(); },
+            close: function() {
+              var total = 0;
+              chunks.forEach(function(c) { total += c.length; });
+              var merged = new Uint8Array(total);
+              var off = 0;
+              chunks.forEach(function(c) { merged.set(c, off); off += c.length; });
+              return idbPut(db, name, merged);
+            }
+          };
+        }
+
+        function makeFakeRoot(db) {
+          return {
+            getFileHandle: function(name, opts) {
+              if (opts && opts.create) {
+                return Promise.resolve({
+                  getFile: function() {
+                    return idbGet(db, name).then(function(data) {
+                      return new Blob([data || new Uint8Array(0)]);
+                    });
+                  },
+                  createWritable: function() { return Promise.resolve(makeWritable(db, name)); }
+                });
+              }
+              return idbGet(db, name).then(function(data) {
+                if (data === undefined) throw new DOMException("Not found", "NotFoundError");
+                return {
+                  getFile: function() { return Promise.resolve(new Blob([data])); },
+                  createWritable: function() { return Promise.resolve(makeWritable(db, name)); }
+                };
+              });
+            }
+          };
+        }
+
+        if (navigator.storage) {
+          navigator.storage.getDirectory = function() {
+            if (originalGetDirectory) {
+              return originalGetDirectory().catch(function() {
+                return getIDB().then(makeFakeRoot);
+              });
+            }
+            return getIDB().then(makeFakeRoot);
+          };
+        }
+      })();
+
+      (async () => {
+        const BASE = document.querySelector("base").href;
+        const loading = document.getElementById("loading");
+        const canvas = document.getElementById("canvas");
+        const musicChoice = document.getElementById("music-choice");
+
+        function setStatus(text, pct = null, subtext = "") {
+          const card = document.getElementById("loader-card");
+          const textEl = document.getElementById("loadingText");
+          const fillEl = document.getElementById("loading-bar-fill");
+          const subEl = document.getElementById("loadingSubtext");
+
+          if (musicChoice) musicChoice.style.display = "none";
+          if (card) card.style.display = "flex";
+          if (textEl) textEl.textContent = text;
+          if (fillEl && pct !== null) fillEl.style.width = Math.min(100, Math.max(0, pct)) + "%";
+          if (subEl) subEl.textContent = subtext;
+        }
+
+        const storage = await navigator.storage.getDirectory();
+
+        async function storageHas(name) {
+          try { await storage.getFileHandle(name); return true; } catch { return false; }
+        }
+        async function storageRead(name) {
+          return new Uint8Array(await (await (await storage.getFileHandle(name)).getFile()).arrayBuffer());
+        }
+        async function storageWrite(name, data) {
+          const w = await (await storage.getFileHandle(name, { create: true })).createWritable();
+          await w.write(data); await w.close();
+        }
+
+        async function downloadTar(base, label) {
+          setStatus(`Downloading ${label}...`, 0, "Fetching file manifest");
+          const count = parseInt(await (await fetch(base + ".count")).text());
+          const chunks = [];
+          let total = 0;
+          for (let i = 0; i < count; i++) {
+            const res = await fetch(`${base}${String(i).padStart(2, "0")}`);
+            if (!res.ok) throw new Error(`Failed: ${res.status}`);
+            const reader = res.body.getReader();
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              chunks.push(value);
+              total += value.length;
+              const mb = ((total / 1048576) | 0);
+              const pct = Math.floor(((i + 1) / count) * 100);
+              setStatus(`Downloading ${label}... ${mb} MB`, pct, `Chunk ${i + 1} of ${count}`);
+            }
+          }
+          const tar = new Uint8Array(total);
+          let off = 0;
+          for (const c of chunks) { tar.set(c, off); off += c.length; }
+          return tar;
+        }
+
+        async function getTar(base, label, key) {
+          try {
+            setStatus(`Loading cached ${label}...`, 100, "Reading local storage");
+            return await storageRead(key);
+          } catch {
+            const tar = await downloadTar(base, label);
+            try { setStatus(`Caching ${label}...`, 100, "Saving to local storage"); await storageWrite(key, tar); } catch {}
+            return tar;
+          }
+        }
+
+        const audioCached = await storageHas("ContentAudio.tar");
+        const wantMusic = audioCached || await new Promise((resolve) => {
+          musicChoice.style.display = "flex";
+          document.getElementById("btn-no-music").onclick = () => { musicChoice.style.display = "none"; resolve(false); };
+          document.getElementById("btn-with-music").onclick = () => { musicChoice.style.display = "none"; resolve(true); };
+        });
+        musicChoice.style.display = "none";
+
+        const contentP = getTar("Content.tar", "game content", "Content.tar");
+        const audioP = wantMusic ? getTar("ContentAudio.tar", "music", "ContentAudio.tar") : Promise.resolve(null);
+        const runtimeP = (async () => {
+          const { dotnet } = await import(BASE + "_framework/dotnet.js");
+          return dotnet
+            .withModuleConfig({ canvas })
+            .withEnvironmentVariable("MONO_SLEEP_ABORT_LIMIT", "99999")
+            .withRuntimeOptions([
+              `--jiterpreter-minimum-trace-hit-count=${500}`,
+              `--jiterpreter-trace-monitoring-period=${100}`,
+              `--jiterpreter-trace-monitoring-max-average-penalty=${150}`,
+              `--jiterpreter-wasm-bytes-limit=${64 * 1024 * 1024}`,
+              `--jiterpreter-table-size=${32 * 1024}`,
+            ])
+            .withResourceLoader((type, _name, defaultUri, _integrity, behavior) => {
+              if (type === "dotnetwasm" && behavior === "dotnetwasm") {
+                return (async () => {
+                  const count = parseInt(await (await fetch(defaultUri + ".count")).text());
+                  let idx = 0;
+                  const fetchNext = async () => {
+                    if (idx >= count) return null;
+                    const res = await fetch(defaultUri + idx);
+                    idx++;
+                    return res.ok ? res.body.getReader() : null;
+                  };
+                  let current = await fetchNext();
+                  if (!current) throw new Error("failed to fetch first wasm chunk");
+                  return new Response(new ReadableStream({
+                    async pull(controller) {
+                      const { value, done } = await current.read();
+                      if (done || !value) {
+                        current = await fetchNext();
+                        if (current) await this.pull(controller);
+                        else controller.close();
+                      } else controller.enqueue(value);
+                    },
+                  }), { headers: { "Content-Type": "application/wasm" } });
+                })();
+              }
+            })
+            .create();
+        })();
+
+        const [contentTar, audioTar, runtime] = await Promise.all([contentP, audioP, runtimeP]);
+        const exports = await runtime.getAssemblyExports(runtime.getConfig().mainAssemblyName);
+
+        function extractTar(tar, prefix) {
+          let pos = 0, count = 0;
+          const dec = new TextDecoder();
+          const str = (buf, o, n) => { let e = o; while (e < o + n && buf[e]) e++; return dec.decode(buf.subarray(o, e)); };
+          const oct = (buf, o, n) => { const s = str(buf, o, n).trim(); return s ? parseInt(s, 8) : 0; };
+          while (pos + 512 <= tar.length) {
+            const h = tar.subarray(pos, pos + 512);
+            if (!h[0]) break;
+            const name = str(h, 0, 100), size = oct(h, 124, 12), type = h[156];
+            const pref = str(h, 345, 155);
+            const full = pref ? pref + "/" + name : name;
+            pos += 512;
+            if (type === 53 || name.endsWith("/")) {
+              exports.WasmBootstrap.CreateContentDirectory(prefix + full);
+            } else if (type === 48 || type === 0) {
+              exports.WasmBootstrap.WriteContentFile(prefix + full, tar.subarray(pos, pos + size));
+              count++;
+            }
+            pos += Math.ceil(size / 512) * 512;
+          }
+          return count;
+        }
+
+        await runtime.runMain();
+        await exports.WasmBootstrap.PreInit();
+
+        try {
+          const savesTar = await storageRead("Saves.tar");
+          exports.WasmBootstrap.CreateContentDirectory("/libsdl/saves/Saves");
+          extractTar(savesTar, "/libsdl/saves/Saves/");
+        } catch {}
+
+        setStatus("Loading game files...", 100, "Extracting game content");
+        extractTar(contentTar, "/libsdl/");
+        if (audioTar) { setStatus("Loading music...", 100, "Extracting audio tracks"); extractTar(audioTar, "/libsdl/"); }
+
+        loading.classList.add("hidden");
+        setTimeout(() => { loading.style.display = "none"; }, 500);
+
+        const dpr = window.devicePixelRatio || 1;
+        const w = Math.round(canvas.clientWidth * dpr) || 1280;
+        const h = Math.round(canvas.clientHeight * dpr) || 720;
+        await exports.WasmBootstrap.Init(w, h);
+
+        new ResizeObserver(() => {
+          const dpr = window.devicePixelRatio || 1;
+          const nw = Math.round(canvas.clientWidth * dpr);
+          const nh = Math.round(canvas.clientHeight * dpr);
+          if (nw > 0 && nh > 0) try { exports.WasmBootstrap.Resize(nw, nh); } catch {}
+        }).observe(canvas);
+
+        try { navigator.keyboard?.lock(); } catch {}
+        document.addEventListener("keydown", (e) => {
+          if (["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Tab"].includes(e.code))
+            e.preventDefault();
+        });
+
+        await exports.WasmBootstrap.MainLoop();
+      })();
+    </script>
+  </body>
+</html>
