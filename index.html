@@ -372,10 +372,31 @@ async function openItem(x){
       // publisher page or one of the arcade's own mirror routes, which fetches
       // and rewrites the site server-side and keeps the game in this frame.
       const mirrored=arcadeMirror(x.url);
+      const target=new URL(x.url,location.href).href;
       updatePlayerProgress(mirrored?'Loading through the arcade mirror…':'Opening publisher page…');
       $('viewerStatus').textContent=mirrored?'Loading through the arcade mirror…':'Loading publisher page…';
-      frame.addEventListener('load',()=>{if(session!==playerSession)return;finishPlayerLoading(session,'Game opened');},{once:true});
-      frame.src=new URL(x.url,location.href).href;
+      let unreachable=false;
+      frame.addEventListener('load',()=>{if(session!==playerSession||unreachable)return;finishPlayerLoading(session,'Game opened');},{once:true});
+      frame.src=target;
+      // A host that refuses the frame answers with the browser's own error page,
+      // which still fires load, so the shell would report a blank player as a
+      // success. Ask the network as well: a no-cors request that rejects means
+      // nothing answered, and a card with a top-level copy can offer it instead.
+      fetch(target,{method:'HEAD',mode:'no-cors',cache:'no-store'}).catch(()=>{
+        if(session!==playerSession)return;
+        unreachable=true;
+        $('viewerStatus').textContent='Game did not answer';
+        updatePlayerProgress('Game did not answer');
+        const alert=$('viewerAlert');
+        alert.replaceChildren('Nothing answered at '+new URL(target).host+'. ');
+        if(x.openInTab){
+          const link=document.createElement('a');
+          link.href=x.openInTab;link.target='_blank';link.rel='noopener';
+          link.textContent='Open '+x.name+' in its own tab';
+          alert.append(link);
+        }
+        alert.classList.remove('hidden');
+      });
       return;
     }
     const {openProxied}=await import('./proxy-client.js?v=10');

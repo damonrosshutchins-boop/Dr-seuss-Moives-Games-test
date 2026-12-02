@@ -29,16 +29,15 @@ npx surge . seuss-arcade-hub.surge.sh
 
 No game page or launcher points at `seuss-arcade-relay.damonrosshutchins.workers.dev`;
 `scripts/check-arcade-routing.mjs` fails if a `games/*` page (or a built Surge
-page) names it again. Three live games cannot go through Scramjet at all, because
+page) names it again. Four live games cannot go through Scramjet at all, because
 their hosts are Cloudflare-fronted and the relay may not open sockets to
-Cloudflare's addresses. Toby Web and 2v2.io do not forbid framing, so those cards
-name the games' own hosts and the player frames them directly; nothing sits
-between the browser and the game. The MCTM launcher answers with
-`X-Frame-Options: DENY` and `frame-ancestors 'none'`, which no frame may override,
-so its card names the Worker's mirror route (`/`), which fetches and rewrites the
-site server-side and keeps the game in the frame. Find The Needle is the one game
-left on a full-tab Surge page: its Godot build needs cross-origin isolation, which
-an iframe inside GitHub Pages cannot have.
+Cloudflare's addresses. Toby Web, 2v2.io and Find The Needle do not forbid
+framing, so those cards name the games' own hosts and the player frames them
+directly; nothing sits between the browser and the game. The MCTM launcher
+answers with `X-Frame-Options: DENY` and `frame-ancestors 'none'`, which no frame
+may override, so its card names the Worker's mirror route (`/`), which fetches and
+rewrites the site server-side and keeps the game in the frame; if that route ever
+stops answering, the player says so and links to the launcher's own tab.
 
 The curated player reaches a game through the path that works for each host:
 
@@ -54,19 +53,16 @@ run under Scramjet, the Minecraft clients, Dispatch, Happy Wheels and UwU are
 framed directly from the same Surge mirror.
 
 Live services get a Surge page too, but the service itself cannot be copied:
-its accounts, matchmaking and streams need its own backend. All twelve cards
-open their Surge page in a new tab, because the player frame is sandboxed
-without popups and would otherwise trap a launcher or its fallback link.
+its accounts, matchmaking and streams need its own backend. Eight cards open
+their Surge page in a new tab, because the player frame is sandboxed without
+popups and would otherwise trap a launcher or its fallback link.
 
-- **Framed from the Surge page:** Toby Web, Kahoot, SillyOS, Projection Studios
-  and ShuttleTV. Their origins send no `X-Frame-Options` or `frame-ancestors`
+- **Framed from the Surge page:** Kahoot, SillyOS, Projection Studios and
+  ShuttleTV. Their origins send no `X-Frame-Options` or `frame-ancestors`
   policy, so the full tab embeds them.
-- **Handed the whole tab:** 2v2.io and Find The Needle. Unity and Godot need a
-  normal top-level origin (and Needle's service worker needs cross-origin
-  isolation), so the Surge page navigates the tab to the game.
-- **Launched from the Surge page:** Blooket, now.gg, Movy, YouShows and
-  Minecraft Legacy. They send `X-Frame-Options` or `frame-ancestors`, so the
-  page's button opens the service in the same tab.
+- **Launched from the Surge page:** Blooket, now.gg, Movy and YouShows. They
+  send `X-Frame-Options` or `frame-ancestors`, so the page's button opens the
+  service in the same tab.
 
 GitHub Pages cannot stream game files, so the pinned upstream and Surge hosts
 above carry the content. Existing origin checks and destination restrictions are

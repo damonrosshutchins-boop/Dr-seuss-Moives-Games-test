@@ -42,16 +42,24 @@ const approved=new Set(
 // Cloudflare refuses the relay's sockets to its own addresses. Those cards are
 // framed directly from a mirror route, so they need no Scramjet entry.
 const relayHost="seuss-arcade-relay.damonrosshutchins.workers.dev";
-const relayRoutes=new Set(["/","/approved-games/toby/","/approved-games/2v2/"]);
+const relayRoutes=new Set(["/"]);
 const entries=rows.map(line=>({
   id:line.match(/^\{id:'([^']+)'/)?.[1],
   url:line.match(/url:'([^']+)'/)?.[1],
+  openInTab:line.match(/openInTab:'([^']+)'/)?.[1],
   local:line.includes("local:true"),
   direct:line.includes("direct:true"),
   newTab:line.includes("newTab:true"),
   isolated:line.includes("needsIsolation:true"),
   external:line.includes("external:true")
 }));
+const knownHost=value=>{
+  try{
+    const probe=new URL(value);
+    const host=probe.hostname.toLowerCase();
+    return probe.protocol==="https:" && [...allowed].some(candidate=>host===candidate||host.endsWith("."+candidate));
+  }catch{return false;}
+};
 let localCount=0,remoteCount=0,isolatedCount=0,directCount=0,newTabCount=0,externalCount=0;
 for(const entry of entries){
   if(!entry.id||!entry.url){errors.push("Unrecognized catalogue row: "+JSON.stringify(entry));continue;}
@@ -85,11 +93,16 @@ for(const entry of entries){
     if(url.protocol!=="https:" ||
        ![...allowed].some(candidate=>host===candidate||host.endsWith("."+candidate)))
       errors.push(entry.id+": remote destination is not on proxy host allowlist");
+    // A card the player frames itself or opens in its own tab never passes
+    // through Scramjet, so an exact proxy entry would be dead weight; what
+    // matters is that its host is one the arcade knows.
     if(host===relayHost){
       if(!entry.direct||!relayRoutes.has(url.pathname))
         errors.push(entry.id+": arcade mirror must be a known route framed directly");
-    }else if(host!=="wasm.rip"&&host!=="shuttletv.pk"&&!approved.has(url.href))
+    }else if(!entry.direct&&!entry.newTab&&host!=="wasm.rip"&&host!=="shuttletv.pk"&&!approved.has(url.href))
       errors.push(entry.id+": missing exact approved proxy entry");
+    if(entry.openInTab&&!knownHost(entry.openInTab))
+      errors.push(entry.id+": fallback tab is not https on a known host");
   }
 }
 for(const [label,source,required] of [
@@ -213,7 +226,7 @@ if(errors.length){
 }else{
   console.log("Routing audit passed: "+entries.length+" entries ("+localCount+" local, "+remoteCount+" via restricted Wisp, "+directCount+" direct framed pages, "+newTabCount+" full-tab pages, "+externalCount+" links out; "+isolatedCount+" of these open top-level for isolation).");
   console.log("Proxied games use Surge through Epoxy, pinned CDNs through direct CORS, and the Wisp relay for other hosts; no Render host remains.");
-  if(directCount)console.log(directCount+" entries load their pinned page directly because Cloudflare refuses the relay's sockets to its own addresses, or because the relay mirrors the site itself.");
+  if(directCount)console.log(directCount+" entries frame their pinned page directly: Cloudflare refuses the relay's sockets to its own addresses, or the site says where it lives.");
   if(newTabCount)console.log(newTabCount+" live-service entries open their Surge page in a full tab, where framing and launchers work without the player sandbox.");
   console.log("This checks routing and published files, not emulator gameplay or third-party asset availability.");
 }
