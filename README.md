@@ -13,7 +13,7 @@ GitHub Actions builds the browser assets into `dist/` and deploys them to GitHub
 The static site serves the Scramjet worker under the GitHub Pages repository path. The search page and the curated player's tunneled requests use the separately hosted Cloudflare Wisp endpoint:
 `wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/`. The player's direct CORS fetches for pinned CDNs do not use the relay.
 
-GitHub Pages cannot run a Wisp server, so proxied pages depend on the Cloudflare Worker below. The worker is the transport, not the game host: every static game page that formerly streamed from the relay is published on Surge, and each game loads its own pinned assets. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
+GitHub Pages cannot run a Wisp server, so proxied pages depend on the Cloudflare Worker below. The worker is normally the transport, not the game host: every static game page that formerly streamed from it is published on Surge, and each game loads its own pinned assets. It also serves mirror routes for three live games whose Cloudflare hosts the proxy cannot reach, so those play in the player frame too. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
 
 ## Game hosting (Surge)
 
@@ -27,10 +27,16 @@ cd surge-games
 npx surge . seuss-arcade-hub.surge.sh
 ```
 
-No game page or launcher points at `seuss-arcade-relay.damonrosshutchins.workers.dev`.
+No game page or launcher points at `seuss-arcade-relay.damonrosshutchins.workers.dev`;
 `scripts/check-arcade-routing.mjs` fails if a `games/*` page (or a built Surge
-page) names it again. Every library card that used to point at the Worker now has
-a Surge destination, so no card names the Worker either.
+page) names it again. Three live games cannot go through Scramjet at all, because
+their hosts are Cloudflare-fronted and the relay may not open sockets to
+Cloudflare's addresses. Those cards point at the Worker's own mirror routes (`/`,
+`/approved-games/toby/`, `/approved-games/2v2/`) and the player frames them
+directly, so a click still opens inside the arcade, the page is proxied by the
+Worker rather than by the browser, and no Surge page is shown. Find The Needle is
+the one game left on a full-tab Surge page: its Godot build needs cross-origin
+isolation, which an iframe inside GitHub Pages cannot have.
 
 The curated player reaches a game through the path that works for each host:
 

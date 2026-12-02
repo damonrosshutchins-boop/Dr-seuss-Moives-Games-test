@@ -38,6 +38,11 @@ const allowed=new Set((allowedMatch?.[1]||"").split(",").map(v=>v.trim().replace
 const approved=new Set(
   [...client.matchAll(/"https:\/\/[^"]+"/g)].map(match=>match[0].slice(1,-1))
 );
+// The arcade's own Cloudflare mirror serves the sites Scramjet cannot reach:
+// Cloudflare refuses the relay's sockets to its own addresses. Those cards are
+// framed directly from a mirror route, so they need no Scramjet entry.
+const relayHost="seuss-arcade-relay.damonrosshutchins.workers.dev";
+const relayRoutes=new Set(["/","/approved-games/toby/","/approved-games/2v2/"]);
 const entries=rows.map(line=>({
   id:line.match(/^\{id:'([^']+)'/)?.[1],
   url:line.match(/url:'([^']+)'/)?.[1],
@@ -80,7 +85,10 @@ for(const entry of entries){
     if(url.protocol!=="https:" ||
        ![...allowed].some(candidate=>host===candidate||host.endsWith("."+candidate)))
       errors.push(entry.id+": remote destination is not on proxy host allowlist");
-    if(host!=="wasm.rip"&&host!=="shuttletv.pk"&&!approved.has(url.href))
+    if(host===relayHost){
+      if(!entry.direct||!relayRoutes.has(url.pathname))
+        errors.push(entry.id+": arcade mirror must be a known route framed directly");
+    }else if(host!=="wasm.rip"&&host!=="shuttletv.pk"&&!approved.has(url.href))
       errors.push(entry.id+": missing exact approved proxy entry");
   }
 }
