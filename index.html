@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Seuss Cinema & Arcade</title><script>/* The site opens on Seuss Search. The library keeps its own entry at
+<html lang="en" class="seuss-gate-locked"><head><meta charset="utf-8"><script src="./gate.js"></script><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Seuss Cinema & Arcade</title><script>/* The site opens on Seuss Search. The library keeps its own entry at
    #library (a hash, so no host can drop it while rewriting the path), and
    ?play=<id> links keep opening straight into the player. */
 if(location.hash!=="#library"&&!/[?&](play|library)=/.test(location.search))location.replace("./seuss-search.html"+(location.hash||""));</script><script src="./blob-cloak.js"></script><script src="./cloak.js"></script><meta name="theme-color" content="#c3dcf3"><style>
@@ -149,7 +149,8 @@ function renderHero(item){
   $('heroTitle').textContent=item.name;
   $('heroDesc').textContent=item.desc;
   $('heroPlay').textContent=item.kind==='movie'?'▶ Watch':'▶ Play';
-  const route=item.local?'Local build':item.external?'Official site':arcadeMirror(item.url)?'Proxied by arcade':item.direct?'Direct frame':item.newTab?'Full-tab page':'Proxied';
+  const sameSite=(()=>{try{return new URL(item.url,location.href).origin===location.origin}catch(error){return false}})();
+  const route=item.local?'Local build':item.external?'Official site':arcadeMirror(item.url)?'Proxied by arcade':item.direct?(sameSite?'In-site build':'Direct frame'):item.newTab?'Full-tab page':'Proxied by Scramjet';
   for(const label of [route,item.kind==='movie'?'Movies & TV':item.kind==='web'?'Web site':item.kind==='nowgg'?'Web site':'Games',item.external||item.newTab?'New tab':item.needsIsolation?'Full tab':'In player']){
     const chip=document.createElement('span');
     chip.textContent=label;
@@ -340,7 +341,7 @@ async function openItem(x){
   selected=x;
   const frame=resetPlayerFrame();
   $('viewerTitle').textContent=x.name;
-  $('viewerStatus').textContent=x.local?'Preparing local game…':x.direct?'Loading publisher page…':'Starting Scramjet over Wisp…';
+  $('viewerStatus').textContent=x.local?'Preparing local game…':x.direct?(arcadeMirror(x.url)?'Loading through the arcade mirror…':'Loading publisher page…'):'Starting Scramjet over Wisp…';
   $('playerProgress').classList.remove('hidden');
   updatePlayerProgress(x.local?'Opening game page…':'Connecting through Cloudflare…');
   $('viewerAlert').classList.add('hidden');
@@ -369,11 +370,13 @@ async function openItem(x){
       return;
     }
     if(x.direct){
-      // These approved pages sit behind Cloudflare, whose addresses the relay's
-      // TCP sockets are not allowed to reach. The browser can reach them, so the
-      // exact catalogue URL is loaded straight into the frame instead: either a
-      // publisher page or one of the arcade's own mirror routes, which fetches
-      // and rewrites the site server-side and keeps the game in this frame.
+      // Two kinds of page cannot go through Scramjet: hosts behind Cloudflare
+      // (whose addresses the relay's TCP sockets may not reach) and engines
+      // whose workers the proxy does not route (EmulatorJS, Unity). Every one
+      // of those is served by a route on the arcade's Worker, which fetches and
+      // rewrites the site server-side, so the browser still only names this
+      // origin. The three publisher embeds that keep their own host are named
+      // as such by the route chip.
       const mirrored=arcadeMirror(x.url);
       const target=new URL(x.url,location.href).href;
       updatePlayerProgress(mirrored?'Loading through the arcade mirror…':'Opening publisher page…');

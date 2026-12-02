@@ -6,7 +6,7 @@ import { libraryVersion } from "./stamp-library-version.mjs";
 // bypass the restricted proxy, that local launchers were actually built, and
 // that nothing still points at the retired Render service.
 // This is not a browser gameplay test or a remote-server availability test.
-const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, politeness, cloak, aresPage, blobModule] = await Promise.all([
+const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, politeness, cloak, aresPage, blobModule, gate] = await Promise.all([
   fs.readFile("index.html","utf8"),
   fs.readFile("library.js","utf8"),
   fs.readFile("proxy-client.js","utf8"),
@@ -14,7 +14,8 @@ const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, politene
   fs.readFile("seuss-search.html","utf8"),
   fs.readFile("search-client.js","utf8"),
   fs.readFile("proxy-politeness.js","utf8"),
-  fs.readFile("cloak.js","utf8"),fs.readFile("ares.html","utf8"),fs.readFile("blob-cloak.js","utf8")
+  fs.readFile("cloak.js","utf8"),fs.readFile("ares.html","utf8"),fs.readFile("blob-cloak.js","utf8"),
+  fs.readFile("gate.js","utf8")
 ]);
 const site="https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/";
 const base="/Dr-seuss-Moives-Games-test/";
@@ -38,11 +39,12 @@ const allowed=new Set((allowedMatch?.[1]||"").split(",").map(v=>v.trim().replace
 const approved=new Set(
   [...client.matchAll(/"https:\/\/[^"]+"/g)].map(match=>match[0].slice(1,-1))
 );
-// The arcade's own Cloudflare mirror serves the sites Scramjet cannot reach:
-// Cloudflare refuses the relay's sockets to its own addresses. Those cards are
-// framed directly from a mirror route, so they need no Scramjet entry.
+// The arcade's own Cloudflare mirror serves the sites Scramjet cannot carry:
+// Cloudflare refuses the relay's sockets to its own addresses, and EmulatorJS or
+// Unity workers are not routed by the proxy. Those cards are framed from a
+// mirror route on this origin, so they need no Scramjet entry.
 const relayHost="seuss-arcade-relay.damonrosshutchins.workers.dev";
-const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/sillyos/","/approved-games/nowgg/"]);
+const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/sillyos/","/approved-games/nowgg/","/approved-games/toby/","/approved-games/2v2/","/approved-games/needle/","/approved-games/happywheels/","/approved-games/dispatch/","/mirror/surge-hub/plants-vs-zombies-ds/index.html","/mirror/surge-hub/mario-kart-64/index.html","/mirror/surge-hub/zelda-oot/index.html","/mirror/surge-hub/centipede-arcade/index.html","/mirror/surge-hub/tomb-of-the-mask/index.html"]);
 const entries=rows.map(line=>({
   id:line.match(/^\{id:'([^']+)'/)?.[1],
   url:line.match(/url:'([^']+)'/)?.[1],
@@ -107,6 +109,12 @@ for(const entry of entries){
 }
 for(const [label,source,required] of [
   ["Viewer restricted remote launcher",html,["await openProxied(frame,x.url","frame.src=path.href","location.assign(localUrl.href)","if(path.origin!==location.origin)"]],
+  // The front door: every entry page starts locked and loads the same gate. The
+  // password itself never appears in the source, only its SHA-256 digest.
+  ["Password gate on the arcade",html,["class=\"seuss-gate-locked\"","src=\"./gate.js\""]],
+  ["Password gate on the search page",searchPage,["class=\"seuss-gate-locked\"","src=\"./gate.js\""]],
+  ["Password gate on the Ares page",aresPage,["class=\"seuss-gate-locked\"","src=\"./gate.js\""]],
+  ["Password gate client",gate,["seuss-gate-locked","seussGate","crypto.subtle.digest","PASSWORD_HASH","localStorage.setItem"]],
   ["Tab disguise on the arcade",html,["src=\"./cloak.js\"","id=\"cloakOpts\"","id=\"cloakButton\"","id=\"cloakPop\"","data-cloak=\"off\"","syncCloakButtons","href=\"./ares.html\"","id=\"cloakBlobFrame\"","sandbox=\"allow-scripts allow-popups allow-popups-to-escape-sandbox\""]],
   ["Tab disguise on the search page",searchPage,["src=\"./cloak.js\"","src=\"./blob-cloak.js\"","id=\"blobPillFrame\""]],
   ["Scramjet restricted Wisp client",client,["controller.createFrame(iframe)","frame.go(target.href)","wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/","Only approved games and movie destinations","browserLikeTransport","proxy-headers.js","politeTransport","proxy-politeness.js"]],
@@ -139,6 +147,7 @@ for(const [label,source,required] of [
   ["2v2.io mirror with ads blocked",arcadeWorker,["TWOV2_ROUTE","TWOV2_ORIGIN","serveTwoVTwo","twoVTwoRewrite","TWOV2_AD_BLOCK","content-security-policy"]],
   ["Mirror client-route routing",arcadeWorker,["siteFromReferer(request)","sec-fetch-mode","url.searchParams.has(\"_rsc\")","request.method === \"GET\"","const arcadeOwned = pathname.startsWith(\"/approved-\")"]],
   ["Movy data API mirror",arcadeWorker,["https://db.wecollege.net","/movies/movy/vendor-db"]],
+  ["Surge game page mirror",arcadeWorker,["SURGE_MIRROR_ROOT","SURGE_MIRROR_ORIGIN","serveSurgeMirror","rewriteSurgeMirror","https://seuss-arcade-hub.surge.sh"]],
   ['SillyOS desktop mirror',arcadeWorker,['sillyos: {','https://os.sillyprootsoda.com','root: "/approved-games/sillyos"','navPaths: ["/app/", "/games/", "/themes/"]','aliases: ["/uv/", "/baremux/", "/libcurl/", "/games/", "/api/", "/blocklist.js"]']],
   ['Rocket League relay mirror',arcadeWorker,['rocketleague: {','root: "/approved-games/rocketleague"','https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/games/rocket-legue']],
 ]){
@@ -221,13 +230,15 @@ for(const name of ["classroom","docs","slides","drive","sheets","search","gmail"
 }
 try{await fs.access(path.join("assets","tab-away.png"));}
 catch{errors.push("Missing unfocused-tab cover: assets/tab-away.png");}
+try{await fs.access(path.join("dist","gate.js"));}
+catch{errors.push("Password gate is missing from the build: gate.js");}
 if(errors.length){
   for(const error of errors)console.error("ROUTING CHECK FAILED:",error);
   process.exitCode=1;
 }else{
   console.log("Routing audit passed: "+entries.length+" entries ("+localCount+" local, "+remoteCount+" via restricted Wisp, "+directCount+" direct framed pages, "+newTabCount+" full-tab pages, "+externalCount+" links out; "+isolatedCount+" of these open top-level for isolation).");
-  console.log("Proxied games use Surge through Epoxy, pinned CDNs through direct CORS, and the Wisp relay for other hosts; no Render host remains.");
-  if(directCount)console.log(directCount+" entries frame their pinned page directly: Cloudflare refuses the relay's sockets to its own addresses, or the site says where it lives.");
+  console.log("Remote pages use Scramjet; pinned CDNs use direct CORS, and Cloudflare or engine-hostile pages use a mirror route on the Worker. No Render host remains.");
+  if(directCount)console.log(directCount+" entries are served by an arcade mirror route or are first-party builds; the catalogue labels any remaining publisher frame.");
   if(newTabCount)console.log(newTabCount+" live-service entries open their Surge page in a full tab, where framing and launchers work without the player sandbox.");
   console.log("This checks routing and published files, not emulator gameplay or third-party asset availability.");
 }

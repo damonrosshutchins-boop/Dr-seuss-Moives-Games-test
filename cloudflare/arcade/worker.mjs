@@ -1373,6 +1373,77 @@ async function handleLegacyMirror(request, url) {
   });
 }
 
+/* ------------------------------------------------ Surge game page mirror --- */
+
+// EmulatorJS and Unity pages do not survive Scramjet's request rewriting: the
+// emulator never leaves its launcher, and Unity's blob worker is not routed.
+// They stay direct-framed, but the browser must not talk to Surge itself, so
+// this route fetches the page server-side and serves it from this origin. The
+// pages name their ROMs and runtimes by absolute CDN URL, so only the document
+// and its own folder move here; their pinned jsDelivr files stay where they are.
+const SURGE_MIRROR_ROOT = "/mirror/surge-hub";
+const SURGE_MIRROR_ORIGIN = "https://seuss-arcade-hub.surge.sh";
+const SURGE_MIRROR_HEADERS = ["content-type", "etag", "last-modified", "cache-control", "content-range", "accept-ranges"];
+
+function rewriteSurgeMirror(source, mirrorOrigin) {
+  return source
+    .replaceAll(SURGE_MIRROR_ORIGIN + "/", mirrorOrigin + SURGE_MIRROR_ROOT + "/")
+    .replaceAll(SURGE_MIRROR_ORIGIN, mirrorOrigin + SURGE_MIRROR_ROOT)
+    .replace(/(\b(?:src|href|action|poster)\s*=\s*["'])\/(?!\/)/gi, "$1" + SURGE_MIRROR_ROOT + "/")
+    .replace(/url\(\s*(["']?)\/(?!\/)/gi, "url($1" + SURGE_MIRROR_ROOT + "/");
+}
+
+async function serveSurgeMirror(request, url) {
+  if (request.method === "OPTIONS") return preflight(request);
+  if (request.method !== "GET" && request.method !== "HEAD")
+    return textError(405, "Only GET, HEAD and OPTIONS are supported here");
+  const tail = url.pathname === SURGE_MIRROR_ROOT ? "/" : url.pathname.slice(SURGE_MIRROR_ROOT.length);
+  let target;
+  try {
+    target = new URL(SURGE_MIRROR_ORIGIN + tail + url.search);
+  } catch {
+    return textError(400, "That game path is not valid");
+  }
+  if (target.origin !== SURGE_MIRROR_ORIGIN) return textError(400, "That game path is not valid");
+  let upstream;
+  try {
+    upstream = await fetch(target.href, {
+      method: request.method,
+      headers: { accept: request.headers.get("Accept") || "*/*" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(45000)
+    });
+  } catch (error) {
+    console.warn("surge mirror failed", target.pathname, String(error));
+    return textError(502, "That Surge game page could not be reached");
+  }
+  const headers = new Headers();
+  for (const name of SURGE_MIRROR_HEADERS) {
+    const value = upstream.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  headers.delete("x-frame-options");
+  headers.delete("content-security-policy");
+  headers.delete("content-security-policy-report-only");
+  headers.set("x-robots-tag", "noindex");
+  const type = (upstream.headers.get("content-type") || "").toLowerCase();
+  const textual = /text\/html|text\/css|javascript|text\/plain/.test(type);
+  headers.set("cache-control", textual && type.includes("text/html") ? "no-cache" : "public, max-age=3600");
+  if (request.method === "HEAD") return new Response(null, { status: upstream.status, headers });
+  if (!textual) return new Response(upstream.body, { status: upstream.status, headers });
+  let body;
+  try {
+    body = await upstream.text();
+  } catch (error) {
+    console.warn("surge mirror read failed", target.pathname, String(error));
+    return textError(502, "That Surge game page returned an unreadable file");
+  }
+  // The body was decoded to text, so the upstream length no longer applies.
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  return new Response(rewriteSurgeMirror(body, url.origin), { status: upstream.status, headers });
+}
+
 /* ------------------------------------------- mirrored GitHub Pages games --- */
 
 // Three GitHub Pages games load their own directory trees with relative URLs,
@@ -2726,6 +2797,18 @@ export default {
         return withCors(request, await serveSiteMirror(request, new URL(refererSite.root + pathname + url.search, url.origin), refererSite));
       } catch (error) {
         console.error("site mirror referer asset failed", refererSite.root, pathname, String(error));
+      }
+    }
+
+    // The Surge pages whose engines cannot run under Scramjet are proxied
+    // through this origin instead, so no embedded game names Surge in the
+    // browser. Every other Surge card goes through Scramjet.
+    if (pathname === SURGE_MIRROR_ROOT || pathname.startsWith(SURGE_MIRROR_ROOT + "/")) {
+      try {
+        return withCors(request, await serveSurgeMirror(request, url));
+      } catch (error) {
+        console.error("surge mirror route failed", pathname, String(error));
+        return withCors(request, textError(502, "The Surge game mirror failed"));
       }
     }
 
