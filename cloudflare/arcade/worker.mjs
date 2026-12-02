@@ -1989,8 +1989,10 @@ function nowGgShim(site) {
     // A storefront tile is a plain anchor to the real host, which sends
     // X-Frame-Options and would leave the player with a refused frame. Send the
     // click to the same page through this route instead.
-    "document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;" +
-    "if(!a)return;var m;try{m=t(a.href);}catch(x){return;}" +
+    "document.addEventListener('click',function(e){" +
+    "if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;" +
+    "var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;" +
+    "if(!a||a.target||a.hasAttribute('download'))return;var m;try{m=t(a.href);}catch(x){return;}" +
     "if(m&&m!==a.href&&m.charAt(0)==='/'){e.preventDefault();location.assign(m);}},true);" +
     "})();</script>";
 }
@@ -2618,7 +2620,9 @@ export default {
     // is served straight from it, which keeps in-page navigation working.
     const insideAMirror = pathname === MOVIE_ROOT || pathname.startsWith(MOVIE_ROUTE) ||
       SITE_MIRROR_LIST.some((site) => pathname === site.root || pathname.startsWith(site.root + "/"));
-    if (refererSite && !insideAMirror) {
+    // /approved- paths belong to this worker's own games, whichever page asked.
+    const arcadeOwned = pathname.startsWith("/approved-");
+    if (refererSite && !insideAMirror && !arcadeOwned) {
       const routerPayload = url.searchParams.has("_rsc") || (request.headers.get("rsc") || "") === "1";
       const documentNavigation = (request.headers.get("sec-fetch-mode") || "") === "navigate";
       if (routerPayload || documentNavigation) {
@@ -2715,7 +2719,7 @@ export default {
     // no route claims it, so serve it from the mirror the referer names instead
     // of answering with the legacy fallback. The arcade's own routes keep their
     // meaning: a mirror page may ask for an /approved- file of another game.
-    if (refererSite && !insideAMirror && !pathname.startsWith("/approved-")) {
+    if (refererSite && !insideAMirror && !arcadeOwned) {
       try {
         return withCors(request, await serveSiteMirror(request, new URL(refererSite.root + pathname + url.search, url.origin), refererSite));
       } catch (error) {
