@@ -55,8 +55,9 @@ framed directly from the same Surge mirror.
 Live services cannot be copied, because their accounts, matchmaking and streams need
 their own backend, so the arcade mirrors them instead: six cards frame a route on
 the arcade's Cloudflare Worker, which fetches the page, its scripts and its API
-calls and rewrites them onto that origin. Nothing opens a Surge page or a new
-tab, and a service that sends `X-Frame-Options` cannot break out of the player.
+calls and rewrites them onto that origin. No card leaves the arcade for a Surge
+page or a new tab, and a service that sends `X-Frame-Options` cannot break out of
+the player.
 
 - **SillyOS, Projection Studios, ShuttleTV, now.gg, Movy and YouShows:** each
   card points at `/approved-games/<slug>/` or `/movies/<slug>/` on the worker,
@@ -64,6 +65,9 @@ tab, and a service that sends `X-Frame-Options` cannot break out of the player.
   requests, so links inside the site stay inside the mirror.
 - **Fallback:** when a mirror does not answer, the player says so and offers a
   link to the service's own page in a new tab.
+
+Twenty-five game cards still name a Surge page, but only as the proxied
+destination inside the player frame; none of them navigates the tab.
 
 GitHub Pages cannot stream game files, so the pinned upstream and Surge hosts
 above carry the content. Existing origin checks and destination restrictions are

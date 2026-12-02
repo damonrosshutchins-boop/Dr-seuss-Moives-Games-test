@@ -2617,7 +2617,9 @@ export default {
       const documentNavigation = (request.headers.get("sec-fetch-mode") || "") === "navigate";
       if (routerPayload || documentNavigation) {
         const back = new URL(refererSite.root + pathname + url.search, url.origin);
-        if (documentNavigation) return Response.redirect(back.toString(), 302);
+        // A navigation that carries a body (a form POST) must not become a GET,
+        // so only a plain document load is redirected back inside the route.
+        if (documentNavigation && (request.method === "GET" || request.method === "HEAD")) return Response.redirect(back.toString(), 302);
         try {
           return withCors(request, await serveSiteMirror(request, back, refererSite));
         } catch (error) {
@@ -2705,8 +2707,9 @@ export default {
 
     // A mirrored page's own root-absolute asset belongs to that page even when
     // no route claims it, so serve it from the mirror the referer names instead
-    // of answering with the legacy fallback.
-    if (refererSite && !insideAMirror) {
+    // of answering with the legacy fallback. The arcade's own routes keep their
+    // meaning: a mirror page may ask for an /approved- file of another game.
+    if (refererSite && !insideAMirror && !pathname.startsWith("/approved-")) {
       try {
         return withCors(request, await serveSiteMirror(request, new URL(refererSite.root + pathname + url.search, url.origin), refererSite));
       } catch (error) {
