@@ -134,7 +134,6 @@ for(const [label,source,required] of [
   ["Tab disguise artwork",html,["id=\"cloakIcon\"","assets/cloak/classroom.png","assets/cloak/docs.png","assets/cloak/slides.png","assets/cloak/drive.png","assets/cloak/sheets.png","assets/cloak/search.png","assets/cloak/gmail.png","assets/cloak/kahoot.png","assets/cloak/canva.png","assets/cloak/canvas.png","assets/cloak/iready.png","SeussCloak.icons"]],
   ["Tab disguise artwork on the search page",searchPage,["assets/cloak/classroom.png","assets/cloak/docs.png","assets/cloak/slides.png","assets/cloak/drive.png","assets/cloak/sheets.png","assets/cloak/search.png","assets/cloak/gmail.png","assets/cloak/kahoot.png","assets/cloak/canva.png","assets/cloak/canvas.png","assets/cloak/iready.png"]],
   ["Dispatch mirror",arcadeWorker,["DISPATCH_ROUTE","DISPATCH_LFS_ROOT","dispatchHtml","media.githubusercontent.com"]],
-  ["Find The Needle mirror",arcadeWorker,["NEEDLE_ROUTE","archivedGames","archivedGameFile","FindTheNeedle"]],
   ["Projection Studios movie mirror",arcadeWorker,["MOVIE_ROUTE","MOVIE_ORIGIN","serveMovieApp","serveMovieSocket","movieRewrite","projection-studios.dogeeats531.workers.dev"]],
   ["Toby Web mirror",arcadeWorker,["TOBY_ROUTE","TOBY_ORIGIN","TOBY_API_ORIGIN","serveToby","tobyRewrite","themes-api.booksforschool.online"]],
   ["2v2.io mirror with ads blocked",arcadeWorker,["TWOV2_ROUTE","TWOV2_ORIGIN","serveTwoVTwo","twoVTwoRewrite","TWOV2_AD_BLOCK","content-security-policy"]],
