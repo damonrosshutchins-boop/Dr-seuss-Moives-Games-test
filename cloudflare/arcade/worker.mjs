@@ -1986,6 +1986,12 @@ function nowGgShim(site) {
     "var W=window.WebSocket;if(W){var N=function(u,p){return p===undefined?new W(t(u)):new W(t(u),p);};" +
     "N.prototype=W.prototype;window.WebSocket=N;}" +
     "var B=navigator.sendBeacon;if(B)navigator.sendBeacon=function(u,d){return B.call(navigator,t(u),d);};" +
+    // A storefront tile is a plain anchor to the real host, which sends
+    // X-Frame-Options and would leave the player with a refused frame. Send the
+    // click to the same page through this route instead.
+    "document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;" +
+    "if(!a)return;var m;try{m=t(a.href);}catch(x){return;}" +
+    "if(m&&m!==a.href&&m.charAt(0)==='/'){e.preventDefault();location.assign(m);}},true);" +
     "})();</script>";
 }
 

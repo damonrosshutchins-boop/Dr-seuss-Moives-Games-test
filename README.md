@@ -63,6 +63,10 @@ the player.
   card points at `/approved-games/<slug>/` or `/movies/<slug>/` on the worker,
   which also answers the site's root-absolute assets and its client-router
   requests, so links inside the site stay inside the mirror.
+
+now.gg is the one exception to in-frame play: its storefront and a game's page are
+mirrored, but the cloud session needs now.gg's own tab, so launching a game
+inside the player can fail; the card's fallback link opens the service itself.
 - **Fallback:** when a mirror does not answer, the player says so and offers a
   link to the service's own page in a new tab.
 
