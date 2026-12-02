@@ -53,16 +53,16 @@ run under Scramjet, the Minecraft clients, Dispatch, Happy Wheels and UwU are
 framed directly from the same Surge mirror.
 
 Live services get a Surge page too, but the service itself cannot be copied:
-its accounts, matchmaking and streams need its own backend. Eight cards open
+its accounts, matchmaking and streams need its own backend. Six cards open
 their Surge page in a new tab, because the player frame is sandboxed without
 popups and would otherwise trap a launcher or its fallback link.
 
-- **Framed from the Surge page:** Kahoot, SillyOS, Projection Studios and
-  ShuttleTV. Their origins send no `X-Frame-Options` or `frame-ancestors`
-  policy, so the full tab embeds them.
-- **Launched from the Surge page:** Blooket, now.gg, Movy and YouShows. They
-  send `X-Frame-Options` or `frame-ancestors`, so the page's button opens the
-  service in the same tab.
+- **Framed from the Surge page:** SillyOS, Projection Studios and ShuttleTV.
+  Their origins send no `X-Frame-Options` or `frame-ancestors` policy, so the
+  full tab embeds them.
+- **Launched from the Surge page:** now.gg, Movy and YouShows. They send
+  `X-Frame-Options` or `frame-ancestors`, so the page's button opens the service
+  in the same tab.
 
 GitHub Pages cannot stream game files, so the pinned upstream and Surge hosts
 above carry the content. Existing origin checks and destination restrictions are

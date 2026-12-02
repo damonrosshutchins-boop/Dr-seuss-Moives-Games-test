@@ -2092,10 +2092,10 @@ async function serveNowgg(request, url, site) {
 
 /* --------------------------------------------------------- site mirrors --- */
 
-// Kahoot is served from this origin the way now.gg is: the page, its own files
-// and its asset hosts are fetched and rewritten by the Worker. Each mirror
-// answers with a policy that names the hosts the page needs and refuses the ad,
-// consent and page-metric networks by omission.
+// Each mirrored site is served from this origin the way now.gg is: the page,
+// its own files and its asset hosts are fetched and rewritten by the Worker.
+// Each mirror answers with a policy that names the hosts the page needs and
+// refuses the ad, consent and page-metric networks by omission.
 const SITE_MIRROR_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36";
 // Everything the page sends is forwarded, minus the headers that describe this
 // hop. Without content-type and the page's own origin, a server action or a JSON
@@ -2104,72 +2104,6 @@ const SITE_MIRROR_SKIP = new Set(["host", "connection", "content-length", "accep
 const SITE_MIRROR_COPY = ["content-type", "etag", "last-modified", "cache-control", "content-range", "accept-ranges"];
 
 const SITE_MIRRORS = {
-  // The Kahoot client on clients-kahoot.x-network.lol keeps its controller build
-  // under /_b/assets-cdn.kahoot.it and loads its own client layer from
-  // x-network.lol. Its edge refuses the relay's raw sockets, so the page is
-  // proxied here and every path-based request stays on this origin.
-  kahoot: {
-    root: "/approved-games/kahoot",
-    origin: "https://clients-kahoot.x-network.lol",
-    entry: "/",
-    // The controller navigates to these paths by script, which the shim cannot
-    // see; they are sent back into the route.
-    navPaths: ["/controller/", "/challenges/", "/join/"],
-    // Its build and art are fetched from the origin root; the prefixes name the
-    // upstream host so another mirror's /_b/ request is never claimed here.
-    aliases: ["/_b/assets-cdn.kahoot.it/", "/_b/files-cdn.kahoot.it/", "/_b/kahoot.it/", "/_b/apis.kahoot.it/", "/reserve/", "/cometd/"],
-    // The controller builds its server URLs from absolute config values.
-    rawScripts: true,
-    hosts: [],
-    policy: [
-      "default-src 'self' data: blob:",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://x-network.lol https://*.x-network.lol",
-      "style-src 'self' 'unsafe-inline' https://x-network.lol https://*.x-network.lol",
-      "img-src 'self' data: blob: https://x-network.lol https://*.x-network.lol https://*.kahoot.it",
-      "font-src 'self' data: https://x-network.lol https://*.x-network.lol https://*.kahoot.it",
-      "media-src 'self' blob: https://*.x-network.lol",
-      // The client's flag service answers on apis.kahoot.it and the live quiz
-      // keeps its socket on Kahoot's own host.
-      "connect-src 'self' https://x-network.lol https://*.x-network.lol wss://*.x-network.lol https://apis.kahoot.it https://*.kahoot.it wss://*.kahoot.it",
-      "frame-src 'self' blob:",
-      "worker-src 'self' blob:",
-      "base-uri 'self'",
-      "form-action 'self'",
-      "object-src 'none'"
-    ].join("; "),
-    ads: /(?:googletagmanager|googlesyndication|doubleclick|google-analytics|amplitude|segment\.io|hotjar|cloudflareinsights|adservice|cookieyes)/i
-  },
-  // The Blooket client on clients-blooket.x-network.lol already points its build,
-  // its assets and its API calls at its own origin. That edge refuses the relay's
-  // raw sockets, so the page is proxied here instead of through the Wisp player:
-  // bringing it inside this route keeps every path-based request on this origin.
-  blooket: {
-    root: "/approved-games/blooket",
-    origin: "https://clients-blooket.x-network.lol",
-    entry: "/play",
-    navPaths: ["/play"],
-    // Its Next.js runtime loads chunks and art from the origin root, so those
-    // prefixes are claimed and mapped back inside the route.
-    aliases: ["/_b/ac.blooket.com/", "/_b/id.blooket.com/", "/_b/blooket.com/"],
-    hosts: [],
-    // The mirror loads its own client layer from x-network.lol/api/scripts, so that
-    // host is allowed for code, styles and data while the ad networks stay refused.
-    policy: [
-      "default-src 'self' data: blob:",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://x-network.lol https://*.x-network.lol",
-      "style-src 'self' 'unsafe-inline' https://x-network.lol https://*.x-network.lol",
-      "img-src 'self' data: blob: https://x-network.lol https://*.x-network.lol https://*.blooket.com",
-      "font-src 'self' data: https://x-network.lol https://*.x-network.lol",
-      "media-src 'self' blob: https://*.x-network.lol",
-      "connect-src 'self' https://x-network.lol https://*.x-network.lol wss://*.x-network.lol https://media.blooket.com",
-      "frame-src 'self' blob:",
-      "worker-src 'self' blob:",
-      "base-uri 'self'",
-      "form-action 'self'",
-      "object-src 'none'"
-    ].join("; "),
-    ads: /(?:cookieyes|googletagmanager|googlesyndication|doubleclick|google-analytics|cloudflareinsights|adservice|criteo|taboola|outbrain)/i
-  },
   // Movy is a Next.js film and TV catalogue on its own host, with its data and
   // media served by a separate API host. The page, its chunks and its art come
   // back through this origin; the API host, TMDB art and the players it embeds
@@ -2391,10 +2325,10 @@ function siteMirrorTarget(site, pathname) {
 function siteMirrorRewrite(source, site, html) {
   let out = source;
   for (const [host, route] of site.hosts) out = out.split(host).join(route);
-  // A script's own absolute URLs must sometimes keep their scheme and host: the
-  // Kahoot bundle builds URLs with `new URL` from its config, where a bare path
-  // throws. Its site sets rawScripts; others have their paths moved inside the
-  // route so a script never reaches the origin directly.
+  // A script's own absolute URLs must sometimes keep their scheme and host: a
+  // bundle that builds URLs with `new URL` from its config throws on a bare path.
+  // Such a site sets rawScripts; others have their paths moved inside the route
+  // so a script never reaches the origin directly.
   if (html || !site.rawScripts) out = out.split(site.origin + "/").join(site.root + "/");
   if (!html) return out;
   out = out.replace(/<script\b[^>]*\bsrc=["'][^"']*["'][^>]*>\s*<\/script>/gi, tag => (site.ads.test(tag) ? "" : tag));
@@ -2540,7 +2474,7 @@ async function serveSiteMirror(request, url, site) {
   for (const [name, value] of request.headers) {
     if (!SITE_MIRROR_SKIP.has(name)) headers.set(name, value);
   }
-  // Blooket's edge refuses a request without a browser user agent.
+  // Some edges refuse a request without a browser user agent.
   headers.set("user-agent", SITE_MIRROR_UA);
   // A compressed body is passed through untouched, and this page has to be
   // rewritten (route shim, CSP, ad tags), so ask the upstream for plain text.
