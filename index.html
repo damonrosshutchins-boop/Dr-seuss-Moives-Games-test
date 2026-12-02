@@ -378,12 +378,9 @@ async function openItem(x){
       let unreachable=false;
       frame.addEventListener('load',()=>{if(session!==playerSession||unreachable)return;finishPlayerLoading(session,'Game opened');},{once:true});
       frame.src=target;
-      // A mirror route is a single host that can be unreachable in a way its own
-      // frame cannot show: the browser's error page still fires load, so the
-      // shell would report a blank player as a success. Ask the network as well,
-      // and offer the game's own tab when nothing answers. Cards that name the
-      // game's host directly are left alone: the request would only duplicate
-      // the frame's own navigation.
+      // A card that goes through the mirror depends on one host, and a frame
+      // that never reaches it still fires load over the browser's error page.
+      // Ask the network too, and offer the game's own tab when nothing answers.
       if(mirrored)fetch(target,{method:'HEAD',mode:'no-cors',cache:'no-store'}).catch(()=>{
         if(session!==playerSession)return;
         unreachable=true;
