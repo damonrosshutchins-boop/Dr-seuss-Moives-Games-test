@@ -52,17 +52,18 @@ A page is only proxied when the combination works; EmulatorJS games that cannot
 run under Scramjet, the Minecraft clients, Dispatch, Happy Wheels and UwU are
 framed directly from the same Surge mirror.
 
-Live services get a Surge page too, but the service itself cannot be copied:
-its accounts, matchmaking and streams need its own backend. Six cards open
-their Surge page in a new tab, because the player frame is sandboxed without
-popups and would otherwise trap a launcher or its fallback link.
+Live services cannot be copied, because their accounts, matchmaking and streams need
+their own backend, so the arcade mirrors them instead: six cards frame a route on
+the arcade's Cloudflare Worker, which fetches the page, its scripts and its API
+calls and rewrites them onto that origin. Nothing opens a Surge page or a new
+tab, and a service that sends `X-Frame-Options` cannot break out of the player.
 
-- **Framed from the Surge page:** SillyOS, Projection Studios and ShuttleTV.
-  Their origins send no `X-Frame-Options` or `frame-ancestors` policy, so the
-  full tab embeds them.
-- **Launched from the Surge page:** now.gg, Movy and YouShows. They send
-  `X-Frame-Options` or `frame-ancestors`, so the page's button opens the service
-  in the same tab.
+- **SillyOS, Projection Studios, ShuttleTV, now.gg, Movy and YouShows:** each
+  card points at `/approved-games/<slug>/` or `/movies/<slug>/` on the worker,
+  which also answers the site's root-absolute assets and its client-router
+  requests, so links inside the site stay inside the mirror.
+- **Fallback:** when a mirror does not answer, the player says so and offers a
+  link to the service's own page in a new tab.
 
 GitHub Pages cannot stream game files, so the pinned upstream and Surge hosts
 above carry the content. Existing origin checks and destination restrictions are

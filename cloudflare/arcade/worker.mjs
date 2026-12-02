@@ -2122,7 +2122,7 @@ const SITE_MIRRORS = {
     // Its seed and vote APIs answer 403 unless the request carries a movy.sx
     // referer, which a browser on this origin cannot send; both are proxied so
     // this worker can set it.
-    hosts: [["https://api.wecollege.net", "/movies/movy/vendor-api"], ["https://backend.movy.sx", "/movies/movy/vendor-backend"]],
+    hosts: [["https://db.wecollege.net", "/movies/movy/vendor-db"], ["https://api.wecollege.net", "/movies/movy/vendor-api"], ["https://backend.movy.sx", "/movies/movy/vendor-backend"]],
     // The playlists this site hands out are signed for whoever asked for them
     // and its CDN answers 403 to everyone else, so playback is fetched through
     // this route instead of by the browser.
@@ -2604,6 +2604,28 @@ export default {
       }
     }
 
+    // A client router rebuilds its links from its own route payload, where the
+    // paths are still root-absolute, so a click or a prefetch can leave the
+    // mirror and land on this worker's own root. Answer that request from the
+    // site the referer names: a document navigation is sent back into the route
+    // so the browser loads the real page there, and a router payload (?_rsc=)
+    // is served straight from it, which keeps in-page navigation working.
+    const insideAMirror = pathname === MOVIE_ROOT || pathname.startsWith(MOVIE_ROUTE) ||
+      SITE_MIRROR_LIST.some((site) => pathname === site.root || pathname.startsWith(site.root + "/"));
+    if (refererSite && !insideAMirror) {
+      const routerPayload = url.searchParams.has("_rsc") || (request.headers.get("rsc") || "") === "1";
+      const documentNavigation = (request.headers.get("sec-fetch-mode") || "") === "navigate";
+      if (routerPayload || documentNavigation) {
+        const back = new URL(refererSite.root + pathname + url.search, url.origin);
+        if (documentNavigation) return Response.redirect(back.toString(), 302);
+        try {
+          return withCors(request, await serveSiteMirror(request, back, refererSite));
+        } catch (error) {
+          console.error("site mirror referer route failed", refererSite.root, pathname, String(error));
+        }
+      }
+    }
+
     const refererOwns = !!refererSite && (refererSite.aliases || []).some((prefix) => pathname.startsWith(prefix));
     const nowggSite = refererOwns ? null : nowGgSiteFor(pathname);
     if (nowggSite) {
@@ -2678,6 +2700,17 @@ export default {
       } catch (error) {
         console.error("movie route failed", pathname, String(error));
         return withCors(request, textError(502, "The movie route failed"));
+      }
+    }
+
+    // A mirrored page's own root-absolute asset belongs to that page even when
+    // no route claims it, so serve it from the mirror the referer names instead
+    // of answering with the legacy fallback.
+    if (refererSite && !insideAMirror) {
+      try {
+        return withCors(request, await serveSiteMirror(request, new URL(refererSite.root + pathname + url.search, url.origin), refererSite));
+      } catch (error) {
+        console.error("site mirror referer asset failed", refererSite.root, pathname, String(error));
       }
     }
 

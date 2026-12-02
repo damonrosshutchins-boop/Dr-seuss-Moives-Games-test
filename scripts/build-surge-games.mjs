@@ -26,18 +26,6 @@ const liveGames = [
     note:"The live building-simulator battle royale. This Surge page hands the whole tab to 2v2 so its Unity build gets a normal top-level origin; matchmaking uses 2v2's own servers." },
   { slug:"find-the-needle", title:"Find The Needle", icon:"🪡", src:"https://nawsif.github.io/FindTheNeedle/", embed:false, redirect:true,
     note:"The Godot build. This Surge page hands the whole tab to the game so its service worker can enable cross-origin isolation; its 1.7 GB pack streams from GitHub Pages. First open is long." },
-  { slug:"sillyos", title:"SillyOS", icon:"🖥️", src:"https://os.sillyprootsoda.com/", embed:true,
-    note:"The live SillyOS desktop, framed by this Surge page. Its apps and proxy run on SillyOS's own host." },
-  { slug:"projection", title:"Projection Studios", icon:"📽️", src:"https://projection-studios.dogeeats531.workers.dev/", embed:true,
-    note:"The live Projection Studios catalogue, framed by this Surge page. Its catalogue calls and watch-party chat use its own backend." },
-  { slug:"shuttle", title:"ShuttleTV", icon:"🎬", src:"https://shuttletv.pk/", embed:true,
-    note:"The live ShuttleTV catalogue, framed by this Surge page. Streams and players load from ShuttleTV's own hosts." },
-  { slug:"nowgg", title:"now.gg", icon:"🟡", src:"https://now.gg/", embed:false,
-    note:"now.gg sends X-Frame-Options: SAMEORIGIN, so it cannot run in a frame. Open it in its own tab; its cloud games stay on now.gg's servers." },
-  { slug:"movy", title:"Movy", icon:"🍿", src:"https://www.movy.sx/", embed:false,
-    note:"Movy sends X-Frame-Options: DENY, so it cannot run in a frame. Open it in its own tab; its catalogue and streams stay on Movy's hosts." },
-  { slug:"youshows", title:"YouShows", icon:"🎞️", src:"https://youshows.org/", embed:false,
-    note:"YouShows sends X-Frame-Options: SAMEORIGIN, so it cannot run in a frame. Open it in its own tab; its catalogue and players stay on YouShows' hosts." },
   { slug:"old-minecraft", title:"Minecraft Legacy", icon:"⛏️", src:"https://mclegacy.pages.dev/", embed:false,
     note:"Minecraft Legacy sends a frame-ancestors policy that forbids embedding. Open it in its own tab; the game and its saves stay on its own site." }
 ];
