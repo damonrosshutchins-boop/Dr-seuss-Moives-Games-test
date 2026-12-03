@@ -308,9 +308,10 @@ async function openItem(x){
     return;
   }
   if(x.newTab){
-    // The card's page needs the whole tab: it hands off to a native game host on
-    // localhost, and the player frame is sandboxed without allow-popups, so a
-    // link inside it could never open the host.
+    // The card's page needs the whole tab: a native game host on localhost, an
+    // engine the player frame cannot carry, or a mirror that has to be
+    // cross-origin isolated. The player frame is sandboxed without allow-popups,
+    // so a link inside it could never open that page either.
     const target=new URL(x.url,location.href).href;
     const opened=window.open(target,"_blank");
     if(opened)opened.opener=null;

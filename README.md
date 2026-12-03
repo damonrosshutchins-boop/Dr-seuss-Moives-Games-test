@@ -223,9 +223,14 @@ server-side, so the browser only names the relay, and answers the page with
 COOP/COEP. The card opens it in its own tab (`newTab`, `needsIsolation`): an
 iframe cannot be cross-origin isolated, and the WebGPU build uses real wasm
 threads. `coi-serviceworker.js` stays as the fallback for a host that does not
-send those headers. The build needs WebGPU, `memory64` and JSPI, so it runs in
-Chrome or Edge 137 and later and shows its own message on older browsers. First
-open downloads several GB.
+send those headers. The WebGPU build needs `memory64` and JSPI; without a usable
+WebGPU adapter the page starts the cooperative WebGL 2 build, which also needs
+JSPI. It runs in Chrome or Edge 137 and later and shows its own message on older
+browsers. First open downloads several GB.
+
+The mirror is a different origin from the Pages site, so it asks for the
+password once and its IndexedDB saves and player name start empty there; they
+persist on the mirror afterwards.
 
 The mirror also answers `/gate.js` with the published gate, because the built
 page loads the front door by a relative path that resolves to the Worker root

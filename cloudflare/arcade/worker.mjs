@@ -2650,32 +2650,35 @@ async function serveSiteMirror(request, url, site) {
 
 // The built game pages load the front door with a relative path. Served through
 // a mirror route, that path resolves to this origin's root, so the published
-// gate is fetched server-side, cached per isolate, and answered here.
-let gateAsset;
+// gate is fetched server-side and answered here. The short TTL lets a password
+// change reach a warm isolate; a failed refresh keeps the copy already in hand,
+// and a cold failure redirects to the published file instead of leaving the
+// blocking script tag to blank the page.
+const GATE_TTL_MS = 60_000;
+let gateAsset = null; // { source, at }
 async function serveGateAsset(request) {
   if (request.method !== "GET" && request.method !== "HEAD")
     return textError(405, "Only GET and HEAD are supported here");
-  if (!gateAsset) {
-    gateAsset = fetch(PAGES_SITE + "/gate.js", { cf: { cacheTtl: 300 } }).then(async (upstream) => {
+  if (!gateAsset || Date.now() - gateAsset.at > GATE_TTL_MS) {
+    try {
+      const upstream = await fetch(PAGES_SITE + "/gate.js", {
+        cf: { cacheTtl: 60 },
+        signal: AbortSignal.timeout(5000)
+      });
       if (!upstream.ok) throw new Error("HTTP " + upstream.status);
       const source = await upstream.text();
       // A login page or a 404 body would leave every mirrored game locked.
       if (!source.includes("PASSWORD_HASH")) throw new Error("unexpected gate source");
-      return source;
-    });
-    gateAsset.catch(() => { gateAsset = null; });
+      gateAsset = { source, at: Date.now() };
+    } catch (error) {
+      console.warn("gate asset failed", String(error));
+      if (!gateAsset) return Response.redirect(PAGES_SITE + "/gate.js", 302);
+    }
   }
-  let source;
-  try {
-    source = await gateAsset;
-  } catch (error) {
-    console.warn("gate asset failed", String(error));
-    return textError(502, "The arcade gate could not be loaded");
-  }
-  return new Response(request.method === "HEAD" ? null : source, {
+  return new Response(request.method === "HEAD" ? null : gateAsset.source, {
     headers: {
       "content-type": "application/javascript; charset=utf-8",
-      "cache-control": "public, max-age=300",
+      "cache-control": "public, max-age=60",
       "x-content-type-options": "nosniff"
     }
   });
@@ -2807,6 +2810,10 @@ export default {
 
     for (const site of SITE_MIRROR_LIST) {
       if (!isSiteMirrorPath(site, pathname)) continue;
+      // Relative assets resolve against the document's directory, so a mirror
+      // root is canonical with its trailing slash: without it the page's own
+      // coi-serviceworker.js and loading art resolve one level up and 404.
+      if (pathname === site.root) return Response.redirect(url.origin + site.root + "/" + url.search, 308);
       try {
         return withCors(request, await serveSiteMirror(request, url, site));
       } catch (error) {

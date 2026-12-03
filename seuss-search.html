@@ -966,9 +966,9 @@ if (libraryGrid && Array.isArray(window.SEUSS_LIBRARY)) {
   for (const item of window.SEUSS_LIBRARY) {
     const tile = document.createElement("a");
     tile.className = "lib-tile";
-    // A live service or an official site needs its own tab, so the tile is the
-    // new-tab link itself: a ?play hop called window.open while the arcade
-    // loaded, and browsers block that as a popup.
+    // A live service, an official site, or a game that needs its own top-level
+    // tab needs a real new-tab link, so the tile is that link: a ?play hop
+    // called window.open while the arcade loaded, and browsers block it.
     const opensNewTab = !!(item.newTab || item.external);
     if (opensNewTab) {
       tile.href = new URL(item.url, location.href).href;
