@@ -73,6 +73,12 @@ const entries=rows.map(line=>({
   isolated:line.includes("needsIsolation:true"),
   external:line.includes("external:true")
 }));
+const seenIds=new Set();
+for(const entry of entries){
+  if(!entry.id)continue;
+  if(seenIds.has(entry.id))errors.push("Duplicate catalogue id: "+entry.id);
+  seenIds.add(entry.id);
+}
 const knownHost=value=>{
   try{
     const probe=new URL(value);
@@ -80,6 +86,9 @@ const knownHost=value=>{
     return probe.protocol==="https:" && [...allowed].some(candidate=>host===candidate||host.endsWith("."+candidate));
   }catch{return false;}
 };
+const escapeRegExp=value=>value.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+const pageMirrorsSource=arcadeWorker.match(/const PAGE_MIRRORS\s*=\s*\[([\s\S]*?)\n\];/)?.[1]||"";
+if(!pageMirrorsSource)errors.push("Worker PAGE_MIRRORS array not found");
 for(const [id,mirror] of firstPartyMirrors){
   const entry=entries.find(candidate=>candidate.id===id);
   const expected=`https://${relayHost}${mirror.route}`;
@@ -89,7 +98,8 @@ for(const [id,mirror] of firstPartyMirrors){
     if(!entry.direct)errors.push(id+": first-party mirror card must be framed directly");
   }
   const root=mirror.route.replace(/\/index\.html$/,"");
-  if(!arcadeWorker.includes(`{ root: "${root}", origin: "${mirror.origin}" }`))
+  const pair=new RegExp(`\\{\\s*root:\\s*"${escapeRegExp(root)}"\\s*,\\s*origin:\\s*"${escapeRegExp(mirror.origin)}"\\s*\\}`);
+  if(!pair.test(pageMirrorsSource))
     errors.push(id+": Worker PAGE_MIRRORS entry is missing or does not match "+mirror.origin);
 }
 let localCount=0,remoteCount=0,isolatedCount=0,directCount=0,newTabCount=0,externalCount=0;
@@ -177,7 +187,7 @@ for(const [label,source,required] of [
   ["2v2.io mirror with ads blocked",arcadeWorker,["TWOV2_ROUTE","TWOV2_ORIGIN","serveTwoVTwo","twoVTwoRewrite","TWOV2_AD_BLOCK","content-security-policy"]],
   ["Mirror client-route routing",arcadeWorker,["siteFromReferer(request)","sec-fetch-mode","url.searchParams.has(\"_rsc\")","request.method === \"GET\"","const arcadeOwned = pathname.startsWith(\"/approved-\")"]],
   ["Movy data API mirror",arcadeWorker,["https://db.wecollege.net","/movies/movy/vendor-db"]],
-  ["Fixed-origin game page mirror",arcadeWorker,["PAGE_MIRRORS","pageMirrorFor","servePageMirror","rewritePageMirror","https://seuss-arcade-hub.surge.sh","https://nostaligafun.pages.dev","https://m1stermo.github.io/gta2","cross-origin-opener-policy","cross-origin-embedder-policy"]],
+  ["Fixed-origin game page mirror",arcadeWorker,["PAGE_MIRRORS","pageMirrorFor","servePageMirror","rewritePageMirror","safePageMirrorPath","pageMirrorHolds","https://seuss-arcade-hub.surge.sh","https://nostaligafun.pages.dev","https://m1stermo.github.io/gta2","cross-origin-opener-policy","cross-origin-embedder-policy"]],
   ['SillyOS desktop mirror',arcadeWorker,['sillyos: {','https://os.sillyprootsoda.com','root: "/approved-games/sillyos"','navPaths: ["/app/", "/games/", "/themes/"]','aliases: ["/uv/", "/baremux/", "/libcurl/", "/games/", "/api/", "/blocklist.js"]']],
   ['Rocket League relay mirror',arcadeWorker,['rocketleague: {','root: "/approved-games/rocketleague"','https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/games/rocket-legue','isolation: true']],
   ['Mirrored game gate and isolation',arcadeWorker,['serveGateAsset','pathname === "/gate.js"','GATE_TTL_MS','AbortSignal.timeout(5000)','if (html && site.isolation) {','out.set("cross-origin-opener-policy", "same-origin")','out.set("cross-origin-embedder-policy", "require-corp")','if (pathname === site.root) return Response.redirect','crossorigin="anonymous"']],

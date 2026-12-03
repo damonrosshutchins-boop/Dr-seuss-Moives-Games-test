@@ -1419,10 +1419,34 @@ function rewritePageMirror(source, mirrorOrigin, mirror) {
     .replace(/url\(\s*(["']?)\/(?!\/)/gi, "url($1" + mirror.root + "/");
 }
 
+// Decode before checking segments: WHATWG URL normalization treats `%2e` as a
+// dot, so a plain string-prefix check lets `/mirror/karlson/%2e%2e/other` walk
+// into a sibling directory. Double-encoded dots are rejected as well.
+function safePageMirrorPath(pathname) {
+  let decoded = pathname;
+  for (let pass = 0; pass < 2; pass++) {
+    try { decoded = decodeURIComponent(decoded); } catch { return false; }
+    if (!/%[0-9a-f]{2}/i.test(decoded)) break;
+  }
+  if (!decoded.startsWith("/") || decoded.includes("\\") || decoded.includes("\0")) return false;
+  const segments = decoded.split("/");
+  for (let i = 1; i < segments.length; i++) {
+    if (segments[i] === "." || segments[i] === "..") return false;
+    if (segments[i] === "" && i !== segments.length - 1) return false;
+  }
+  return true;
+}
+
+function pageMirrorHolds(pathname, base) {
+  const basePath = base.pathname.replace(/\/+$/, "");
+  return pathname === basePath || pathname.startsWith(basePath + "/");
+}
+
 async function servePageMirror(request, url, mirror) {
   if (request.method === "OPTIONS") return preflight(request);
   if (request.method !== "GET" && request.method !== "HEAD")
     return textError(405, "Only GET, HEAD and OPTIONS are supported here");
+  if (!safePageMirrorPath(url.pathname)) return textError(400, "That game path is not valid");
   const tail = url.pathname === mirror.root ? "/" : url.pathname.slice(mirror.root.length);
   let target;
   try {
@@ -1432,7 +1456,8 @@ async function servePageMirror(request, url, mirror) {
   }
   // Keep the request inside the mirrored directory as well as its origin, so
   // `..` cannot walk this route to unrelated paths on the same host.
-  if (target.origin !== new URL(mirror.origin).origin || !(target.href + "/").startsWith(mirror.origin + "/"))
+  const mirrorBase = new URL(mirror.origin);
+  if (target.origin !== mirrorBase.origin || !pageMirrorHolds(target.pathname, mirrorBase))
     return textError(400, "That game path is not valid");
   const headers = new Headers();
   const range = request.headers.get("Range");
@@ -1451,8 +1476,8 @@ async function servePageMirror(request, url, mirror) {
   }
   // A redirect may not leave the fixed directory, not merely the fixed origin.
   const finalUrl = new URL(upstream.url);
-  if (finalUrl.origin !== new URL(mirror.origin).origin ||
-      !(finalUrl.href + "/").startsWith(mirror.origin + "/"))
+  if (finalUrl.origin !== mirrorBase.origin || !safePageMirrorPath(finalUrl.pathname) ||
+      !pageMirrorHolds(finalUrl.pathname, mirrorBase))
     return textError(502, "That game page redirected off its mirror");
   for (const name of PAGE_MIRROR_HEADERS) {
     const value = upstream.headers.get(name);
@@ -1461,27 +1486,6 @@ async function servePageMirror(request, url, mirror) {
   // fetch decodes the body but keeps the upstream length. Do not advertise an
   // encoded length for a body the browser will receive decoded.
   if (upstream.headers.get("content-encoding")) headers.delete("content-length");
-  // Cloudflare's upstream HEAD response can drop Content-Length and
-  // Accept-Ranges even when the origin sends them. Emscripten's lazy-file
-  // loader probes with HEAD, so recover the size from a one-byte range.
-  if (request.method === "HEAD" && !range && !headers.has("content-length")) {
-    try {
-      const probe = await fetch(target.href, {
-        headers: { accept: request.headers.get("Accept") || "*/*", range: "bytes=0-0" },
-        redirect: "follow",
-        signal: AbortSignal.timeout(45000)
-      });
-      try { await probe.body?.cancel(); } catch {}
-      const finalProbe = new URL(probe.url);
-      if (finalProbe.origin === new URL(mirror.origin).origin &&
-          (finalProbe.href + "/").startsWith(mirror.origin + "/")) {
-        const total = probe.headers.get("content-range")?.split("/").pop();
-        const length = total && /^\d+$/.test(total) ? total : probe.headers.get("content-length");
-        if (length) headers.set("content-length", length);
-        if (probe.headers.get("accept-ranges")) headers.set("accept-ranges", probe.headers.get("accept-ranges"));
-      }
-    } catch {}
-  }
   // Range belongs to the request; the response carries Content-Range instead.
   headers.delete("range");
   headers.delete("x-frame-options");
@@ -1498,7 +1502,40 @@ async function servePageMirror(request, url, mirror) {
   const type = (upstream.headers.get("content-type") || "").toLowerCase();
   const textual = /text\/html|text\/css|javascript|text\/plain/.test(type);
   headers.set("cache-control", textual && type.includes("text/html") ? "no-cache" : "public, max-age=3600");
-  if (request.method === "HEAD") return new Response(null, { status: upstream.status, headers });
+  let responseStatus = upstream.status;
+  // Cloudflare's upstream HEAD response can drop Content-Length, Content-Range
+  // and Accept-Ranges even when the origin sends them. Emscripten's lazy-file
+  // loader probes with HEAD, so recover the metadata from a one-byte range (or
+  // from the caller's own range for a partial HEAD).
+  if (request.method === "HEAD" && !textual && (!headers.has("content-length") || range)) {
+    const requestedRange = range && /^bytes=/i.test(range) ? range : null;
+    try {
+      const probe = await fetch(target.href, {
+        headers: { accept: request.headers.get("Accept") || "*/*", range: requestedRange || "bytes=0-0" },
+        redirect: "follow",
+        signal: AbortSignal.timeout(45000)
+      });
+      try { await probe.body?.cancel(); } catch {}
+      const finalProbe = new URL(probe.url);
+      if (finalProbe.origin === mirrorBase.origin && safePageMirrorPath(finalProbe.pathname) &&
+          pageMirrorHolds(finalProbe.pathname, mirrorBase)) {
+        const contentRange = probe.headers.get("content-range");
+        const probeLength = probe.headers.get("content-length");
+        if (requestedRange && contentRange) {
+          headers.set("content-range", contentRange);
+          if (probeLength) headers.set("content-length", probeLength);
+          headers.set("accept-ranges", probe.headers.get("accept-ranges") || "bytes");
+          responseStatus = 206;
+        } else {
+          const total = contentRange?.split("/").pop();
+          const length = total && /^\d+$/.test(total) ? total : probeLength;
+          if (length) headers.set("content-length", length);
+          if (probe.headers.get("accept-ranges")) headers.set("accept-ranges", probe.headers.get("accept-ranges"));
+        }
+      }
+    } catch {}
+  }
+  if (request.method === "HEAD") return new Response(null, { status: responseStatus, headers });
   if (!textual) return new Response(upstream.body, { status: upstream.status, headers });
   let body;
   try {
