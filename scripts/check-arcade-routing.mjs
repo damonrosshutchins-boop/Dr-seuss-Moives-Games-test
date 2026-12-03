@@ -44,7 +44,7 @@ const approved=new Set(
 // Unity workers are not routed by the proxy. Those cards are framed from a
 // mirror route on this origin, so they need no Scramjet entry.
 const relayHost="seuss-arcade-relay.damonrosshutchins.workers.dev";
-const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/sillyos/","/approved-games/nowgg/","/approved-games/toby/","/approved-games/2v2/","/approved-games/needle/","/approved-games/happywheels/","/approved-games/dispatch/","/mirror/surge-hub/plants-vs-zombies-ds/index.html","/mirror/surge-hub/mario-kart-64/index.html","/mirror/surge-hub/zelda-oot/index.html","/mirror/surge-hub/centipede-arcade/index.html","/mirror/surge-hub/tomb-of-the-mask/index.html","/mirror/papermario/index.html","/mirror/gta2/"]);
+const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/sillyos/","/approved-games/nowgg/","/approved-games/toby/","/approved-games/2v2/","/approved-games/needle/","/approved-games/happywheels/","/approved-games/dispatch/","/approved-games/rocketleague/","/mirror/surge-hub/plants-vs-zombies-ds/index.html","/mirror/surge-hub/mario-kart-64/index.html","/mirror/surge-hub/zelda-oot/index.html","/mirror/surge-hub/centipede-arcade/index.html","/mirror/surge-hub/tomb-of-the-mask/index.html","/mirror/papermario/index.html","/mirror/gta2/"]);
 const entries=rows.map(line=>({
   id:line.match(/^\{id:'([^']+)'/)?.[1],
   url:line.match(/url:'([^']+)'/)?.[1],
@@ -149,7 +149,8 @@ for(const [label,source,required] of [
   ["Movy data API mirror",arcadeWorker,["https://db.wecollege.net","/movies/movy/vendor-db"]],
   ["Fixed-origin game page mirror",arcadeWorker,["PAGE_MIRRORS","pageMirrorFor","servePageMirror","rewritePageMirror","https://seuss-arcade-hub.surge.sh","https://nostaligafun.pages.dev","https://m1stermo.github.io/gta2","cross-origin-opener-policy","cross-origin-embedder-policy"]],
   ['SillyOS desktop mirror',arcadeWorker,['sillyos: {','https://os.sillyprootsoda.com','root: "/approved-games/sillyos"','navPaths: ["/app/", "/games/", "/themes/"]','aliases: ["/uv/", "/baremux/", "/libcurl/", "/games/", "/api/", "/blocklist.js"]']],
-  ['Rocket League relay mirror',arcadeWorker,['rocketleague: {','root: "/approved-games/rocketleague"','https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/games/rocket-legue']],
+  ['Rocket League relay mirror',arcadeWorker,['rocketleague: {','root: "/approved-games/rocketleague"','https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/games/rocket-legue','isolation: true']],
+  ['Mirrored game gate and isolation',arcadeWorker,['serveGateAsset','pathname === "/gate.js"','site.isolation','cross-origin-embedder-policy','PAGES_SITE']],
 ]){
   for(const snippet of required)if(!source.includes(snippet))errors.push(label+": missing "+snippet);
 }

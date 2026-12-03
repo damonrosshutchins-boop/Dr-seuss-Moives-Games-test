@@ -183,6 +183,7 @@ export class WispRelay {
 /* --------------------------------------------------------------- policy --- */
 
 const PAGES_ORIGIN = "https://damonrosshutchins-boop.github.io";
+const PAGES_SITE = PAGES_ORIGIN + "/Dr-seuss-Moives-Games-test";
 const SELF_ORIGIN = "https://seuss-arcade-relay.damonrosshutchins.workers.dev";
 
 function isAllowedOrigin(origin, env) {
@@ -2331,12 +2332,14 @@ const SITE_MIRRORS = {
   },
   // Rocket League is a single-file build: its page and loading art are served
   // here, while the engine and the game's own files stream from the port's
-  // public R2 bucket (named in connect-src). The page is cooperative wasm, so
-  // it needs no cross-origin isolation and can run inside the player frame.
+  // public R2 bucket (named in connect-src). Its WebGPU build uses real wasm
+  // threads, so the mirror answers with COOP/COEP and the card opens it in its
+  // own tab: an iframe can never be cross-origin isolated.
   rocketleague: {
     root: "/approved-games/rocketleague",
     origin: "https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/games/rocket-legue",
     entry: "/",
+    isolation: true,
     navPaths: [],
     aliases: [],
     hosts: [],
@@ -2627,6 +2630,12 @@ async function serveSiteMirror(request, url, site) {
     out.delete("etag");
     out.delete("last-modified");
   }
+  // A game that needs SharedArrayBuffer is opened top-level, where these
+  // headers make it cross-origin isolated; an iframe cannot inherit that.
+  if (html && site.isolation) {
+    out.set("cross-origin-opener-policy", "same-origin");
+    out.set("cross-origin-embedder-policy", "require-corp");
+  }
   if (request.method === "HEAD") return new Response(null, { status: upstream.status, headers: out });
   if (!textual) return new Response(upstream.body, { status: upstream.status, headers: out });
   let source;
@@ -2637,6 +2646,39 @@ async function serveSiteMirror(request, url, site) {
     return textError(502, "This site returned an unreadable file");
   }
   return new Response(siteMirrorRewrite(source, site, html), { status: upstream.status, headers: out });
+}
+
+// The built game pages load the front door with a relative path. Served through
+// a mirror route, that path resolves to this origin's root, so the published
+// gate is fetched server-side, cached per isolate, and answered here.
+let gateAsset;
+async function serveGateAsset(request) {
+  if (request.method !== "GET" && request.method !== "HEAD")
+    return textError(405, "Only GET and HEAD are supported here");
+  if (!gateAsset) {
+    gateAsset = fetch(PAGES_SITE + "/gate.js", { cf: { cacheTtl: 300 } }).then(async (upstream) => {
+      if (!upstream.ok) throw new Error("HTTP " + upstream.status);
+      const source = await upstream.text();
+      // A login page or a 404 body would leave every mirrored game locked.
+      if (!source.includes("PASSWORD_HASH")) throw new Error("unexpected gate source");
+      return source;
+    });
+    gateAsset.catch(() => { gateAsset = null; });
+  }
+  let source;
+  try {
+    source = await gateAsset;
+  } catch (error) {
+    console.warn("gate asset failed", String(error));
+    return textError(502, "The arcade gate could not be loaded");
+  }
+  return new Response(request.method === "HEAD" ? null : source, {
+    headers: {
+      "content-type": "application/javascript; charset=utf-8",
+      "cache-control": "public, max-age=300",
+      "x-content-type-options": "nosniff"
+    }
+  });
 }
 
 /* ------------------------------------------------------------- entrypoint --- */
@@ -2669,6 +2711,10 @@ export default {
         }
       });
     }
+    // A built game page loads the front door with a relative path. Served
+    // through a mirror route, that path resolves to this origin's root, so the
+    // same gate has to answer here or the mirrored game stays locked.
+    if (pathname === "/gate.js") return serveGateAsset(request);
     if (pathname === "/wisp/" || pathname === "/wisp") {
       if ((request.headers.get("Upgrade") || "").toLowerCase() !== "websocket") {
         return new Response("Expected a websocket upgrade\n", { status: 426 });
