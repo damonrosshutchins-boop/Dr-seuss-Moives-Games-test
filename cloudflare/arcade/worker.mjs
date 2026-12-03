@@ -1440,6 +1440,8 @@ async function servePageMirror(request, url, mirror) {
     const value = upstream.headers.get(name);
     if (value) headers.set(name, value);
   }
+  // Range belongs to the request; the response carries Content-Range instead.
+  headers.delete("range");
   headers.delete("x-frame-options");
   headers.delete("content-security-policy");
   headers.delete("content-security-policy-report-only");

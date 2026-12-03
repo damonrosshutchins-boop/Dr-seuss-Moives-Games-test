@@ -9,7 +9,6 @@
 <meta name="referrer" content="no-referrer">
 <!-- Every search needs the tunnel handshake, its scripts and the transport, so
      fetch them (and open the relay's TLS connection) before the module runs. -->
-<link rel="preconnect" href="https://seuss-arcade-relay.damonrosshutchins.workers.dev" crossorigin="anonymous">
 <link rel="dns-prefetch" href="https://seuss-arcade-relay.damonrosshutchins.workers.dev">
 <link rel="preload" as="script" href="scram/scramjet.js?v=2.1.0">
 <link rel="modulepreload" href="epoxy/index.mjs">
@@ -767,7 +766,17 @@ async function open(raw) {
 
 // Warm the tunnel before the first search: on idle, and as soon as someone
 // starts typing, so the controller handshake overlaps with their input.
-const warmRelay = () => { primeRelay(); };
+let relayWarmQueued = false;
+const warmRelay = () => {
+  if (!window.SeussGate) return;
+  if (!window.SeussGate.unlocked) {
+    if (relayWarmQueued) return;
+    relayWarmQueued = true;
+    window.SeussGate.whenUnlocked(() => { relayWarmQueued = false; primeRelay(); });
+    return;
+  }
+  primeRelay();
+};
 if (typeof requestIdleCallback === "function") requestIdleCallback(warmRelay, { timeout: 1500 });
 else setTimeout(warmRelay, 1200);
 

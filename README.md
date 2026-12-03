@@ -33,7 +33,9 @@ under `games/<id>/` is gated at build time too, including pages no card names
 `/games/...` URL meets the same lock screen.
 
 This is a client-side front door, not server-side access control: it keeps casual
-visitors out, and anyone with the file can read the digest. To change the
+visitors out, and anyone with the file can read the digest. It guards the entry
+pages, not the relay's mirror routes or the raw files under `games/`; an exact
+URL to those still works, which is inherent to static hosting. To change the
 password, replace `PASSWORD_HASH` in `gate.js` with the SHA-256 of the new one
 (`node -e "console.log(require('crypto').createHash('sha256').update('NEW-PASSWORD').digest('hex'))"`).
 
@@ -55,8 +57,10 @@ page) names it again. The player sends every page through Scramjet where it can
 run. Some hosts and engines cannot go through it at all: Cloudflare-fronted sites
 (the relay may not open sockets to Cloudflare's addresses) and EmulatorJS or
 Unity pages, whose workers Scramjet does not route. Those cards name a route on
-the arcade's Worker instead, which fetches and rewrites the site server-side, so
-the browser still only talks to this origin. A publisher page that refuses both
+the arcade's Worker instead, which fetches and rewrites the game page itself,
+so the browser never requests that game's own page host. Pinned third-party
+runtimes and fonts (jsDelivr, EmulatorJS, Google Fonts) still load directly,
+because several engines will not run from anywhere else. A publisher page that refuses both
 proxying and a stable frame (Wacky Flip) is catalogued as a link out, not as an
 embedded card. The MCTM launcher additionally answers with
 `X-Frame-Options: DENY` and `frame-ancestors 'none'`, which no frame may

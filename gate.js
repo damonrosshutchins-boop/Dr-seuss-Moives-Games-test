@@ -64,16 +64,21 @@
     const form = gate.querySelector("#seussGateForm");
     if (!input || !form || input.disabled) return;
     if (event.key === "Enter") { event.preventDefault(); form.requestSubmit(); return; }
-    if (event.key === "Backspace") {
-      event.preventDefault();
-      input.value = input.value.slice(0, -1);
+    // Edit through the caret and selection: after a wrong attempt the gate
+    // selects the field, and typing or Backspace must replace that selection
+    // rather than append to the old password.
+    function edit(replacement) {
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? start;
+      if (replacement) input.setRangeText(replacement, start, end, "end");
+      else if (start !== end) input.setRangeText("", start, end, "end");
+      else if (start > 0) input.setRangeText("", start - 1, start, "end");
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      return;
     }
+    if (event.key === "Backspace") { event.preventDefault(); edit(""); return; }
     if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
-      input.value += event.key;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
+      edit(event.key);
     }
   }
   window.addEventListener("keydown", shieldKeys, true);
