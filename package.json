@@ -8,7 +8,8 @@
     "build:pages": "node scripts/build-pages.mjs",
     "publish:centipede": "node scripts/publish-centipede.mjs",
     "check:centipede": "node scripts/publish-centipede.mjs --check",
-    "build:surge": "node scripts/build-surge-games.mjs"
+    "build:surge": "node scripts/build-surge-games.mjs",
+    "build:mirror": "node scripts/build-surge-mirror.mjs"
   },
   "engines": {
     "node": ">=22"

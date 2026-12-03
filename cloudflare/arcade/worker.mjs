@@ -1374,182 +1374,6 @@ async function handleLegacyMirror(request, url) {
   });
 }
 
-/* ------------------------------------------- fixed-origin game mirrors --- */
-
-// EmulatorJS and Unity pages do not survive Scramjet's request rewriting: the
-// emulator never leaves its launcher, and Unity's blob worker is not routed.
-// They stay direct-framed, but the browser must not talk to Surge itself, so
-// this route fetches the page server-side and serves it from this origin. The
-// pages name their ROMs and runtimes by absolute CDN URL, so only the document
-// and its own folder move here; their pinned jsDelivr files stay where they are.
-const PAGE_MIRROR_HEADERS = ["content-type", "content-length", "etag", "last-modified", "cache-control", "content-range", "accept-ranges"];
-// Each entry is a fixed origin with its own route. Nothing in the request picks
-// the host: the path only selects one of these records, and the tail is appended
-// to that record's origin, so this cannot be used as an open proxy.
-const PAGE_MIRRORS = [
-  { root: "/mirror/surge-hub", origin: "https://seuss-arcade-hub.surge.sh" },
-  { root: "/mirror/papermario", origin: "https://nostaligafun.pages.dev/games/games-accualy/GC/PaperMarioTheThousandYearDoor_Data", isolation: true },
-  { root: "/mirror/gta2", origin: "https://m1stermo.github.io/gta2" },
-  // The large first-party GitHub Pages games. Their pages are all relative
-  // (Build/, data/, js/ and <base href="./">), so each game directory can be
-  // mirrored at one fixed route while its multi-hundred-megabyte data streams
-  // through the same Worker request path.
-  { root: "/mirror/karlson", origin: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/karlson" },
-  { root: "/mirror/happy-sheepies", origin: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/happy-sheepies" },
-  { root: "/mirror/sonic-exe", origin: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/sonic-exe" },
-  { root: "/mirror/slender", origin: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/slender" },
-  { root: "/mirror/tattletail", origin: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/tattletail" },
-  { root: "/mirror/jelly-drift", origin: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/jelly-drift" },
-  { root: "/mirror/deltatraveler", origin: "https://damonrosshutchins-boop.github.io/deltatraveler-mirror" },
-  { root: "/mirror/thats-not-my-neighbor", origin: "https://damonrosshutchins-boop.github.io/thats-not-my-neighbor-mirror" },
-  { root: "/mirror/donottakethiscathome", origin: "https://damonrosshutchins-boop.github.io/donottakethiscathome-mirror" },
-  { root: "/mirror/dead-plate", origin: "https://damonrosshutchins-boop.github.io/dead-plate-mirror" },
-  { root: "/mirror/undertale-yellow", origin: "https://damonrosshutchins-boop.github.io/undertale-yellow-mirror" }
-];
-
-function pageMirrorFor(pathname) {
-  return PAGE_MIRRORS.find((mirror) => pathname === mirror.root || pathname.startsWith(mirror.root + "/")) || null;
-}
-
-function rewritePageMirror(source, mirrorOrigin, mirror) {
-  return source
-    .replaceAll(mirror.origin + "/", mirrorOrigin + mirror.root + "/")
-    .replaceAll(mirror.origin, mirrorOrigin + mirror.root)
-    .replace(/(\b(?:src|href|action|poster)\s*=\s*["'])\/(?!\/)/gi, "$1" + mirror.root + "/")
-    .replace(/url\(\s*(["']?)\/(?!\/)/gi, "url($1" + mirror.root + "/");
-}
-
-// Decode before checking segments: WHATWG URL normalization treats `%2e` as a
-// dot, so a plain string-prefix check lets `/mirror/karlson/%2e%2e/other` walk
-// into a sibling directory. Double-encoded dots are rejected as well.
-function safePageMirrorPath(pathname) {
-  let decoded = pathname;
-  for (let pass = 0; pass < 2; pass++) {
-    try { decoded = decodeURIComponent(decoded); } catch { return false; }
-    if (!/%[0-9a-f]{2}/i.test(decoded)) break;
-  }
-  if (!decoded.startsWith("/") || decoded.includes("\\") || decoded.includes("\0")) return false;
-  const segments = decoded.split("/");
-  for (let i = 1; i < segments.length; i++) {
-    if (segments[i] === "." || segments[i] === "..") return false;
-    if (segments[i] === "" && i !== segments.length - 1) return false;
-  }
-  return true;
-}
-
-function pageMirrorHolds(pathname, base) {
-  const basePath = base.pathname.replace(/\/+$/, "");
-  return pathname === basePath || pathname.startsWith(basePath + "/");
-}
-
-async function servePageMirror(request, url, mirror) {
-  if (request.method === "OPTIONS") return preflight(request);
-  if (request.method !== "GET" && request.method !== "HEAD")
-    return textError(405, "Only GET, HEAD and OPTIONS are supported here");
-  if (!safePageMirrorPath(url.pathname)) return textError(400, "That game path is not valid");
-  const tail = url.pathname === mirror.root ? "/" : url.pathname.slice(mirror.root.length);
-  let target;
-  try {
-    target = new URL(mirror.origin + tail + url.search);
-  } catch {
-    return textError(400, "That game path is not valid");
-  }
-  // Keep the request inside the mirrored directory as well as its origin, so
-  // `..` cannot walk this route to unrelated paths on the same host.
-  const mirrorBase = new URL(mirror.origin);
-  if (target.origin !== mirrorBase.origin || !pageMirrorHolds(target.pathname, mirrorBase))
-    return textError(400, "That game path is not valid");
-  const headers = new Headers();
-  const range = request.headers.get("Range");
-  if (range && /^bytes=/i.test(range)) headers.set("Range", range);
-  let upstream;
-  try {
-    upstream = await fetch(target.href, {
-      method: request.method,
-      headers: { accept: request.headers.get("Accept") || "*/*", ...(range && /^bytes=/i.test(range) ? { range } : {}) },
-      redirect: "follow",
-      signal: AbortSignal.timeout(45000)
-    });
-  } catch (error) {
-    console.warn("page mirror failed", target.pathname, String(error));
-    return textError(502, "That game page could not be reached");
-  }
-  // A redirect may not leave the fixed directory, not merely the fixed origin.
-  const finalUrl = new URL(upstream.url);
-  if (finalUrl.origin !== mirrorBase.origin || !safePageMirrorPath(finalUrl.pathname) ||
-      !pageMirrorHolds(finalUrl.pathname, mirrorBase))
-    return textError(502, "That game page redirected off its mirror");
-  for (const name of PAGE_MIRROR_HEADERS) {
-    const value = upstream.headers.get(name);
-    if (value) headers.set(name, value);
-  }
-  // fetch decodes the body but keeps the upstream length. Do not advertise an
-  // encoded length for a body the browser will receive decoded.
-  if (upstream.headers.get("content-encoding")) headers.delete("content-length");
-  // Range belongs to the request; the response carries Content-Range instead.
-  headers.delete("range");
-  headers.delete("x-frame-options");
-  headers.delete("content-security-policy");
-  headers.delete("content-security-policy-report-only");
-  headers.set("x-robots-tag", "noindex");
-  // The Paper Mario emulator transfers SharedArrayBuffer to its workers, which
-  // needs a cross-origin isolated top-level page. An iframe cannot provide that,
-  // so its card opens this route in a full tab.
-  if (mirror.isolation) {
-    headers.set("cross-origin-opener-policy", "same-origin");
-    headers.set("cross-origin-embedder-policy", "require-corp");
-  }
-  const type = (upstream.headers.get("content-type") || "").toLowerCase();
-  const textual = /text\/html|text\/css|javascript|text\/plain/.test(type);
-  headers.set("cache-control", textual && type.includes("text/html") ? "no-cache" : "public, max-age=3600");
-  let responseStatus = upstream.status;
-  // Cloudflare's upstream HEAD response can drop Content-Length, Content-Range
-  // and Accept-Ranges even when the origin sends them. Emscripten's lazy-file
-  // loader probes with HEAD, so recover the metadata from a one-byte range (or
-  // from the caller's own range for a partial HEAD).
-  if (request.method === "HEAD" && !textual && (!headers.has("content-length") || range)) {
-    const requestedRange = range && /^bytes=/i.test(range) ? range : null;
-    try {
-      const probe = await fetch(target.href, {
-        headers: { accept: request.headers.get("Accept") || "*/*", range: requestedRange || "bytes=0-0" },
-        redirect: "follow",
-        signal: AbortSignal.timeout(45000)
-      });
-      try { await probe.body?.cancel(); } catch {}
-      const finalProbe = new URL(probe.url);
-      if (finalProbe.origin === mirrorBase.origin && safePageMirrorPath(finalProbe.pathname) &&
-          pageMirrorHolds(finalProbe.pathname, mirrorBase)) {
-        const contentRange = probe.headers.get("content-range");
-        const probeLength = probe.headers.get("content-length");
-        if (requestedRange && contentRange) {
-          headers.set("content-range", contentRange);
-          if (probeLength) headers.set("content-length", probeLength);
-          headers.set("accept-ranges", probe.headers.get("accept-ranges") || "bytes");
-          responseStatus = 206;
-        } else {
-          const total = contentRange?.split("/").pop();
-          const length = total && /^\d+$/.test(total) ? total : probeLength;
-          if (length) headers.set("content-length", length);
-          if (probe.headers.get("accept-ranges")) headers.set("accept-ranges", probe.headers.get("accept-ranges"));
-        }
-      }
-    } catch {}
-  }
-  if (request.method === "HEAD") return new Response(null, { status: responseStatus, headers });
-  if (!textual) return new Response(upstream.body, { status: upstream.status, headers });
-  let body;
-  try {
-    body = await upstream.text();
-  } catch (error) {
-    console.warn("page mirror read failed", target.pathname, String(error));
-    return textError(502, "That game page returned an unreadable file");
-  }
-  // The body was decoded to text, so the upstream length no longer applies.
-  headers.delete("content-length");
-  headers.delete("content-encoding");
-  return new Response(rewritePageMirror(body, url.origin, mirror), { status: upstream.status, headers });
-}
-
 /* ------------------------------------------- mirrored GitHub Pages games --- */
 
 // Three GitHub Pages games load their own directory trees with relative URLs,
@@ -2952,6 +2776,12 @@ export default {
       }
     }
 
+    // The /mirror/* game page routes moved to https://seuss-arcade-mirror.surge.sh,
+    // so the old paths answer 404 instead of falling through to the legacy site.
+    if (pathname === "/mirror" || pathname.startsWith("/mirror/")) {
+      return withCors(request, textError(404, "This game mirror no longer exists"));
+    }
+
     // A mirrored page's own root-absolute asset belongs to that page even when
     // no route claims it, so serve it from the mirror the referer names instead
     // of answering with the legacy fallback. The arcade's own routes keep their
@@ -2961,19 +2791,6 @@ export default {
         return withCors(request, await serveSiteMirror(request, new URL(refererSite.root + pathname + url.search, url.origin), refererSite));
       } catch (error) {
         console.error("site mirror referer asset failed", refererSite.root, pathname, String(error));
-      }
-    }
-
-    // Pages whose engines or hosts cannot run under Scramjet are proxied
-    // through this origin instead, so no embedded game names its own host in
-    // the browser. Every other remote card goes through Scramjet.
-    const pageMirror = pageMirrorFor(pathname);
-    if (pageMirror) {
-      try {
-        return withCors(request, await servePageMirror(request, url, pageMirror));
-      } catch (error) {
-        console.error("page mirror route failed", pageMirror.root, pathname, String(error));
-        return withCors(request, textError(502, "The game mirror failed"));
       }
     }
 

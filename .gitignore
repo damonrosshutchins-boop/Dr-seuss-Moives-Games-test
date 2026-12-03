@@ -2,3 +2,4 @@ node_modules/
 local-games/
 cloudflare/arcade/.wrangler/
 surge-games/
+surge-mirror/
