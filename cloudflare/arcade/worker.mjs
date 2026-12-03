@@ -1387,9 +1387,8 @@ const PAGE_MIRROR_HEADERS = ["content-type", "etag", "last-modified", "cache-con
 // to that record's origin, so this cannot be used as an open proxy.
 const PAGE_MIRRORS = [
   { root: "/mirror/surge-hub", origin: "https://seuss-arcade-hub.surge.sh" },
-  { root: "/mirror/papermario", origin: "https://nostaligafun.pages.dev/games/games-accualy/GC/PaperMarioTheThousandYearDoor_Data" },
-  { root: "/mirror/gta2", origin: "https://m1stermo.github.io/gta2" },
-  { root: "/mirror/wackyflip", origin: "https://game.azgame.io/wacky-flip" }
+  { root: "/mirror/papermario", origin: "https://nostaligafun.pages.dev/games/games-accualy/GC/PaperMarioTheThousandYearDoor_Data", isolation: true },
+  { root: "/mirror/gta2", origin: "https://m1stermo.github.io/gta2" }
 ];
 
 function pageMirrorFor(pathname) {
@@ -1445,6 +1444,13 @@ async function servePageMirror(request, url, mirror) {
   headers.delete("content-security-policy");
   headers.delete("content-security-policy-report-only");
   headers.set("x-robots-tag", "noindex");
+  // The Paper Mario emulator transfers SharedArrayBuffer to its workers, which
+  // needs a cross-origin isolated top-level page. An iframe cannot provide that,
+  // so its card opens this route in a full tab.
+  if (mirror.isolation) {
+    headers.set("cross-origin-opener-policy", "same-origin");
+    headers.set("cross-origin-embedder-policy", "require-corp");
+  }
   const type = (upstream.headers.get("content-type") || "").toLowerCase();
   const textual = /text\/html|text\/css|javascript|text\/plain/.test(type);
   headers.set("cache-control", textual && type.includes("text/html") ? "no-cache" : "public, max-age=3600");

@@ -44,7 +44,7 @@ const approved=new Set(
 // Unity workers are not routed by the proxy. Those cards are framed from a
 // mirror route on this origin, so they need no Scramjet entry.
 const relayHost="seuss-arcade-relay.damonrosshutchins.workers.dev";
-const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/sillyos/","/approved-games/nowgg/","/approved-games/toby/","/approved-games/2v2/","/approved-games/needle/","/approved-games/happywheels/","/approved-games/dispatch/","/mirror/surge-hub/plants-vs-zombies-ds/index.html","/mirror/surge-hub/mario-kart-64/index.html","/mirror/surge-hub/zelda-oot/index.html","/mirror/surge-hub/centipede-arcade/index.html","/mirror/surge-hub/tomb-of-the-mask/index.html","/mirror/papermario/index.html","/mirror/gta2/","/mirror/wackyflip/"]);
+const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/sillyos/","/approved-games/nowgg/","/approved-games/toby/","/approved-games/2v2/","/approved-games/needle/","/approved-games/happywheels/","/approved-games/dispatch/","/mirror/surge-hub/plants-vs-zombies-ds/index.html","/mirror/surge-hub/mario-kart-64/index.html","/mirror/surge-hub/zelda-oot/index.html","/mirror/surge-hub/centipede-arcade/index.html","/mirror/surge-hub/tomb-of-the-mask/index.html","/mirror/papermario/index.html","/mirror/gta2/"]);
 const entries=rows.map(line=>({
   id:line.match(/^\{id:'([^']+)'/)?.[1],
   url:line.match(/url:'([^']+)'/)?.[1],
@@ -99,8 +99,8 @@ for(const entry of entries){
     // through Scramjet, so an exact proxy entry would be dead weight; what
     // matters is that its host is one the arcade knows.
     if(host===relayHost){
-      if(!entry.direct||!relayRoutes.has(url.pathname))
-        errors.push(entry.id+": arcade mirror must be a known route framed directly");
+      if(!(entry.direct||entry.newTab)||!relayRoutes.has(url.pathname))
+        errors.push(entry.id+": arcade mirror must be a known route framed directly or opened in a tab");
     }else if(!entry.direct&&!entry.newTab&&host!=="wasm.rip"&&host!=="shuttletv.pk"&&!approved.has(url.href))
       errors.push(entry.id+": missing exact approved proxy entry");
     if(entry.openInTab&&!knownHost(entry.openInTab))
@@ -147,7 +147,7 @@ for(const [label,source,required] of [
   ["2v2.io mirror with ads blocked",arcadeWorker,["TWOV2_ROUTE","TWOV2_ORIGIN","serveTwoVTwo","twoVTwoRewrite","TWOV2_AD_BLOCK","content-security-policy"]],
   ["Mirror client-route routing",arcadeWorker,["siteFromReferer(request)","sec-fetch-mode","url.searchParams.has(\"_rsc\")","request.method === \"GET\"","const arcadeOwned = pathname.startsWith(\"/approved-\")"]],
   ["Movy data API mirror",arcadeWorker,["https://db.wecollege.net","/movies/movy/vendor-db"]],
-  ["Fixed-origin game page mirror",arcadeWorker,["PAGE_MIRRORS","pageMirrorFor","servePageMirror","rewritePageMirror","https://seuss-arcade-hub.surge.sh","https://nostaligafun.pages.dev","https://m1stermo.github.io/gta2","https://game.azgame.io/wacky-flip"]],
+  ["Fixed-origin game page mirror",arcadeWorker,["PAGE_MIRRORS","pageMirrorFor","servePageMirror","rewritePageMirror","https://seuss-arcade-hub.surge.sh","https://nostaligafun.pages.dev","https://m1stermo.github.io/gta2","cross-origin-opener-policy","cross-origin-embedder-policy"]],
   ['SillyOS desktop mirror',arcadeWorker,['sillyos: {','https://os.sillyprootsoda.com','root: "/approved-games/sillyos"','navPaths: ["/app/", "/games/", "/themes/"]','aliases: ["/uv/", "/baremux/", "/libcurl/", "/games/", "/api/", "/blocklist.js"]']],
   ['Rocket League relay mirror',arcadeWorker,['rocketleague: {','root: "/approved-games/rocketleague"','https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/games/rocket-legue']],
 ]){
@@ -234,15 +234,23 @@ try{await fs.access(path.join("dist","gate.js"));}
 catch{errors.push("Password gate is missing from the build: gate.js");}
 // Every locally published launcher a card can open is gated too, so a known
 // /games/... URL cannot step around the front door.
-// Two extra entry pages are not card URLs but are just as reachable by hand.
-for(const relative of new Set([...libraryJs.matchAll(/url:'\.\/([^']+)'/g)]
-  .map(match=>match[1].split("?")[0]).filter(file=>/\.html?$/i.test(file))
-  .concat(["games/horizon/play.html","games/meowdoku/Meowdoku.html"]))){
+// Every published top-level game page is an entry point, whether or not a card
+// names it, so check the output tree rather than a hand-kept list of card URLs.
+const gatedPages=[];
+try{
+  for(const dir of await fs.readdir(path.join("dist","games"),{withFileTypes:true})){
+    if(!dir.isDirectory())continue;
+    for(const file of await fs.readdir(path.join("dist","games",dir.name),{withFileTypes:true})){
+      if(file.isFile()&&/\.html?$/i.test(file.name))gatedPages.push(`games/${dir.name}/${file.name}`);
+    }
+  }
+}catch{errors.push("Published game pages are missing from the build");}
+for(const relative of gatedPages){
   let page;
   try{page=await fs.readFile(path.join("dist",relative),"utf8");}
   catch{continue;}
-  if(!/class="[^"]*seuss-gate-locked/.test(page)||!page.includes("gate.js"))
-    errors.push("Local launcher is not password-gated: "+relative);
+  if(!page.includes("seuss-gate-locked")||!page.includes("gate.js"))
+    errors.push("Published game page is not password-gated: "+relative);
 }
 if(errors.length){
   for(const error of errors)console.error("ROUTING CHECK FAILED:",error);
@@ -251,6 +259,6 @@ if(errors.length){
   console.log("Routing audit passed: "+entries.length+" entries ("+localCount+" local, "+remoteCount+" via restricted Wisp, "+directCount+" direct framed pages, "+newTabCount+" full-tab pages, "+externalCount+" links out; "+isolatedCount+" of these open top-level for isolation).");
   console.log("Remote pages use Scramjet; pinned CDNs use direct CORS, and Cloudflare or engine-hostile pages use a mirror route on the Worker. No Render host remains.");
   if(directCount)console.log(directCount+" entries are served by an arcade mirror route or are first-party builds; the catalogue labels any remaining publisher frame.");
-  if(newTabCount)console.log(newTabCount+" live-service entries open their Surge page in a full tab, where framing and launchers work without the player sandbox.");
+  if(newTabCount)console.log(newTabCount+" entries open in a full tab, where isolation and engine requirements can work outside the player sandbox.");
   console.log("This checks routing and published files, not emulator gameplay or third-party asset availability.");
 }

@@ -31,6 +31,9 @@
     root.classList.remove(LOCK_CLASS);
     return;
   }
+  // Some game pages omit the opening <html> tag, so the class may be missing
+  // from the markup; enforce it here before anything else can paint.
+  root.classList.add(LOCK_CLASS);
 
   // Game pages (PSP, Godot, Unity) install window-level key handlers while
   // they parse. Those handlers can swallow the password keystrokes before the

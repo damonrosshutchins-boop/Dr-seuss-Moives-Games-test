@@ -27,9 +27,10 @@ has not entered the password sees no catalogue, no player and no library data.
 The gate also owns the boot path: `index.html` and `seuss-search.html` route
 their `?play=`, `?q=`, `?url=` and `?target=` hand-offs, and their relay warmup,
 through `SeussGate.whenUnlocked(...)`, so a locked page never opens a frame or a
-socket before the password is accepted. Every locally published launcher a card
-can open is gated at build time too; a direct `/games/...` URL meets the same
-lock screen.
+socket before the password is accepted. Every published top-level game page
+under `games/<id>/` is gated at build time too, including pages no card names
+(such as `sm64/start.html` and `meowdoku/Meowdoku.html`), so a direct
+`/games/...` URL meets the same lock screen.
 
 This is a client-side front door, not server-side access control: it keeps casual
 visitors out, and anyone with the file can read the digest. To change the
@@ -51,15 +52,15 @@ npx surge . seuss-arcade-hub.surge.sh
 No game page or launcher points at `seuss-arcade-relay.damonrosshutchins.workers.dev`;
 `scripts/check-arcade-routing.mjs` fails if a `games/*` page (or a built Surge
 page) names it again. The player sends every page through Scramjet where it can
-run; the 34 cards that Scramjet carries, the 25 remaining Surge pages and the
-live-service cards all leave the browser talking to the relay or to this origin.
-Some hosts and engines cannot go through it at all: Cloudflare-fronted sites
+run. Some hosts and engines cannot go through it at all: Cloudflare-fronted sites
 (the relay may not open sockets to Cloudflare's addresses) and EmulatorJS or
 Unity pages, whose workers Scramjet does not route. Those cards name a route on
 the arcade's Worker instead, which fetches and rewrites the site server-side, so
-the browser still only talks to this origin. The MCTM launcher additionally
-answers with `X-Frame-Options: DENY` and `frame-ancestors 'none'`, which no frame
-may override, so it uses the same kind of route. If a mirror ever stops
+the browser still only talks to this origin. A publisher page that refuses both
+proxying and a stable frame (Wacky Flip) is catalogued as a link out, not as an
+embedded card. The MCTM launcher additionally answers with
+`X-Frame-Options: DENY` and `frame-ancestors 'none'`, which no frame may
+override, so it uses the same kind of route. If a mirror ever stops
 answering, the player says so and links to the game's own tab where it has one.
 
 The curated player reaches a game through the path that works for each host:
@@ -76,13 +77,13 @@ catalogue. EmulatorJS (Plants vs. Zombies DS, Mario Kart 64, Zelda, Centipede),
 Unity (Tomb of the Mask) and the Cloudflare-hosted pages are served by the
 arcade's own mirror instead: the game still runs in the player, but the browser
 never requests Surge, pages.dev or the game's own host. GTA 2 is mirrored the
-same way and boots from its mirror. Paper Mario is mirrored too, though its
-emulator still reports that its threads need cross-origin isolation, which an
-iframe cannot provide. Wacky Flip is the one third-party direct frame left:
-its publisher wrapper loads the game from `azgames.io/wacky-flip.embed`, an
-origin it refuses to leave, so mirroring the wrapper would not proxy the game.
-The catalogue labels that card as a direct frame. The 11 GitHub Pages builds
-served from this origin are first-party pages, not proxy destinations.
+same way and loads from its mirror. Paper Mario is mirrored too, and opens in a
+full tab because its emulator needs cross-origin isolation for threads, which
+the mirror supplies with COOP and COEP headers that an iframe cannot use. Wacky
+Flip's Unity SDK will not run from the mirror, so its card is a link to the
+game's own page rather than an embedded frame; the catalogue has no unproxied
+third-party frame left. The 11 GitHub Pages builds served from this origin are
+first-party pages, not proxy destinations.
 
 Live services cannot be copied, because their accounts, matchmaking and streams need
 their own backend, so the arcade mirrors them instead: six cards frame a route on
