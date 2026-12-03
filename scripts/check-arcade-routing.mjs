@@ -234,8 +234,10 @@ try{await fs.access(path.join("dist","gate.js"));}
 catch{errors.push("Password gate is missing from the build: gate.js");}
 // Every locally published launcher a card can open is gated too, so a known
 // /games/... URL cannot step around the front door.
+// Two extra entry pages are not card URLs but are just as reachable by hand.
 for(const relative of new Set([...libraryJs.matchAll(/url:'\.\/([^']+)'/g)]
-  .map(match=>match[1].split("?")[0]).filter(file=>/\.html?$/i.test(file)))){
+  .map(match=>match[1].split("?")[0]).filter(file=>/\.html?$/i.test(file))
+  .concat(["games/horizon/play.html","games/meowdoku/Meowdoku.html"]))){
   let page;
   try{page=await fs.readFile(path.join("dist",relative),"utf8");}
   catch{continue;}

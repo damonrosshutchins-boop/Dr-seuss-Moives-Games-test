@@ -608,7 +608,7 @@ const librarySource=await fs.readFile("library.js","utf8");
 const localLaunchers=[...librarySource.matchAll(/url:'\.\/([^']+)'/g)]
   .map(match=>match[1].split("?")[0])
   .filter(file=>/\.html?$/i.test(file));
-for(const relative of new Set([...localLaunchers,"games/horizon/play.html"])){
+for(const relative of new Set([...localLaunchers,"games/horizon/play.html","games/meowdoku/Meowdoku.html"])){
   const file=path.join(out,relative);
   if(!await exists(file))continue;
   let html=await fs.readFile(file,"utf8");
