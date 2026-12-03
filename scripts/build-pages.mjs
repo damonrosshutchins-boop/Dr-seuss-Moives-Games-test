@@ -9,6 +9,7 @@ import { pipeline } from "node:stream/promises";
 import { createRequire } from "node:module";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
 import { stampLibraryVersion } from "./stamp-library-version.mjs";
+import { gatePage } from "./gate-page.mjs";
 
 const require=createRequire(import.meta.url);
 const out="dist";
@@ -625,23 +626,8 @@ if(await exists(gamesRoot)){
 }
 for(const relative of new Set([...localLaunchers,...gameEntries])){
   const file=path.join(out,relative);
-  if(!await exists(file))continue;
-  let html=await fs.readFile(file,"utf8");
-  if(html.includes("gate.js"))continue;
   const prefix="../".repeat(relative.split("/").length-1);
-  if(/<html\b[^>]*>/i.test(html))html=html.replace(/<html\b[^>]*>/i,tag=>{
-    if(/\bclass\s*=/i.test(tag))return tag.replace(/\bclass\s*=\s*(["'])(.*?)\1/i,(m,quote,value)=>`class=${quote}${value} seuss-gate-locked${quote}`);
-    return tag.replace(/>$/,` class="seuss-gate-locked">`);
-  });
-  // Two UGS pages have no opening <html> tag; add the class at runtime there.
-  const tag=`<script>document.documentElement.classList.add("seuss-gate-locked")</script><script src="${prefix}gate.js"></script>`;
-  if(/<head\b[^>]*>/i.test(html))html=html.replace(/<head\b[^>]*>/i,head=>head+tag);
-  else if(/<\/head>/i.test(html))html=html.replace(/<\/head>/i,head=>tag+head);
-  else if(/<body\b[^>]*>/i.test(html))html=html.replace(/<body\b[^>]*>/i,body=>tag+body);
-  else if(/<html\b[^>]*>/i.test(html))html=html.replace(/<html\b[^>]*>/i,open=>open+tag);
-  else html=tag+html;
-  await fs.writeFile(file,html);
-  console.log("Password-gated local launcher: "+relative);
+  if(await gatePage(file,{prefix}))console.log("Password-gated local launcher: "+relative);
 }
 // library.js is copied verbatim, but Pages caches it for ten minutes: without a
 // versioned URL a fresh deploy can keep serving the old catalogue.

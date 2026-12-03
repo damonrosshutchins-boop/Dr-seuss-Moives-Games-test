@@ -27,6 +27,7 @@ jobs:
           node --check server.mjs
           node --check proxy-client.js
           node --check scripts/build-pages.mjs
+          node --check scripts/gate-page.mjs
       - run: npm run build:pages
       - name: Import provided Eaglercraft 26.2 HTML if publicly downloadable
         shell: bash
@@ -55,6 +56,7 @@ jobs:
               raise SystemExit("No public Eaglercraft download: "+str(e))
           PY
           then
+            node scripts/gate-page.mjs "$DEST"
             echo "Eaglercraft 26.2 included in the GitHub Pages artifact."
           else
             rm -f "$DEST"
