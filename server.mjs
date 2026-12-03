@@ -55,7 +55,6 @@ app.get("/speedtest",(req,res)=>{
  res.end(Buffer.alloc(bytes));
 });
 app.get("/health",(req,res)=>res.json({ok:true,service:"seuss-cinema-scramjet-wisp",restricted:false,coep:"credentialless",relayOriginPolicy:"any-public-host",privateRanges:"blocked",search:true}));
-app.get("/relay-health",(req,res)=>res.json({ok:true,relay:1}));
 
 // Two pinned, path-restricted approved game resource routes. This is NOT a
 // general-purpose HTTP proxy: client-supplied hostnames, URLs and redirects

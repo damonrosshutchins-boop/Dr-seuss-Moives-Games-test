@@ -1389,7 +1389,22 @@ const PAGE_MIRROR_HEADERS = ["content-type", "etag", "last-modified", "cache-con
 const PAGE_MIRRORS = [
   { root: "/mirror/surge-hub", origin: "https://seuss-arcade-hub.surge.sh" },
   { root: "/mirror/papermario", origin: "https://nostaligafun.pages.dev/games/games-accualy/GC/PaperMarioTheThousandYearDoor_Data", isolation: true },
-  { root: "/mirror/gta2", origin: "https://m1stermo.github.io/gta2" }
+  { root: "/mirror/gta2", origin: "https://m1stermo.github.io/gta2" },
+  // The large first-party GitHub Pages games. Their pages are all relative
+  // (Build/, data/, js/ and <base href="./">), so each game directory can be
+  // mirrored at one fixed route while its multi-hundred-megabyte data streams
+  // through the same Worker request path.
+  { root: "/mirror/karlson", origin: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/karlson" },
+  { root: "/mirror/happy-sheepies", origin: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/happy-sheepies" },
+  { root: "/mirror/sonic-exe", origin: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/sonic-exe" },
+  { root: "/mirror/slender", origin: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/slender" },
+  { root: "/mirror/tattletail", origin: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/tattletail" },
+  { root: "/mirror/jelly-drift", origin: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/jelly-drift" },
+  { root: "/mirror/deltatraveler", origin: "https://damonrosshutchins-boop.github.io/deltatraveler-mirror" },
+  { root: "/mirror/thats-not-my-neighbor", origin: "https://damonrosshutchins-boop.github.io/thats-not-my-neighbor-mirror" },
+  { root: "/mirror/donottakethiscathome", origin: "https://damonrosshutchins-boop.github.io/donottakethiscathome-mirror" },
+  { root: "/mirror/dead-plate", origin: "https://damonrosshutchins-boop.github.io/dead-plate-mirror" },
+  { root: "/mirror/undertale-yellow", origin: "https://damonrosshutchins-boop.github.io/undertale-yellow-mirror" }
 ];
 
 function pageMirrorFor(pathname) {
