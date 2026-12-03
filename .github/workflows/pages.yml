@@ -68,6 +68,8 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+      - name: Let the Pages artifact settle
+        run: sleep 15
       - id: deployment
         uses: actions/deploy-pages@v4
       - name: Verify published browser assets
