@@ -150,7 +150,7 @@ for(const [label,source,required] of [
   ["Fixed-origin game page mirror",arcadeWorker,["PAGE_MIRRORS","pageMirrorFor","servePageMirror","rewritePageMirror","https://seuss-arcade-hub.surge.sh","https://nostaligafun.pages.dev","https://m1stermo.github.io/gta2","cross-origin-opener-policy","cross-origin-embedder-policy"]],
   ['SillyOS desktop mirror',arcadeWorker,['sillyos: {','https://os.sillyprootsoda.com','root: "/approved-games/sillyos"','navPaths: ["/app/", "/games/", "/themes/"]','aliases: ["/uv/", "/baremux/", "/libcurl/", "/games/", "/api/", "/blocklist.js"]']],
   ['Rocket League relay mirror',arcadeWorker,['rocketleague: {','root: "/approved-games/rocketleague"','https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/games/rocket-legue','isolation: true']],
-  ['Mirrored game gate and isolation',arcadeWorker,['serveGateAsset','pathname === "/gate.js"','GATE_TTL_MS','AbortSignal.timeout(5000)','if (html && site.isolation) {','out.set("cross-origin-opener-policy", "same-origin")','out.set("cross-origin-embedder-policy", "require-corp")','if (pathname === site.root) return Response.redirect']],
+  ['Mirrored game gate and isolation',arcadeWorker,['serveGateAsset','pathname === "/gate.js"','GATE_TTL_MS','AbortSignal.timeout(5000)','if (html && site.isolation) {','out.set("cross-origin-opener-policy", "same-origin")','out.set("cross-origin-embedder-policy", "require-corp")','if (pathname === site.root) return Response.redirect','crossorigin="anonymous"']],
 ]){
   for(const snippet of required)if(!source.includes(snippet))errors.push(label+": missing "+snippet);
 }

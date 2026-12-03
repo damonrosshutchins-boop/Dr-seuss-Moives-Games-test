@@ -2442,6 +2442,12 @@ function siteMirrorRewrite(source, site, html) {
   if (!html) return out;
   out = out.replace(/<script\b[^>]*\bsrc=["'][^"']*["'][^>]*>\s*<\/script>/gi, tag => (site.ads.test(tag) ? "" : tag));
   out = out.replace(/<link\b[^>]*>/gi, tag => (site.ads.test(tag) ? "" : tag));
+  // A cold gate fetch redirects to the published file, which is cross-origin
+  // to this mirror; COEP only lets that load in CORS mode, and GitHub Pages
+  // answers with Access-Control-Allow-Origin: *. The same-origin copy needs
+  // no CORS, so the attribute is harmless on the normal path.
+  out = out.replace(/<script\b(?![^>]*\bcrossorigin\b)([^>]*\bsrc=["'][^"']*\/gate\.js["'][^>]*)>/gi,
+    '<script$1 crossorigin="anonymous">');
   // Cloudflare's bot-detection bootstrap re-injects itself on the parent origin
   // and spins against a challenger that does not exist behind this route. It is
   // inline, so it is matched without crossing a closing tag and dropped.
