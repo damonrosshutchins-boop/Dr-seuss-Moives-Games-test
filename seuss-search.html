@@ -292,6 +292,7 @@
 </style>
 </head>
 <body>
+<noscript><div style="position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;padding:24px;background:#05070b;color:#eef4fb;font:600 15px/1.55 system-ui,sans-serif;text-align:center;visibility:visible">This arcade needs JavaScript to unlock. Enable JavaScript, then reload.</div></noscript>
 <div class="app">
   <header class="bar">
     <a class="brand" href="./index.html#library" title="Back to the library">
@@ -458,6 +459,9 @@
 // The ?v= keeps returning visitors off a cached copy of the client, so a new
 // search endpoint or transport change reaches them on the next load.
 import { browse, resolveTarget, searchFallbacks, isChallengePage, frameDestination, frameState, recoverFrame, frameFailure, isRelayOrigin, relayEndpoint, readRelay, writeRelay, relayLabel, measureRelaySpeed, measureRelayPings, primeRelay } from "./search-client.js?v=17";
+// The password gate owns the boot decision: no search, hand-off or relay warmup
+// may start until it calls back.
+const whenUnlocked = window.SeussGate?.whenUnlocked || (callback => callback());
 
 const $ = id => document.getElementById(id);
 const hero = $("hero"), view = $("view"), frame = $("frame"), err = $("err");
@@ -578,10 +582,12 @@ if ($("speedTest")) $("speedTest").addEventListener("click", () => testSpeed("cl
 // Warm the tunnel first: a throughput probe started at the same time splits the
 // connection in half and makes the first search slower than it needs to be.
 const cachedAt = paintCachedSpeed();
-void primeRelay().finally(() => {
-  setTimeout(() => testSpeed(!cachedAt || Date.now() - cachedAt > 600000 ? "refresh" : "auto"), 600);
+whenUnlocked(() => {
+  void primeRelay().finally(() => {
+    setTimeout(() => testSpeed(!cachedAt || Date.now() - cachedAt > 600000 ? "refresh" : "auto"), 600);
+  });
+  setInterval(() => { if (!document.hidden) testSpeed("auto"); }, 300000);
 });
-setInterval(() => { if (!document.hidden) testSpeed("auto"); }, 300000);
 
 function showError(message) {
   // The error card lives inside the view, so an error raised before the first
@@ -898,7 +904,7 @@ setInterval(tickClock, 1000);
 
 const params = new URLSearchParams(location.search);
 const initial = params.get("q") || params.get("url");
-if (initial) open(initial);
+if (initial) whenUnlocked(() => open(initial));
 
 /* ---------------- settings ---------------- */
 let pendingRelay = readRelay();
@@ -1035,7 +1041,7 @@ if (libraryGrid && Array.isArray(window.SEUSS_LIBRARY)) {
 /* ---------------- ?target= hand-off from the arcade ---------------- */
 // A game tile can send a destination here; the proxy opens it on load.
 const handedOff = new URLSearchParams(location.search).get("target");
-if (handedOff) setTimeout(() => { void open(handedOff); }, 0);
+if (handedOff) whenUnlocked(() => setTimeout(() => { void open(handedOff); }, 0));
 </script>
 </body>
 </html>

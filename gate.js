@@ -9,13 +9,73 @@
   // SHA-256 of the shared password. Only the digest ships in this file.
   const PASSWORD_HASH = "5e02155ff9ef7d0f79fbf72b75d8b595dfa9968fbaeefd554af9d00ee821c150";
   const root = document.documentElement;
+  // Pages must not open a player, a search or the relay before the password is
+  // accepted. This is the one place that owns that decision: a page calls
+  // SeussGate.whenUnlocked(...) and the callback runs now if this browser is
+  // already unlocked, or once the lock screen is cleared.
+  const api = {
+    unlocked: false,
+    whenUnlocked(callback) {
+      if (api.unlocked) { callback(); return; }
+      window.addEventListener("seuss:unlocked", function run() {
+        try { callback(); } catch (error) { console.error("[Seuss gate] Unlocked task failed:", error); }
+      }, { once: true });
+    }
+  };
+  window.SeussGate = api;
 
   let unlocked = false;
   try { unlocked = localStorage.getItem(STORAGE_KEY) === PASSWORD_HASH; } catch { /* storage blocked */ }
   if (unlocked) {
+    api.unlocked = true;
     root.classList.remove(LOCK_CLASS);
     return;
   }
+
+  // Game pages (PSP, Godot, Unity) install window-level key handlers while
+  // they parse. Those handlers can swallow the password keystrokes before the
+  // input sees them, and can keep reacting to keys behind the lock screen.
+  // This capture listener is installed while the document is still parsing,
+  // because gate.js sits in <head>, so it runs before the game's listeners and
+  // owns the keyboard until the gate opens.
+  function shieldKeys(event) {
+    if (!root.classList.contains(LOCK_CLASS)) return;
+    const gate = document.getElementById("seussGate");
+    if (!gate) return;
+    if (event.key === "Tab" && event.type === "keydown") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const focusable = [gate.querySelector("#seussGateInput"), gate.querySelector("#seussGateSubmit")]
+        .filter((node) => node && !node.disabled);
+      if (!focusable.length) return;
+      const index = focusable.indexOf(document.activeElement);
+      const next = event.shiftKey
+        ? focusable[(index <= 0 ? focusable.length : index) - 1]
+        : focusable[(index + 1) % focusable.length];
+      next.focus();
+      return;
+    }
+    event.stopImmediatePropagation();
+    if (event.type !== "keydown") return;
+    const input = gate.querySelector("#seussGateInput");
+    const form = gate.querySelector("#seussGateForm");
+    if (!input || !form || input.disabled) return;
+    if (event.key === "Enter") { event.preventDefault(); form.requestSubmit(); return; }
+    if (event.key === "Backspace") {
+      event.preventDefault();
+      input.value = input.value.slice(0, -1);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      input.value += event.key;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
+  window.addEventListener("keydown", shieldKeys, true);
+  window.addEventListener("keyup", shieldKeys, true);
+  window.addEventListener("keypress", shieldKeys, true);
 
   const style = document.createElement("style");
   style.id = "seussGateStyle";
@@ -146,8 +206,10 @@ html.${LOCK_CLASS} body>*:not(#seussGate){visibility:hidden!important}
         return;
       }
       try { localStorage.setItem(STORAGE_KEY, PASSWORD_HASH); } catch { /* the gate still opens for this visit */ }
+      api.unlocked = true;
       gate.classList.add("sg-out");
       root.classList.remove(LOCK_CLASS);
+      window.dispatchEvent(new CustomEvent("seuss:unlocked"));
       window.setTimeout(() => {
         gate.remove();
         style.remove();
@@ -158,18 +220,6 @@ html.${LOCK_CLASS} body>*:not(#seussGate){visibility:hidden!important}
 
     form.addEventListener("submit", (event) => { event.preventDefault(); void unlock(); });
     input.addEventListener("input", () => { if (error.textContent) error.textContent = ""; });
-    // Keep Tab inside the lock screen: it is the only thing on the page.
-    document.addEventListener("keydown", (event) => {
-      if (event.key !== "Tab" || !document.getElementById("seussGate")) return;
-      const focusable = [input, button].filter((node) => !node.disabled);
-      if (!focusable.length) return;
-      const index = focusable.indexOf(document.activeElement);
-      event.preventDefault();
-      const next = event.shiftKey
-        ? focusable[(index <= 0 ? focusable.length : index) - 1]
-        : focusable[(index + 1) % focusable.length];
-      next.focus();
-    }, true);
 
     window.setTimeout(() => input.focus({ preventScroll: true }), 20);
   }

@@ -600,6 +600,31 @@ try{
   console.log("Published Buckshot Roulette entry page; game files stream from Cloudflare.");
   }
 }
+// A direct URL to a game page must meet the same password as the front door.
+// The gate decides from localStorage, so it is a no-op inside the player once
+// the visitor has unlocked the arcade. Only locally published launchers are
+// touched: third-party and Worker-mirrored pages are never rewritten here.
+const librarySource=await fs.readFile("library.js","utf8");
+const localLaunchers=[...librarySource.matchAll(/url:'\.\/([^']+)'/g)]
+  .map(match=>match[1].split("?")[0])
+  .filter(file=>/\.html?$/i.test(file));
+for(const relative of new Set([...localLaunchers,"games/horizon/play.html"])){
+  const file=path.join(out,relative);
+  if(!await exists(file))continue;
+  let html=await fs.readFile(file,"utf8");
+  if(html.includes("gate.js"))continue;
+  if(!/<html\b[^>]*>/i.test(html))continue;
+  const prefix="../".repeat(relative.split("/").length-1);
+  html=html.replace(/<html\b[^>]*>/i,tag=>{
+    if(/\bclass\s*=/i.test(tag))return tag.replace(/\bclass\s*=\s*(["'])(.*?)\1/i,(m,quote,value)=>`class=${quote}${value} seuss-gate-locked${quote}`);
+    return tag.replace(/>$/,` class="seuss-gate-locked">`);
+  });
+  const tag=`<script src="${prefix}gate.js"></script>`;
+  if(/<head\b[^>]*>/i.test(html))html=html.replace(/<head\b[^>]*>/i,head=>head+tag);
+  else html=html.replace(/<html\b[^>]*>/i,open=>open+tag);
+  await fs.writeFile(file,html);
+  console.log("Password-gated local launcher: "+relative);
+}
 // library.js is copied verbatim, but Pages caches it for ten minutes: without a
 // versioned URL a fresh deploy can keep serving the old catalogue.
 const libraryVersion=await stampLibraryVersion(out);

@@ -1373,7 +1373,7 @@ async function handleLegacyMirror(request, url) {
   });
 }
 
-/* ------------------------------------------------ Surge game page mirror --- */
+/* ------------------------------------------- fixed-origin game mirrors --- */
 
 // EmulatorJS and Unity pages do not survive Scramjet's request rewriting: the
 // emulator never leaves its launcher, and Unity's blob worker is not routed.
@@ -1381,35 +1381,52 @@ async function handleLegacyMirror(request, url) {
 // this route fetches the page server-side and serves it from this origin. The
 // pages name their ROMs and runtimes by absolute CDN URL, so only the document
 // and its own folder move here; their pinned jsDelivr files stay where they are.
-const SURGE_MIRROR_ROOT = "/mirror/surge-hub";
-const SURGE_MIRROR_ORIGIN = "https://seuss-arcade-hub.surge.sh";
-const SURGE_MIRROR_HEADERS = ["content-type", "etag", "last-modified", "cache-control", "content-range", "accept-ranges"];
+const PAGE_MIRROR_HEADERS = ["content-type", "etag", "last-modified", "cache-control", "content-range", "accept-ranges"];
+// Each entry is a fixed origin with its own route. Nothing in the request picks
+// the host: the path only selects one of these records, and the tail is appended
+// to that record's origin, so this cannot be used as an open proxy.
+const PAGE_MIRRORS = [
+  { root: "/mirror/surge-hub", origin: "https://seuss-arcade-hub.surge.sh" },
+  { root: "/mirror/papermario", origin: "https://nostaligafun.pages.dev/games/games-accualy/GC/PaperMarioTheThousandYearDoor_Data" },
+  { root: "/mirror/gta2", origin: "https://m1stermo.github.io/gta2" },
+  { root: "/mirror/wackyflip", origin: "https://game.azgame.io/wacky-flip" }
+];
 
-function rewriteSurgeMirror(source, mirrorOrigin) {
-  return source
-    .replaceAll(SURGE_MIRROR_ORIGIN + "/", mirrorOrigin + SURGE_MIRROR_ROOT + "/")
-    .replaceAll(SURGE_MIRROR_ORIGIN, mirrorOrigin + SURGE_MIRROR_ROOT)
-    .replace(/(\b(?:src|href|action|poster)\s*=\s*["'])\/(?!\/)/gi, "$1" + SURGE_MIRROR_ROOT + "/")
-    .replace(/url\(\s*(["']?)\/(?!\/)/gi, "url($1" + SURGE_MIRROR_ROOT + "/");
+function pageMirrorFor(pathname) {
+  return PAGE_MIRRORS.find((mirror) => pathname === mirror.root || pathname.startsWith(mirror.root + "/")) || null;
 }
 
-async function serveSurgeMirror(request, url) {
+function rewritePageMirror(source, mirrorOrigin, mirror) {
+  return source
+    .replaceAll(mirror.origin + "/", mirrorOrigin + mirror.root + "/")
+    .replaceAll(mirror.origin, mirrorOrigin + mirror.root)
+    .replace(/(\b(?:src|href|action|poster)\s*=\s*["'])\/(?!\/)/gi, "$1" + mirror.root + "/")
+    .replace(/url\(\s*(["']?)\/(?!\/)/gi, "url($1" + mirror.root + "/");
+}
+
+async function servePageMirror(request, url, mirror) {
   if (request.method === "OPTIONS") return preflight(request);
   if (request.method !== "GET" && request.method !== "HEAD")
     return textError(405, "Only GET, HEAD and OPTIONS are supported here");
-  const tail = url.pathname === SURGE_MIRROR_ROOT ? "/" : url.pathname.slice(SURGE_MIRROR_ROOT.length);
+  const tail = url.pathname === mirror.root ? "/" : url.pathname.slice(mirror.root.length);
   let target;
   try {
-    target = new URL(SURGE_MIRROR_ORIGIN + tail + url.search);
+    target = new URL(mirror.origin + tail + url.search);
   } catch {
     return textError(400, "That game path is not valid");
   }
-  if (target.origin !== SURGE_MIRROR_ORIGIN) return textError(400, "That game path is not valid");
+  // Keep the request inside the mirrored directory as well as its origin, so
+  // `..` cannot walk this route to unrelated paths on the same host.
+  if (target.origin !== new URL(mirror.origin).origin || !(target.href + "/").startsWith(mirror.origin + "/"))
+    return textError(400, "That game path is not valid");
+  const headers = new Headers();
+  const range = request.headers.get("Range");
+  if (range && /^bytes=/i.test(range)) headers.set("Range", range);
   let upstream;
   try {
     upstream = await fetch(target.href, {
       method: request.method,
-      headers: { accept: request.headers.get("Accept") || "*/*" },
+      headers: { accept: request.headers.get("Accept") || "*/*", ...(range && /^bytes=/i.test(range) ? { range } : {}) },
       redirect: "follow",
       signal: AbortSignal.timeout(45000)
     });
@@ -1417,8 +1434,10 @@ async function serveSurgeMirror(request, url) {
     console.warn("surge mirror failed", target.pathname, String(error));
     return textError(502, "That Surge game page could not be reached");
   }
-  const headers = new Headers();
-  for (const name of SURGE_MIRROR_HEADERS) {
+  // A redirect out of the fixed origin is not this mirror's business.
+  if (new URL(upstream.url).origin !== new URL(mirror.origin).origin)
+    return textError(502, "That game page redirected off its host");
+  for (const name of PAGE_MIRROR_HEADERS) {
     const value = upstream.headers.get(name);
     if (value) headers.set(name, value);
   }
@@ -1441,7 +1460,7 @@ async function serveSurgeMirror(request, url) {
   // The body was decoded to text, so the upstream length no longer applies.
   headers.delete("content-length");
   headers.delete("content-encoding");
-  return new Response(rewriteSurgeMirror(body, url.origin), { status: upstream.status, headers });
+  return new Response(rewritePageMirror(body, url.origin, mirror), { status: upstream.status, headers });
 }
 
 /* ------------------------------------------- mirrored GitHub Pages games --- */
@@ -2800,15 +2819,16 @@ export default {
       }
     }
 
-    // The Surge pages whose engines cannot run under Scramjet are proxied
-    // through this origin instead, so no embedded game names Surge in the
-    // browser. Every other Surge card goes through Scramjet.
-    if (pathname === SURGE_MIRROR_ROOT || pathname.startsWith(SURGE_MIRROR_ROOT + "/")) {
+    // Pages whose engines or hosts cannot run under Scramjet are proxied
+    // through this origin instead, so no embedded game names its own host in
+    // the browser. Every other remote card goes through Scramjet.
+    const pageMirror = pageMirrorFor(pathname);
+    if (pageMirror) {
       try {
-        return withCors(request, await serveSurgeMirror(request, url));
+        return withCors(request, await servePageMirror(request, url, pageMirror));
       } catch (error) {
-        console.error("surge mirror route failed", pathname, String(error));
-        return withCors(request, textError(502, "The Surge game mirror failed"));
+        console.error("page mirror route failed", pageMirror.root, pathname, String(error));
+        return withCors(request, textError(502, "The game mirror failed"));
       }
     }
 

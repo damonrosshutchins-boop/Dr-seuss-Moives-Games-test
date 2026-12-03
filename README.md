@@ -24,6 +24,13 @@ never stored in the repository: the file holds only its SHA-256 digest and the
 browser stores that digest in `localStorage` once it is entered. A visitor who
 has not entered the password sees no catalogue, no player and no library data.
 
+The gate also owns the boot path: `index.html` and `seuss-search.html` route
+their `?play=`, `?q=`, `?url=` and `?target=` hand-offs, and their relay warmup,
+through `SeussGate.whenUnlocked(...)`, so a locked page never opens a frame or a
+socket before the password is accepted. Every locally published launcher a card
+can open is gated at build time too; a direct `/games/...` URL meets the same
+lock screen.
+
 This is a client-side front door, not server-side access control: it keeps casual
 visitors out, and anyone with the file can read the digest. To change the
 password, replace `PASSWORD_HASH` in `gate.js` with the SHA-256 of the new one
@@ -31,9 +38,9 @@ password, replace `PASSWORD_HASH` in `gate.js` with the SHA-256 of the new one
 
 ## Game hosting (Surge)
 
-The 25 static game pages that used to stream from the relay, plus 12
-live-service entries, live on `https://seuss-arcade-hub.surge.sh/`, built from `games/*/index.html` and the
-builder's live-service table by `npm run build:surge` into the gitignored `surge-games/`
+The 25 static game pages that used to stream from the relay live on
+`https://seuss-arcade-hub.surge.sh/`, built from `games/*/index.html` and the
+builder's table by `npm run build:surge` into the gitignored `surge-games/`
 directory and published with:
 
 ```bash
@@ -43,7 +50,9 @@ npx surge . seuss-arcade-hub.surge.sh
 
 No game page or launcher points at `seuss-arcade-relay.damonrosshutchins.workers.dev`;
 `scripts/check-arcade-routing.mjs` fails if a `games/*` page (or a built Surge
-page) names it again. The player sends every remote card through Scramjet first.
+page) names it again. The player sends every page through Scramjet where it can
+run; the 34 cards that Scramjet carries, the 25 remaining Surge pages and the
+live-service cards all leave the browser talking to the relay or to this origin.
 Some hosts and engines cannot go through it at all: Cloudflare-fronted sites
 (the relay may not open sockets to Cloudflare's addresses) and EmulatorJS or
 Unity pages, whose workers Scramjet does not route. Those cards name a route on
@@ -66,10 +75,14 @@ Scramjet carries the Minecraft clients, UwU and every ordinary page in the
 catalogue. EmulatorJS (Plants vs. Zombies DS, Mario Kart 64, Zelda, Centipede),
 Unity (Tomb of the Mask) and the Cloudflare-hosted pages are served by the
 arcade's own mirror instead: the game still runs in the player, but the browser
-never requests Surge, pages.dev or the game's own host. The three publisher
-pages that cannot be mirrored without breaking their own SDK or emulator
-(Paper Mario, Wacky Flip and GTA 2) are the only direct frames left, and the
-catalogue labels them as such.
+never requests Surge, pages.dev or the game's own host. GTA 2 is mirrored the
+same way and boots from its mirror. Paper Mario is mirrored too, though its
+emulator still reports that its threads need cross-origin isolation, which an
+iframe cannot provide. Wacky Flip is the one third-party direct frame left:
+its publisher wrapper loads the game from `azgames.io/wacky-flip.embed`, an
+origin it refuses to leave, so mirroring the wrapper would not proxy the game.
+The catalogue labels that card as a direct frame. The 11 GitHub Pages builds
+served from this origin are first-party pages, not proxy destinations.
 
 Live services cannot be copied, because their accounts, matchmaking and streams need
 their own backend, so the arcade mirrors them instead: six cards frame a route on
@@ -98,7 +111,9 @@ inside the player can fail; the card's fallback link opens the service itself.
 
 Surge still hosts the game pages, but no card makes the browser load one: the
 pages Scramjet can carry are proxied, and the ones it cannot are fetched by the
-Worker's `/mirror/surge-hub/` route. None of the cards navigates the tab.
+Worker's `/mirror/surge-hub/` route. None of the cards navigates the tab. The
+builder also emits four live-service launchers (Toby, 2v2, Find The Needle and
+MCTM) that the cards no longer use; their Worker mirrors are the live routes.
 
 GitHub Pages cannot stream game files, so the pinned upstream and Surge hosts
 above carry the content. Existing origin checks and destination restrictions are
@@ -211,9 +226,9 @@ the page is still not isolated is reported as stripped COOP/COEP headers instead
 
 ## Minecraft 1.8 Wrust Mod and Minecraft 1.8 Mods
 
-Both cards open a page on the Surge mirror. The Pages launcher is a small
-redirect to `https://seuss-arcade-hub.surge.sh/...`, and the replay is framed
-directly rather than through Scramjet.
+Both cards name a self-contained page on the Surge mirror and open it through
+Scramjet, so the browser only names the relay. Scramjet carries the 27 MB Wrust
+shell and the EaglerForge countdown page; each boots to its game canvas.
 
 - **Minecraft 1.8 Wrust Mod:** the public Google Drive file `clwurst.html`
   (27,847,113 bytes) is published as one self-contained Surge page by

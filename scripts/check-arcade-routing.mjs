@@ -44,7 +44,7 @@ const approved=new Set(
 // Unity workers are not routed by the proxy. Those cards are framed from a
 // mirror route on this origin, so they need no Scramjet entry.
 const relayHost="seuss-arcade-relay.damonrosshutchins.workers.dev";
-const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/sillyos/","/approved-games/nowgg/","/approved-games/toby/","/approved-games/2v2/","/approved-games/needle/","/approved-games/happywheels/","/approved-games/dispatch/","/mirror/surge-hub/plants-vs-zombies-ds/index.html","/mirror/surge-hub/mario-kart-64/index.html","/mirror/surge-hub/zelda-oot/index.html","/mirror/surge-hub/centipede-arcade/index.html","/mirror/surge-hub/tomb-of-the-mask/index.html"]);
+const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/sillyos/","/approved-games/nowgg/","/approved-games/toby/","/approved-games/2v2/","/approved-games/needle/","/approved-games/happywheels/","/approved-games/dispatch/","/mirror/surge-hub/plants-vs-zombies-ds/index.html","/mirror/surge-hub/mario-kart-64/index.html","/mirror/surge-hub/zelda-oot/index.html","/mirror/surge-hub/centipede-arcade/index.html","/mirror/surge-hub/tomb-of-the-mask/index.html","/mirror/papermario/index.html","/mirror/gta2/","/mirror/wackyflip/"]);
 const entries=rows.map(line=>({
   id:line.match(/^\{id:'([^']+)'/)?.[1],
   url:line.match(/url:'([^']+)'/)?.[1],
@@ -111,10 +111,10 @@ for(const [label,source,required] of [
   ["Viewer restricted remote launcher",html,["await openProxied(frame,x.url","frame.src=path.href","location.assign(localUrl.href)","if(path.origin!==location.origin)"]],
   // The front door: every entry page starts locked and loads the same gate. The
   // password itself never appears in the source, only its SHA-256 digest.
-  ["Password gate on the arcade",html,["class=\"seuss-gate-locked\"","src=\"./gate.js\""]],
-  ["Password gate on the search page",searchPage,["class=\"seuss-gate-locked\"","src=\"./gate.js\""]],
-  ["Password gate on the Ares page",aresPage,["class=\"seuss-gate-locked\"","src=\"./gate.js\""]],
-  ["Password gate client",gate,["seuss-gate-locked","seussGate","crypto.subtle.digest","PASSWORD_HASH","localStorage.setItem"]],
+  ["Password gate on the arcade",html,["class=\"seuss-gate-locked\"","src=\"./gate.js\"","<noscript>","SeussGate?.whenUnlocked","whenUnlocked(()=>{"]],
+  ["Password gate on the search page",searchPage,["class=\"seuss-gate-locked\"","src=\"./gate.js\"","<noscript>","SeussGate?.whenUnlocked","whenUnlocked(() => open(initial))","whenUnlocked(() => setTimeout"]],
+  ["Password gate on the Ares page",aresPage,["class=\"seuss-gate-locked\"","src=\"./gate.js\"","<noscript>"]],
+  ["Password gate client",gate,["seuss-gate-locked","seussGate","crypto.subtle.digest","PASSWORD_HASH","localStorage.setItem","window.SeussGate","seuss:unlocked","whenUnlocked","shieldKeys","form.requestSubmit()"]],
   ["Tab disguise on the arcade",html,["src=\"./cloak.js\"","id=\"cloakOpts\"","id=\"cloakButton\"","id=\"cloakPop\"","data-cloak=\"off\"","syncCloakButtons","href=\"./ares.html\"","id=\"cloakBlobFrame\"","sandbox=\"allow-scripts allow-popups allow-popups-to-escape-sandbox\""]],
   ["Tab disguise on the search page",searchPage,["src=\"./cloak.js\"","src=\"./blob-cloak.js\"","id=\"blobPillFrame\""]],
   ["Scramjet restricted Wisp client",client,["controller.createFrame(iframe)","frame.go(target.href)","wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/","Only approved games and movie destinations","browserLikeTransport","proxy-headers.js","politeTransport","proxy-politeness.js"]],
@@ -147,7 +147,7 @@ for(const [label,source,required] of [
   ["2v2.io mirror with ads blocked",arcadeWorker,["TWOV2_ROUTE","TWOV2_ORIGIN","serveTwoVTwo","twoVTwoRewrite","TWOV2_AD_BLOCK","content-security-policy"]],
   ["Mirror client-route routing",arcadeWorker,["siteFromReferer(request)","sec-fetch-mode","url.searchParams.has(\"_rsc\")","request.method === \"GET\"","const arcadeOwned = pathname.startsWith(\"/approved-\")"]],
   ["Movy data API mirror",arcadeWorker,["https://db.wecollege.net","/movies/movy/vendor-db"]],
-  ["Surge game page mirror",arcadeWorker,["SURGE_MIRROR_ROOT","SURGE_MIRROR_ORIGIN","serveSurgeMirror","rewriteSurgeMirror","https://seuss-arcade-hub.surge.sh"]],
+  ["Fixed-origin game page mirror",arcadeWorker,["PAGE_MIRRORS","pageMirrorFor","servePageMirror","rewritePageMirror","https://seuss-arcade-hub.surge.sh","https://nostaligafun.pages.dev","https://m1stermo.github.io/gta2","https://game.azgame.io/wacky-flip"]],
   ['SillyOS desktop mirror',arcadeWorker,['sillyos: {','https://os.sillyprootsoda.com','root: "/approved-games/sillyos"','navPaths: ["/app/", "/games/", "/themes/"]','aliases: ["/uv/", "/baremux/", "/libcurl/", "/games/", "/api/", "/blocklist.js"]']],
   ['Rocket League relay mirror',arcadeWorker,['rocketleague: {','root: "/approved-games/rocketleague"','https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/games/rocket-legue']],
 ]){
@@ -232,6 +232,16 @@ try{await fs.access(path.join("assets","tab-away.png"));}
 catch{errors.push("Missing unfocused-tab cover: assets/tab-away.png");}
 try{await fs.access(path.join("dist","gate.js"));}
 catch{errors.push("Password gate is missing from the build: gate.js");}
+// Every locally published launcher a card can open is gated too, so a known
+// /games/... URL cannot step around the front door.
+for(const relative of new Set([...libraryJs.matchAll(/url:'\.\/([^']+)'/g)]
+  .map(match=>match[1].split("?")[0]).filter(file=>/\.html?$/i.test(file)))){
+  let page;
+  try{page=await fs.readFile(path.join("dist",relative),"utf8");}
+  catch{continue;}
+  if(!/class="[^"]*seuss-gate-locked/.test(page)||!page.includes("gate.js"))
+    errors.push("Local launcher is not password-gated: "+relative);
+}
 if(errors.length){
   for(const error of errors)console.error("ROUTING CHECK FAILED:",error);
   process.exitCode=1;
