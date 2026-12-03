@@ -1382,7 +1382,7 @@ async function handleLegacyMirror(request, url) {
 // this route fetches the page server-side and serves it from this origin. The
 // pages name their ROMs and runtimes by absolute CDN URL, so only the document
 // and its own folder move here; their pinned jsDelivr files stay where they are.
-const PAGE_MIRROR_HEADERS = ["content-type", "etag", "last-modified", "cache-control", "content-range", "accept-ranges"];
+const PAGE_MIRROR_HEADERS = ["content-type", "content-length", "etag", "last-modified", "cache-control", "content-range", "accept-ranges"];
 // Each entry is a fixed origin with its own route. Nothing in the request picks
 // the host: the path only selects one of these records, and the tail is appended
 // to that record's origin, so this cannot be used as an open proxy.
@@ -1446,15 +1446,41 @@ async function servePageMirror(request, url, mirror) {
       signal: AbortSignal.timeout(45000)
     });
   } catch (error) {
-    console.warn("surge mirror failed", target.pathname, String(error));
-    return textError(502, "That Surge game page could not be reached");
+    console.warn("page mirror failed", target.pathname, String(error));
+    return textError(502, "That game page could not be reached");
   }
-  // A redirect out of the fixed origin is not this mirror's business.
-  if (new URL(upstream.url).origin !== new URL(mirror.origin).origin)
-    return textError(502, "That game page redirected off its host");
+  // A redirect may not leave the fixed directory, not merely the fixed origin.
+  const finalUrl = new URL(upstream.url);
+  if (finalUrl.origin !== new URL(mirror.origin).origin ||
+      !(finalUrl.href + "/").startsWith(mirror.origin + "/"))
+    return textError(502, "That game page redirected off its mirror");
   for (const name of PAGE_MIRROR_HEADERS) {
     const value = upstream.headers.get(name);
     if (value) headers.set(name, value);
+  }
+  // fetch decodes the body but keeps the upstream length. Do not advertise an
+  // encoded length for a body the browser will receive decoded.
+  if (upstream.headers.get("content-encoding")) headers.delete("content-length");
+  // Cloudflare's upstream HEAD response can drop Content-Length and
+  // Accept-Ranges even when the origin sends them. Emscripten's lazy-file
+  // loader probes with HEAD, so recover the size from a one-byte range.
+  if (request.method === "HEAD" && !range && !headers.has("content-length")) {
+    try {
+      const probe = await fetch(target.href, {
+        headers: { accept: request.headers.get("Accept") || "*/*", range: "bytes=0-0" },
+        redirect: "follow",
+        signal: AbortSignal.timeout(45000)
+      });
+      try { await probe.body?.cancel(); } catch {}
+      const finalProbe = new URL(probe.url);
+      if (finalProbe.origin === new URL(mirror.origin).origin &&
+          (finalProbe.href + "/").startsWith(mirror.origin + "/")) {
+        const total = probe.headers.get("content-range")?.split("/").pop();
+        const length = total && /^\d+$/.test(total) ? total : probe.headers.get("content-length");
+        if (length) headers.set("content-length", length);
+        if (probe.headers.get("accept-ranges")) headers.set("accept-ranges", probe.headers.get("accept-ranges"));
+      }
+    } catch {}
   }
   // Range belongs to the request; the response carries Content-Range instead.
   headers.delete("range");
@@ -1478,8 +1504,8 @@ async function servePageMirror(request, url, mirror) {
   try {
     body = await upstream.text();
   } catch (error) {
-    console.warn("surge mirror read failed", target.pathname, String(error));
-    return textError(502, "That Surge game page returned an unreadable file");
+    console.warn("page mirror read failed", target.pathname, String(error));
+    return textError(502, "That game page returned an unreadable file");
   }
   // The body was decoded to text, so the upstream length no longer applies.
   headers.delete("content-length");
