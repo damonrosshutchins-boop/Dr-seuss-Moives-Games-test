@@ -1,7 +1,6 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <link rel="preconnect" href="https://pub-b14bfbc58a3a4e4cadd0d6491f2db5dd.r2.dev" crossorigin>
   <script src="coi-serviceworker.js"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9906,6 +9905,15 @@ createWasm().then(() => run());
   // ?assets=/assets goes back to the Function route; window.UEW_ASSET_BASE sets another base
   const ASSET_BASE = (query.get("assets") || window.UEW_ASSET_BASE || "https://pub-b14bfbc58a3a4e4cadd0d6491f2db5dd.r2.dev").replace(/\/+$/, "");
   const asset = path => `${ASSET_BASE}/${path}`;
+  // Open the connection to the asset host while the page settles; the first game fetch reuses it. Done here rather
+  // than in <head> so ?assets= and window.UEW_ASSET_BASE preconnect to the host the page will actually use.
+  try {
+    const preconnect = document.createElement("link");
+    preconnect.rel = "preconnect";
+    preconnect.href = ASSET_BASE;
+    preconnect.crossOrigin = "anonymous";
+    document.head.append(preconnect);
+  } catch (e) {}
 
   // on-demand shader cache (default; ?sclazy=0 for the normal one): RefShaderCache with every shader stubbed and the
   // code in RefShaderCode.bin, read by the runtime when a shader is made (scripts/shader-store.py, d3d11.c
@@ -10009,7 +10017,7 @@ createWasm().then(() => run());
     uewGuestMB: LAZY_SHADERS ? 2064 : 0, // single file: the cooperative build's floor
     // video memory the game is told it has: it sizes its texture pool from it (512 until 2026-11-22)
     uewGpuMB: 384,
-    // No relay of any kind: this page never names a Cloudflare Worker host. Online play stays off because the live
+    // No relay is configured: this page names no Cloudflare Worker host. Online play stays off because the live
     // PsyNet config needs a real Steam ticket; every game file comes from ASSET_BASE above.
     uewWisp: {},
     print: message => console.log(message),
