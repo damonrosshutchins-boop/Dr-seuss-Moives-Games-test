@@ -1,5 +1,9 @@
 node_modules/
 local-games/
+dist/
+_work/
+package-lock.json
 cloudflare/arcade/.wrangler/
+cloudflare/wisp-relay/.wrangler/
 surge-games/
 surge-mirror/

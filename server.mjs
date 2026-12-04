@@ -1268,5 +1268,8 @@ server.on("upgrade",(req,socket,head)=>{
  }catch{socket.destroy();}
 });
 const port=Number(process.env.PORT||10000);
-const host=process.env.HOST||"0.0.0.0";
+// Loopback by default: this is a local dev server, and `npm start` should not
+// expose the whole games tree (including ungated pages) on the LAN. A hosted
+// instance sets HOST=0.0.0.0 explicitly.
+const host=process.env.HOST||"127.0.0.1";
 server.listen(port,host,()=>console.log("Seuss Scramjet/Wisp listening on "+host+":"+port));
