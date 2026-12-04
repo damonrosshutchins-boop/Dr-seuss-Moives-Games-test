@@ -77,11 +77,14 @@ for (const slug of slugs) await clone(slug);
 // 1v1.LOL: pinned manifest published beside the launcher.
 await write("1v1-lol/2.7.json", await fs.readFile(path.join("games", "1v1-lol", "2.7.json")));
 
-// Dispatch: the page keeps its own GitHub-hosted scripts and data, with the
-// large Git LFS payloads read straight from media.githubusercontent.com.
-let dispatch = await get("https://nawsif.github.io/hctapsid/index.html");
+// Dispatch: the publisher's root serves the engine and data with CORS, while
+// its large Git LFS payloads come from media.githubusercontent.com. The page's
+// LFS reroute keys off its own directory, so keep that check on the publisher
+// the base already names instead of the hub's own address.
+let dispatch = await get("https://dispatch.zaddy.space/index.html");
 if (!dispatch.includes("game.js")) throw new Error("Dispatch entry changed");
-dispatch = dispatch.replace(/<head\b[^>]*>/i, match => match + '<base href="https://nawsif.github.io/hctapsid/">');
+dispatch = dispatch.replace(/<head\b[^>]*>/i, match => match + '<base href="https://dispatch.zaddy.space/">');
+dispatch = dispatch.replace("new URL('./', location.href)", "new URL('./', document.baseURI)");
 dispatch = dispatch.replace(/<\/body>/i, `<script>(function(){
 if(typeof WebAssembly.Suspending==="function"&&typeof WebAssembly.promising==="function")return;
 var status=document.getElementById("status");

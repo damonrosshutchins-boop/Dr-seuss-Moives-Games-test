@@ -4,7 +4,8 @@
 //   host "mirror"  published by scripts/build-surge-mirror.mjs to
 //                  https://seuss-arcade-mirror.surge.sh/<slug>/index.html
 //   host "hub"     already published on https://seuss-arcade-hub.surge.sh/,
-//                  where the page fetches its own files same-origin
+//                  where the page keeps its own document and loads code from
+//                  its publisher or CDN
 //
 // Surge caps a project at 450 MB and 10,100 files, so the mirror publishes the
 // game's entry document only. Every document gets an absolute <base> pointing
