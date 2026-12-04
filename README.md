@@ -265,7 +265,8 @@ two-core machine), capped at 1920x1080, and CSS scales the canvas to the window.
 Desktop rendering is unchanged. `?lite=1` forces the profile, `?lite=0` disables
 it, and `?res=WxH` still chooses an exact internal resolution. Add `?diag=1` for
 a small overlay with the internal resolution, render scale, FPS and the memory
-the browser reports; it is off by default. The game reserves about 2 GB
+the browser reports. It is off by default; the FPS line shows — until the game
+starts. The game reserves about 2 GB
 for its wasm memory, so 8 GB is the practical minimum; a 4 GB machine may still
 be closed by ChromeOS, and the lighter profile only reduces its GPU work there.
 
