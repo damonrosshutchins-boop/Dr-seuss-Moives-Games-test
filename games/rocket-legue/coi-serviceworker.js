@@ -83,8 +83,10 @@ if (typeof window === "undefined") {
     } else if (!worker) {
       if (!options.quiet) console.error("COOP/COEP Service Worker not registered, perhaps due to private mode.");
     } else {
+      let reloading = false;
       const reloadWhenControlled = () => {
-        if (window.crossOriginIsolated || !worker.controller) return;
+        if (reloading || window.crossOriginIsolated || !worker.controller) return;
+        reloading = true;
         if (!options.quiet) console.log("Reloading page to make use of COOP/COEP Service Worker.");
         window.sessionStorage.setItem("coiReloadedBySelf", "controlled");
         options.doReload();

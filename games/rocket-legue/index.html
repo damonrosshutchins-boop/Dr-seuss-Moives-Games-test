@@ -9943,25 +9943,29 @@ createWasm().then(() => run());
       console.log(`[sclazy] on-demand shader cache; warming ${(SCLAZY.hotBytes / 1048576).toFixed(1)} MB of shader code`);
     }, 50);
   }
-  // Chromebooks (and other low-memory machines) have integrated graphics: the same game capped at 1080p is the
-  // difference between playable and a slideshow, and CSS scales the canvas up to the window. Desktop defaults are
-  // unchanged; ?lite=1 forces this profile, ?lite=0 turns it off, and ?res=WxH still picks an exact size.
+  // Chromebooks (and other low-memory machines) have integrated graphics: rendering fewer pixels and letting CSS
+  // scale the canvas up is the difference between playable and a slideshow. The render scale is what helps a
+  // 1366x768 panel at DPR 1, where a resolution cap alone would change nothing. Desktop defaults are unchanged;
+  // ?lite=1 forces this profile, ?lite=0 turns it off, and ?res=WxH still picks an exact internal size.
   const liteSetting = query.get("lite");
   const chromeOS = /CrOS/.test(navigator.userAgent);
   const lowMemory = (navigator.deviceMemory || 8) <= 4;
   const fewCores = (navigator.hardwareConcurrency || 8) <= 2;
   const LITE = liteSetting === "1" || (liteSetting !== "0" && (chromeOS || lowMemory || fewCores));
-  window.uewLite = LITE;
+  const profile = LITE
+    ? { reason: chromeOS ? "ChromeOS" : lowMemory ? "low-memory device" : fewCores ? "low-core device" : "?lite=1",
+        dprCap: 1.25, maxWidth: 1920, maxHeight: 1080, renderScale: lowMemory || fewCores ? 0.75 : 0.85 }
+    : { reason: "default", dprCap: 3, maxWidth: 3840, maxHeight: 2160, renderScale: 1 };
   const requested = query.get("res") || "native";
   let width = 0;
   let height = 0;
   if (requested === "native") {
-    const dpr = Math.min(window.devicePixelRatio || 1, LITE ? 1.25 : 3);
-    width = (innerWidth || screen.availWidth || 1280) * dpr;
-    height = (innerHeight || screen.availHeight || 720) * dpr;
-    const scale = Math.min(1, (LITE ? 1920 : 3840) / width, (LITE ? 1080 : 2160) / height);
-    width = Math.round(width * scale) & ~7;
-    height = Math.round(height * scale) & ~7;
+    const dpr = Math.min(window.devicePixelRatio || 1, profile.dprCap);
+    width = (innerWidth || screen.availWidth || 1280) * dpr * profile.renderScale;
+    height = (innerHeight || screen.availHeight || 720) * dpr * profile.renderScale;
+    const fit = Math.min(1, profile.maxWidth / width, profile.maxHeight / height);
+    width = Math.round(width * fit) & ~7;
+    height = Math.round(height * fit) & ~7;
   } else {
     const match = /^(\d{3,5})x(\d{3,5})$/.exec(requested);
     if (match) { width = +match[1]; height = +match[2]; }
@@ -9972,8 +9976,8 @@ createWasm().then(() => run());
     canvas.style.aspectRatio = `${width} / ${height}`;
   }
   if (LITE) {
-    const why = chromeOS ? "ChromeOS" : lowMemory ? "low-memory device" : fewCores ? "low-core device" : "?lite=1";
-    console.log(`[profile] ${why}: ${width}x${height}, device pixel ratio capped at 1.25`);
+    if (requested === "native") console.log(`[profile] ${profile.reason}: ${width}x${height} (${innerWidth}x${innerHeight} at ${window.devicePixelRatio || 1}x, scale ${profile.renderScale})`);
+    else console.log(`[profile] ${profile.reason}: ${width}x${height} (explicit resolution)`);
   }
 
   // gzip-compressed code parts (327 MB of code, ThinLTO -O3 build, is ~61 MB on the wire); each part is decompressed as it arrives

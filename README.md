@@ -260,10 +260,12 @@ message on browsers without the wasm features it needs. First open downloads
 several GB from the bucket.
 
 On ChromeOS, or a device reporting 4 GB of RAM or two CPU cores, the page uses a
-lighter profile: the game renders at no more than 1920x1080 with the device pixel
-ratio capped at 1.25, and CSS scales the canvas to the window. Desktop rendering
-is unchanged. `?lite=1` forces the profile, `?lite=0` disables it, and `?res=WxH`
-still chooses an exact internal resolution.
+lighter profile: it renders at 85% of the device-pixel size (75% on a 4 GB or
+two-core machine), capped at 1920x1080, and CSS scales the canvas to the window.
+Desktop rendering is unchanged. `?lite=1` forces the profile, `?lite=0` disables
+it, and `?res=WxH` still chooses an exact internal resolution. The game reserves
+about 2 GB for its wasm memory, so 4 GB machines are tight; close other tabs, and
+8 GB is comfortable.
 
 The page has no relay and no workers.dev host: its only remote address is the
 bucket above. Online play stays off, because the live PsyNet config needs a real
