@@ -1237,15 +1237,19 @@ app.use("/epoxy/",express.static(dirOf("@mercuryworkshop/epoxy-transport")));
 // search page and arcade both request them. They were only served by GitHub
 // Pages, so a local run logged a wall of 404s for images that are in the repo.
 app.use("/assets",express.static(path.join(process.cwd(),"assets")));
-// The first-party game pages under games/ (Rocket League, Horizon and the
-// others with local:true cards) are published as-is, so serve the whole folder
-// in a local run. Rocket's multi-gigabyte engine and data still stream from the
-// port's public R2 bucket rather than from here.
+// The first-party game pages under games/ are published as-is, so serve the
+// whole source tree in a local run. `npm run build:pages` also creates a few
+// build-only pages (sm64, meowdoku, ...) in dist/games; those are served after
+// the source tree, so a source page always wins. Rocket's multi-gigabyte engine
+// and data still stream from the port's public R2 bucket rather than from here.
 app.use("/games",express.static(path.join(process.cwd(),"games")));
+app.use("/games",express.static(path.join(process.cwd(),"dist","games")));
 // Publish only the frontend entrypoints, not server source or configuration files.
-for (const file of ["index.html","library.js","proxy-client.js","proxy-headers.js","proxy-politeness.js","proxy-fallback.js","sw.js","calls.js","calls.css","glass.css","arctic-tokens.css","arctic.css","cloak.js","blob-cloak.js","seuss-search.html","search-client.js","ares.html"]) {
- const route=file==="index.html"?"/":"/"+file;
- app.get(route,(req,res)=>res.sendFile(path.join(process.cwd(),file),{
+for (const file of ["index.html","gate.js","library.js","proxy-client.js","proxy-headers.js","proxy-politeness.js","proxy-fallback.js","sw.js","calls.js","calls.css","glass.css","arctic-tokens.css","arctic.css","cloak.js","blob-cloak.js","seuss-search.html","search-client.js","ares.html"]) {
+ // The search page and the shared top bar link to `./index.html#library`, so
+ // the arcade must answer at both `/` and `/index.html`.
+ const routes=file==="index.html"?["/","/index.html"]:["/"+file];
+ for (const route of routes) app.get(route,(req,res)=>res.sendFile(path.join(process.cwd(),file),{
   headers:{"Cache-Control":file==="index.html"?"no-cache":"no-store"}
  }));
 }
