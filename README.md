@@ -242,25 +242,18 @@ play time from the port's public R2 bucket,
 `Access-Control-Allow-Origin: *`, so no multi-gigabyte game data enters the Pages
 artifact.
 
-The card names the Worker mirror (`/approved-games/rocketleague/`) instead of the
-GitHub Pages file. The mirror fetches the shell page and its loading art
-server-side, so the browser only names the relay, and answers the page with
-COOP/COEP. The card opens it in its own tab (`newTab`, `needsIsolation`): an
-iframe cannot be cross-origin isolated, and the WebGPU build uses real wasm
-threads. `coi-serviceworker.js` stays as the fallback for a host that does not
-send those headers. The WebGPU build needs `memory64` and JSPI; without a usable
-WebGPU adapter the page starts the cooperative WebGL 2 build, which also needs
-JSPI. It runs in Chrome or Edge 137 and later and shows its own message on older
-browsers. First open downloads several GB.
+The card names this site's own page (`./games/rocket-legue/index.html`) and opens
+it in a new tab (`newTab`, `needsIsolation`): an iframe cannot be cross-origin
+isolated, and the WebGPU build uses real wasm threads. `npm start` serves that
+directory from `server.mjs`, so the page also runs locally; GitHub Pages serves
+the same file live. `coi-serviceworker.js` supplies the COOP and COEP headers on
+a host that does not send them. The WebGPU build needs `memory64` and JSPI;
+without a usable WebGPU adapter the page starts the cooperative WebGL 2 build,
+which also needs JSPI. It runs in Chrome or Edge 137 and later and shows its own
+message on older browsers. First open downloads several GB from the bucket.
 
-The mirror is a different origin from the Pages site, so it asks for the
-password once and its IndexedDB saves and player name start empty there; they
-persist on the mirror afterwards.
-
-The mirror also answers `/gate.js` with the published gate, because the built
-page loads the front door by a relative path that resolves to the Worker root
-when the page is served through the mirror. The port defaults to offline; adding
-`?online=1` points it at the port's own WISP server, which is not the arcade's.
+The port defaults to offline; adding `?online=1` points it at the port's own WISP
+server, which is not the arcade's.
 
 
 ## Minecraft 1.8 Wrust Mod and Minecraft 1.8 Mods
