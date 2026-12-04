@@ -51,9 +51,10 @@ cd surge-games
 npx surge . seuss-arcade-hub.surge.sh
 ```
 
-No game page or launcher points at `seuss-arcade-relay.damonrosshutchins.workers.dev`;
-`scripts/check-arcade-routing.mjs` fails if a `games/*` page (or a built Surge
-page) names it again. The player sends every page through Scramjet where it can
+No game page under `games/` or built Surge page points at
+`seuss-arcade-relay.damonrosshutchins.workers.dev`; `scripts/check-arcade-routing.mjs`
+fails if one names it again. The remaining live-service and legacy cards go
+through the Worker's `/approved-games/` and legacy routes, not `/mirror/`. The player sends every page through Scramjet where it can
 run. Some hosts and engines cannot go through it at all: Cloudflare-fronted sites
 (the relay may not open sockets to Cloudflare's addresses) and EmulatorJS or
 Unity pages, whose workers Scramjet does not route. Those cards are embedded
@@ -67,7 +68,7 @@ additionally answers with `X-Frame-Options: DENY` and
 route. If a mirror ever stops answering, the player says so and links to the
 game's own tab where it has one.
 
-The 11 large first-party builds and GTA 2 use a second Surge site,
+The large first-party builds, GTA 2 and Dispatch use a second Surge site,
 `https://seuss-arcade-mirror.surge.sh/`, built by `npm run build:mirror` into
 the gitignored `surge-mirror/` directory and published with:
 
@@ -82,9 +83,10 @@ Each page is the game's own entry document plus one absolute `<base>` that
 points at the pinned directory carrying its build and data; Surge caps a
 project at 450 MB, so the multi-hundred-megabyte builds stay on GitHub Pages
 and arrive with CORS. The five EmulatorJS/Unity launchers, Toby Web and Happy
-Wheels stay on the Surge arcade hub, where they fetch their own files
-same-origin. `npm run check:mirror` fetches every published page, its base and
-its redirect, so a stale publish fails there rather than in the player. Paper Mario's page is
+Wheels stay on the Surge arcade hub; they keep their own documents and load
+their game code from the publisher or jsDelivr. `npm run check:mirror` fetches
+every mirror page's base and redirect and every hub page's status, so a stale
+publish fails there rather than in the player. Paper Mario's page is
 a one-step redirect because its emulator keeps the publisher's COOP and COEP
 headers. `scripts/surge-mirrors.mjs` is the one map the builder, the catalogue
 and the routing audit share.

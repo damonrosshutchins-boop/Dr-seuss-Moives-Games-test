@@ -50,7 +50,7 @@ const relayHost="seuss-arcade-relay.damonrosshutchins.workers.dev";
 // The Worker's /mirror/* page routes are gone. Every former mirror card now
 // names one fixed Surge page, and scripts/surge-mirrors.mjs is the single map
 // that the builder, the catalogue and this audit share.
-const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/sillyos/","/approved-games/nowgg/","/approved-games/2v2/","/approved-games/needle/","/approved-games/dispatch/"]);
+const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/sillyos/","/approved-games/nowgg/","/approved-games/2v2/","/approved-games/needle/"]);
 const entries=rows.map(line=>({
   id:line.match(/^\{id:'([^']+)'/)?.[1],
   url:line.match(/url:'([^']+)'/)?.[1],

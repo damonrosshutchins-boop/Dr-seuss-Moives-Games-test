@@ -28,7 +28,8 @@ for (const entry of SURGE_MIRRORS) {
   if (entry.host === "hub") { hubPages++; continue; }
   mirrorPages++;
   if (entry.kind === "redirect") {
-    if (!text.includes(entry.source)) errors.push(entry.id + ": redirect launcher does not name " + entry.source);
+    if (!text.includes(`content="0;url=${entry.source}"`))
+      errors.push(entry.id + ": redirect launcher does not refresh to " + entry.source);
     continue;
   }
   if (!text.includes(`<base href="${entry.source}">`))
@@ -44,7 +45,7 @@ if (errors.length) {
   for (const error of errors) console.error("SURGE MIRROR CHECK FAILED:", error);
   process.exitCode = 1;
 } else {
-  console.log(`Surge mirror verified: ${mirrorPages} pages at ${MIRROR_ORIGIN} and ` +
-    `${hubPages} game pages at ${HUB_ORIGIN}.`);
-  console.log("This checks the published documents, bases and redirects, not engine gameplay.");
+  console.log(`Surge mirror verified: ${mirrorPages} base-checked mirror pages at ${MIRROR_ORIGIN} and ` +
+    `${hubPages} status-checked hub pages at ${HUB_ORIGIN}.`);
+  console.log("This checks the published mirror documents and bases, hub status and redirects, not engine gameplay.");
 }

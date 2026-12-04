@@ -77,9 +77,9 @@ export const SURGE_MIRRORS = Object.freeze([
   },
 
   // The five EmulatorJS/Unity launchers were already published on the Surge
-  // hub, and they build their own asset URLs same-origin. They stay there; the
-  // catalogue names the hub page directly instead of a Worker mirror. Toby Web
-  // and Happy Wheels are the same kind of page and moved there too.
+  // hub. They stay there, and the catalogue names the hub page directly
+  // instead of a Worker mirror. Toby Web and Happy Wheels are live pages that
+  // keep their own documents on the hub and load code from their publishers.
   {
     id: "plants-vs-zombies-ds", slug: "plants-vs-zombies-ds", host: "hub", kind: "page",
     source: HUB_ORIGIN + "/plants-vs-zombies-ds/"
@@ -99,6 +99,14 @@ export const SURGE_MIRRORS = Object.freeze([
   {
     id: "tomb-of-the-mask", slug: "tomb-of-the-mask", host: "hub", kind: "page",
     source: HUB_ORIGIN + "/tomb-of-the-mask/"
+  },
+  {
+    id: "dispatch", slug: "dispatch", host: "mirror", kind: "page",
+    source: "https://dispatch.zaddy.space/",
+    // The page reroutes its LFS files only when a fetch stays under the page's
+    // own directory. With the mirror's base, `location.href` is the Surge page,
+    // so point that check at the publisher the base already names.
+    patch: [["new URL('./', location.href)", "new URL('./', document.baseURI)"]]
   },
   {
     id: "toby-web", slug: "toby", host: "hub", kind: "page",

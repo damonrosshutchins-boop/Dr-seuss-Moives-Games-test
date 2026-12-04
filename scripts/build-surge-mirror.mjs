@@ -88,7 +88,11 @@ for (const entry of publishing) {
   }
   const source = withSlash(entry.source);
   const html = await get(source + "index.html");
-  const mirrored = mirrorDocument(html, entry);
+  let mirrored = mirrorDocument(html, entry);
+  for (const [from, to] of entry.patch || []) {
+    if (!mirrored.includes(from)) throw new Error(entry.slug + " is missing the patch target: " + from);
+    mirrored = mirrored.split(from).join(to);
+  }
   const base = `<base href="${escapeHtml(source)}">`;
   if (!mirrored.includes(base)) throw new Error(entry.slug + " has no mirror base");
   await write(path.join(entry.slug, "index.html"), mirrored);
@@ -105,7 +109,7 @@ await write("index.html", `<!doctype html><html lang="en"><head><meta charset="u
 <meta name="robots" content="noindex">
 <style>:root{color-scheme:dark}body{margin:0;padding:32px;background:#0b0b0b;color:#f2f2f2;font:16px system-ui,sans-serif}h1{margin:0 0 6px}p{color:#a9a9a9;line-height:1.5}ul{columns:260px;padding-left:20px}li{margin:9px 0}a{color:#cfe6ff}small{color:#8a8a8a}</style>
 </head><body><h1>Seuss Arcade mirror</h1>
-<p>Game entry pages on ${escapeHtml(MIRROR_ORIGIN)}. Each page loads its build from its own pinned host; the EmulatorJS pages stay on ${escapeHtml(HUB_ORIGIN)}.</p>
+<p>Game entry pages on ${escapeHtml(MIRROR_ORIGIN)}. Each page loads its build from its own pinned host; the EmulatorJS, Unity and live-service pages stay on ${escapeHtml(HUB_ORIGIN)}.</p>
 <ul>${cards}</ul>
 <p><a href="${ARCADE}">Back to the arcade</a></p></body></html>`);
 await write("robots.txt", "User-agent: *\nDisallow: /\n");
