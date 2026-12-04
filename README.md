@@ -263,10 +263,11 @@ On ChromeOS, or a device reporting 4 GB of RAM or two CPU cores, the page uses a
 lighter profile: it renders at 85% of the device-pixel size (75% on a 4 GB or
 two-core machine), capped at 1920x1080, and CSS scales the canvas to the window.
 Desktop rendering is unchanged. `?lite=1` forces the profile, `?lite=0` disables
-it, and `?res=WxH` still chooses an exact internal resolution. The game reserves
-about 2 GB for its wasm memory, so 8 GB is the practical minimum; a 4 GB machine
-may still be closed by ChromeOS, and the lighter profile only reduces its GPU
-work there.
+it, and `?res=WxH` still chooses an exact internal resolution. Add `?diag=1` for
+a small overlay with the internal resolution, render scale, FPS and the memory
+the browser reports; it is off by default. The game reserves about 2 GB
+for its wasm memory, so 8 GB is the practical minimum; a 4 GB machine may still
+be closed by ChromeOS, and the lighter profile only reduces its GPU work there.
 
 The page has no relay and no workers.dev host: its only remote address is the
 bucket above. Online play stays off, because the live PsyNet config needs a real

@@ -9980,6 +9980,62 @@ createWasm().then(() => run());
     else console.log(`[profile] ${profile.reason}: ${width}x${height} (explicit resolution)`);
   }
 
+  // Optional diagnostics for tuning a machine: ?diag=1 adds a small overlay with the internal resolution, render
+  // scale, game FPS and the memory the browser reports. Nothing is created without the query parameter.
+  if (query.get("diag") === "1") {
+    const box = document.createElement("div");
+    box.id = "rocket-diag";
+    box.style.cssText = "position:fixed;top:10px;right:10px;z-index:2147483646;pointer-events:none;" +
+      "padding:8px 10px;border-radius:8px;background:rgba(6,10,18,.82);border:1px solid rgba(120,160,220,.35);" +
+      "box-shadow:0 2px 12px rgba(0,0,0,.4);color:#dbe7ff;font:12px/1.5 ui-monospace,Consolas,monospace;";
+    const title = document.createElement("div");
+    title.textContent = "ROCKET DIAGNOSTICS";
+    title.style.cssText = "font-weight:700;letter-spacing:.06em;color:#8fb6ff;margin-bottom:2px";
+    const internal = document.createElement("div");
+    internal.textContent = `Internal: ${canvas.width} × ${canvas.height}`;
+    const scale = document.createElement("div");
+    scale.textContent = requested === "native"
+      ? `Scale: ${profile.renderScale.toFixed(2)} (${profile.reason})`
+      : "Scale: explicit (res override)";
+    const fps = document.createElement("div");
+    fps.textContent = "FPS: —";
+    const memory = document.createElement("div");
+    const reportedMemory = navigator.deviceMemory;
+    memory.textContent = `Device memory: ${typeof reportedMemory === "number" ? `${reportedMemory} GB (reported)` : "not reported"}`;
+    box.append(title, internal, scale, fps, memory);
+    document.body.append(box);
+    // WebGPU exposes Module.uewPresents; the WebGL 2 fallback does not, so count animation frames there. Wait for the
+    // start screen and splash to go away so the loading phase is not reported as a frame rate.
+    let rafFrames = 0;
+    const countFrame = () => { rafFrames++; requestAnimationFrame(countFrame); };
+    requestAnimationFrame(countFrame);
+    let lastAt = performance.now(), lastRaf = 0, lastGame = 0, usingGame = false;
+    setInterval(() => {
+      const now = performance.now();
+      const account = document.getElementById("account");
+      const splash = document.getElementById("splash");
+      const playing = (!account || account.hidden || getComputedStyle(account).display === "none") &&
+                      (!splash || !splash.classList.contains("on"));
+      if (!playing) {
+        fps.textContent = "FPS: —";
+        lastAt = now; lastRaf = rafFrames; lastGame = 0; usingGame = false;
+        return;
+      }
+      const gameFrames = window.Module && typeof Module.uewPresents === "number" ? Module.uewPresents : 0;
+      if (gameFrames > 0) {
+        if (!usingGame) { usingGame = true; lastGame = gameFrames; lastAt = now; return; }
+        const delta = Math.max(0, gameFrames - lastGame);
+        fps.textContent = `FPS: ${Math.round(delta * 1000 / Math.max(1, now - lastAt))}`;
+        lastGame = gameFrames;
+      } else {
+        const delta = Math.max(0, rafFrames - lastRaf);
+        fps.textContent = `FPS: ${Math.round(delta * 1000 / Math.max(1, now - lastAt))}`;
+        lastRaf = rafFrames;
+      }
+      lastAt = now;
+    }, 1000);
+  }
+
   // gzip-compressed code parts (327 MB of code, ThinLTO -O3 build, is ~61 MB on the wire); each part is decompressed as it arrives
   const wasmParts = Array.from({ length: 14 }, (_, index) => `game.wasm.${index}.c20.gz`); // single-file.html: the cooperative-thread build
   // Browsers without WebGPU get WebGL 2, which only works on the page's own thread: the cooperative-thread build
