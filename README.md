@@ -13,7 +13,7 @@ GitHub Actions builds the browser assets into `dist/` and deploys them to GitHub
 The static site serves the Scramjet worker under the GitHub Pages repository path. The search page and the curated player's tunneled requests use the separately hosted Cloudflare Wisp endpoint:
 `wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/`. The player's direct CORS fetches for pinned CDNs do not use the relay.
 
-GitHub Pages cannot run a Wisp server, so proxied pages depend on the Cloudflare Worker below. The worker is the transport; the game pages Scramjet cannot carry (EmulatorJS and Unity ports) are published on the Surge mirror instead, and only their bulk data comes from the pinned source hosts. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
+GitHub Pages cannot run a Wisp server, so proxied pages depend on the Cloudflare Worker below. The worker is the transport; the game pages Scramjet cannot carry (EmulatorJS, Unity and live-service pages) are published on Surge instead, and only their bulk data comes from the pinned source hosts. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
 
 ## Password gate
 
@@ -74,13 +74,17 @@ the gitignored `surge-mirror/` directory and published with:
 ```bash
 cd surge-mirror
 npx surge . seuss-arcade-mirror.surge.sh
+cd ..
+npm run check:mirror
 ```
 
 Each page is the game's own entry document plus one absolute `<base>` that
 points at the pinned directory carrying its build and data; Surge caps a
 project at 450 MB, so the multi-hundred-megabyte builds stay on GitHub Pages
-and arrive with CORS. The five EmulatorJS/Unity launchers stay on the Surge
-arcade hub, where they fetch their own files same-origin. Paper Mario's page is
+and arrive with CORS. The five EmulatorJS/Unity launchers, Toby Web and Happy
+Wheels stay on the Surge arcade hub, where they fetch their own files
+same-origin. `npm run check:mirror` fetches every published page, its base and
+its redirect, so a stale publish fails there rather than in the player. Paper Mario's page is
 a one-step redirect because its emulator keeps the publisher's COOP and COEP
 headers. `scripts/surge-mirrors.mjs` is the one map the builder, the catalogue
 and the routing audit share.
@@ -95,9 +99,10 @@ The curated player reaches a game through the path that works for each host:
 - **Anything else** uses the relay's libcurl transport as before.
 
 Scramjet carries the Minecraft clients, UwU and every ordinary page in the
-catalogue. EmulatorJS (Plants vs. Zombies DS, Mario Kart 64, Zelda, Centipede)
-and Unity (Tomb of the Mask) pages are embedded from the Surge arcade hub
-instead. The 11 first-party GitHub Pages builds and GTA 2 are embedded from
+catalogue. EmulatorJS (Plants vs. Zombies DS, Mario Kart 64, Zelda, Centipede),
+Unity (Tomb of the Mask), Toby Web and Happy Wheels are embedded from the
+Surge arcade hub instead. The 11 first-party GitHub Pages builds and GTA 2 are
+embedded from
 `seuss-arcade-mirror.surge.sh`, whose pages load their builds from the pinned
 GitHub Pages directories. Every one of these still plays in the player; the
 browser loads the Surge mirror document rather than the publisher's page.
@@ -119,11 +124,11 @@ the player.
   which also answers the site's root-absolute assets and its client-router
   requests, so links inside the site stay inside the mirror.
 
-- **Games and publishers:** the same Worker carries `/approved-games/toby/`,
-  `/approved-games/2v2/`, `/approved-games/needle/`,
-  `/approved-games/happywheels/` and `/approved-games/dispatch/`. Each fetches
-  the game server-side, so those cards stay inside the player without the
-  browser naming the publisher's host.
+- **Games and publishers:** the same Worker carries `/approved-games/2v2/`,
+  `/approved-games/needle/`, `/approved-games/dispatch/` and the MCTM legacy
+  root. Those pages either need a server rewrite to stay in a frame or load
+  files that refuse cross-origin reads from a Surge origin. Toby Web, Happy
+  Wheels and the EmulatorJS launchers are framed from the Surge arcade hub.
 
 - **Fallback:** when a mirror does not answer, the player says so and offers a
   link to the service's own page in a new tab.

@@ -124,4 +124,4 @@ for (const entry of publishing) {
   }
 }
 console.log(`Surge mirror ready: ${publishing.length} pages at ${MIRROR_ORIGIN}; ` +
-  `${SURGE_MIRRORS.length - publishing.length} EmulatorJS launchers stay on ${HUB_ORIGIN}`);
+  `${SURGE_MIRRORS.length - publishing.length} game pages stay on ${HUB_ORIGIN}`);

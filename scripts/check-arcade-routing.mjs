@@ -50,7 +50,7 @@ const relayHost="seuss-arcade-relay.damonrosshutchins.workers.dev";
 // The Worker's /mirror/* page routes are gone. Every former mirror card now
 // names one fixed Surge page, and scripts/surge-mirrors.mjs is the single map
 // that the builder, the catalogue and this audit share.
-const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/sillyos/","/approved-games/nowgg/","/approved-games/toby/","/approved-games/2v2/","/approved-games/needle/","/approved-games/happywheels/","/approved-games/dispatch/","/approved-games/rocketleague/"]);
+const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/sillyos/","/approved-games/nowgg/","/approved-games/2v2/","/approved-games/needle/","/approved-games/dispatch/"]);
 const entries=rows.map(line=>({
   id:line.match(/^\{id:'([^']+)'/)?.[1],
   url:line.match(/url:'([^']+)'/)?.[1],
@@ -214,6 +214,17 @@ try{
   }
 }catch{}
 
+// Rocket League now opens this repository's own page in a full tab, where its
+// coi-serviceworker can supply cross-origin isolation, instead of a Worker
+// mirror route.
+try {
+  const rocket=entries.find(entry=>entry.id==="rocket-legue");
+  if(!rocket)errors.push("Rocket League card is missing");
+  else if(!rocket.newTab||!rocket.isolated)
+    errors.push("Rocket League must open in its own cross-origin-isolated tab");
+  await fs.access(path.join("dist","games","rocket-legue","index.html"));
+  await fs.access(path.join("dist","games","rocket-legue","coi-serviceworker.js"));
+}catch{errors.push("Rocket League page or its isolation worker is missing from the build");}
 // God of Sparta is published from this site now, so the page and its gzipped
 // build must be in the deployed folder and nothing may point at the relay.
 for(const file of ["index.html","gow-boot.js","index.js","index.wasm.gz","index.data.gz","coi-serviceworker.js"]){
