@@ -254,11 +254,14 @@ LAN or a host really needs the server. `coi-serviceworker.js` supplies the COOP
 and COEP headers on
 a host that does not send them. The WebGPU build needs `memory64` and JSPI;
 without a usable WebGPU adapter the page starts the cooperative WebGL 2 build,
-which also needs JSPI. It runs in Chrome or Edge 137 and later and shows its own
-message on older browsers. First open downloads several GB from the bucket.
+which also needs JSPI. It runs in Chrome, Edge or Brave 137 and later (WebGPU); Firefox and browsers
+without a usable WebGPU adapter get the slower WebGL 2 build. It shows its own
+message on browsers without the wasm features it needs. First open downloads
+several GB from the bucket.
 
-The port defaults to offline; adding `?online=1` points it at the port's own WISP
-server, which is not the arcade's.
+The page has no relay and no workers.dev host: its only remote address is the
+bucket above. Online play stays off, because the live PsyNet config needs a real
+Steam ticket.
 
 
 ## Minecraft 1.8 Wrust Mod and Minecraft 1.8 Mods

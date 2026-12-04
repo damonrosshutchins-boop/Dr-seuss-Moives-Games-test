@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <link rel="preconnect" href="https://pub-b14bfbc58a3a4e4cadd0d6491f2db5dd.r2.dev" crossorigin>
   <script src="coi-serviceworker.js"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10008,10 +10009,9 @@ createWasm().then(() => run());
     uewGuestMB: LAZY_SHADERS ? 2064 : 0, // single file: the cooperative build's floor
     // video memory the game is told it has: it sizes its texture pool from it (512 until 2026-11-22)
     uewGpuMB: 384,
-    // real network connections through the site's WISP server (wisp/worker.js), only with ?online=1 (builds with the WISP
-    // client, c17 and later): the live PsyNet config switches the game to online mode, whose login needs a real Steam
-    // ticket, so by default the game stays offline. See "The game through WISP" in README-cloudflare.md
-    uewWisp: query.get("online") === "1" ? { url: "wss://rocket-league-wisp.tenneymauzy.workers.dev/" } : {},
+    // No relay of any kind: this page never names a Cloudflare Worker host. Online play stays off because the live
+    // PsyNet config needs a real Steam ticket; every game file comes from ASSET_BASE above.
+    uewWisp: {},
     print: message => console.log(message),
     printErr: message => console.log(message),
     setStatus: message => { if (message) status.textContent = message; },
@@ -10024,10 +10024,14 @@ createWasm().then(() => run());
     // (about 5 MB each) instead of as ~24 MB of decompressed code, so loading holds ~60 MB here rather than ~300 MB.
     // The compile pulls the stream, so nothing is decompressed faster than it is taken. Progress counts the
     // compressed bytes received across all parts.
-    let received = 0, expected = 0;
+    let received = 0, expected = 0, shownText = "";
     const mb = n => Math.round(n / 1048576);
     const show = () => {
-      status.textContent = expected ? `Loading code ${mb(received)} / ${mb(expected)} MB` : `Loading code ${mb(received)} MB`;
+      // one DOM write per whole megabyte: each part arrives in many chunks
+      const text = expected ? `Loading code ${mb(received)} / ${mb(expected)} MB` : `Loading code ${mb(received)} MB`;
+      if (text === shownText) return;
+      shownText = text;
+      status.textContent = text;
     };
     const parts = (Module.uewWasmParts || wasmParts).map(name => {
       const part = { buf: null, counted: false, done: false, error: null, wake: null };
@@ -10053,22 +10057,31 @@ createWasm().then(() => run());
             const len = Number(response.headers.get("Content-Length")) || 0;
             if (!part.counted) { part.counted = true; expected += len; }
             const reader = response.body.getReader();
-            const chunks = [];
+            // One buffer when the size is known: the chunk list held each part twice while it was copied.
+            let buf = len ? new Uint8Array(len) : null;
+            const chunks = buf ? null : [];
+            let o = 0;
             for (;;) {
               const { done: finished, value } = await reader.read();
               if (finished) break;
               got += value.length; received += value.length; show();
-              chunks.push(value);
+              if (buf) buf.set(value, o); else chunks.push(value);
+              o += value.length;
             }
             if (len && got !== len) throw new Error(`short read for ${name} (${got} of ${len})`);
-            const buf = new Uint8Array(got || chunks.reduce((n, c) => n + c.length, 0));
-            let o = 0;
-            for (const c of chunks) { buf.set(c, o); o += c.length; }
+            if (!buf) {
+              buf = new Uint8Array(o);
+              let at = 0;
+              for (const c of chunks) { buf.set(c, at); at += c.length; }
+            }
             part.buf = buf;
             return;
           } catch (error) {
             received -= got;                             // don't leave this failed try's bytes in the total
-            if (error.fatal || attempt >= 5) { part.error = error; return; }
+            if (error.fatal || attempt >= 5) {
+              part.error = error.message.includes(name) ? error : new Error(`${name}: ${error.message}`);
+              return;
+            }
             await new Promise(resolve => setTimeout(resolve, Math.min(8000, 500 << attempt)));
           }
         }
@@ -10239,7 +10252,7 @@ createWasm().then(() => run());
     <div id="splash-box">
       <img id="splash-logo" alt="RocketWASM">
       <h1 id="splash-text">loading<span id="splash-dots"><span>.</span><span>.</span><span>.</span></span></h1>
-      <div id="splash-by"><span>port by</span><video muted loop autoplay playsinline preload="auto" aria-label="zay"></video></div>
+      <div id="splash-by"><span>port by</span><video muted loop playsinline preload="none" aria-label="zay"></video></div>
       <div id="splash-bar" role="progressbar" aria-label="Loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="splash-fill"></span></div>
       <div id="splash-details"><span id="splash-status">starting...</span><span id="splash-percent">0%</span></div>
     </div>`;
@@ -10349,6 +10362,7 @@ createWasm().then(() => run());
     if (startedAt) return;
     startedAt = performance.now();
     el.classList.add("on");
+    try { video.load(); } catch (e) {}
     video.play().catch(() => {});
     timer = setInterval(tick, 100);
     tick();
