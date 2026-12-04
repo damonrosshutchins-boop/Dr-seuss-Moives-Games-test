@@ -2,4 +2,110 @@
 /* Local change: leave cross-origin requests alone. Rewrapping every response below with
    new Response(...) drops its URL, and Firefox then rejects the bucket fetches with
    "NetworkError when attempting to fetch resource". Only documents need COOP/COEP. */
-let coepCredentialless=!1;"undefined"==typeof window?(self.addEventListener("install",(()=>self.skipWaiting())),self.addEventListener("activate",(e=>e.waitUntil(self.clients.claim()))),self.addEventListener("message",(e=>{e.data&&("deregister"===e.data.type?self.registration.unregister().then((()=>self.clients.matchAll())).then((e=>{e.forEach((e=>e.navigate(e.url)))})):"coepCredentialless"===e.data.type&&(coepCredentialless=e.data.value))})),self.addEventListener("fetch",(function(e){const o=e.request;if(new URL(o.url).origin!==self.location.origin)return;if("only-if-cached"===o.cache&&"same-origin"!==o.mode)return;const s=coepCredentialless&&"no-cors"===o.mode?new Request(o,{credentials:"omit"}):o;e.respondWith(fetch(s).then((e=>{if(0===e.status)return e;const o=new Headers(e.headers);return o.set("Cross-Origin-Embedder-Policy",coepCredentialless?"credentialless":"require-corp"),coepCredentialless||o.set("Cross-Origin-Resource-Policy","cross-origin"),o.set("Cross-Origin-Opener-Policy","same-origin"),new Response(e.body,{status:e.status,statusText:e.statusText,headers:o})})).catch((e=>console.error(e))))}))):(()=>{const e=window.sessionStorage.getItem("coiReloadedBySelf");window.sessionStorage.removeItem("coiReloadedBySelf");const o="coepdegrade"==e,s={shouldRegister:()=>!e,shouldDeregister:()=>!1,coepCredentialless:()=>!0,coepDegrade:()=>!0,doReload:()=>window.location.reload(),quiet:!1,...window.coi},r=navigator,t=r.serviceWorker&&r.serviceWorker.controller;t&&!window.crossOriginIsolated&&window.sessionStorage.setItem("coiCoepHasFailed","true");const i=window.sessionStorage.getItem("coiCoepHasFailed");if(t){const e=s.coepDegrade()&&!(o||window.crossOriginIsolated);r.serviceWorker.controller.postMessage({type:"coepCredentialless",value:!(e||i&&s.coepDegrade())&&s.coepCredentialless()}),e&&(!s.quiet&&console.log("Reloading page to degrade COEP."),window.sessionStorage.setItem("coiReloadedBySelf","coepdegrade"),s.doReload("coepdegrade")),s.shouldDeregister()&&r.serviceWorker.controller.postMessage({type:"deregister"})}!1===window.crossOriginIsolated&&s.shouldRegister()&&(window.isSecureContext?r.serviceWorker?r.serviceWorker.register(window.document.currentScript.src).then((e=>{!s.quiet&&console.log("COOP/COEP Service Worker registered",e.scope),e.addEventListener("updatefound",(()=>{!s.quiet&&console.log("Reloading page to make use of updated COOP/COEP Service Worker."),window.sessionStorage.setItem("coiReloadedBySelf","updatefound"),s.doReload()})),e.active&&!r.serviceWorker.controller&&(!s.quiet&&console.log("Reloading page to make use of COOP/COEP Service Worker."),window.sessionStorage.setItem("coiReloadedBySelf","notcontrolling"),s.doReload())}),(e=>{!s.quiet&&console.error("COOP/COEP Service Worker failed to register:",e)})):!s.quiet&&console.error("COOP/COEP Service Worker not registered, perhaps due to private mode."):!s.quiet&&console.log("COOP/COEP Service Worker not registered, a secure context is required."))})();
+"use strict";
+
+if (typeof window === "undefined") {
+  // Service worker: put COOP/COEP on same-origin responses so the page can use
+  // SharedArrayBuffer and wasm threads. Cross-origin responses pass through
+  // untouched; the local change above is required for the bucket.
+  let coepCredentialless = false;
+  self.addEventListener("install", () => self.skipWaiting());
+  self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+  self.addEventListener("message", (event) => {
+    if (!event.data) return;
+    if (event.data.type === "deregister") {
+      self.registration.unregister()
+        .then(() => self.clients.matchAll())
+        .then((clients) => clients.forEach((client) => client.navigate(client.url)));
+    } else if (event.data.type === "coepCredentialless") {
+      coepCredentialless = event.data.value;
+    }
+  });
+  self.addEventListener("fetch", (event) => {
+    const request = event.request;
+    if (new URL(request.url).origin !== self.location.origin) return;
+    if (request.cache === "only-if-cached" && request.mode !== "same-origin") return;
+    const outgoing = coepCredentialless && request.mode === "no-cors"
+      ? new Request(request, { credentials: "omit" })
+      : request;
+    event.respondWith(fetch(outgoing).then((response) => {
+      if (response.status === 0) return response;
+      const headers = new Headers(response.headers);
+      headers.set("Cross-Origin-Embedder-Policy", coepCredentialless ? "credentialless" : "require-corp");
+      if (!coepCredentialless) headers.set("Cross-Origin-Resource-Policy", "cross-origin");
+      headers.set("Cross-Origin-Opener-Policy", "same-origin");
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+    }).catch((error) => console.error(error)));
+  });
+} else {
+  // Page: reload once the service worker controls this page, not when it merely
+  // registers. The stock code reloaded on `updatefound`, before activation on
+  // Firefox and slow machines, so the reloaded page was still not isolated and
+  // the one-shot session marker stopped it from ever trying again.
+  const reloadedBySelf = window.sessionStorage.getItem("coiReloadedBySelf");
+  window.sessionStorage.removeItem("coiReloadedBySelf");
+  const coepDegradeMarker = reloadedBySelf === "coepdegrade";
+  const options = {
+    shouldRegister: () => !reloadedBySelf,
+    shouldDeregister: () => false,
+    coepCredentialless: () => true,
+    coepDegrade: () => true,
+    doReload: () => window.location.reload(),
+    quiet: false,
+    ...window.coi,
+  };
+  const worker = navigator.serviceWorker;
+  const controller = worker && worker.controller;
+  if (controller && !window.crossOriginIsolated) {
+    window.sessionStorage.setItem("coiCoepHasFailed", "true");
+  }
+  const coepHasFailed = window.sessionStorage.getItem("coiCoepHasFailed");
+  if (controller) {
+    const degrade = options.coepDegrade() && !(coepDegradeMarker || window.crossOriginIsolated);
+    controller.postMessage({
+      type: "coepCredentialless",
+      value: !(degrade || (coepHasFailed && options.coepDegrade())) && options.coepCredentialless(),
+    });
+    if (degrade) {
+      if (!options.quiet) console.log("Reloading page to degrade COEP.");
+      window.sessionStorage.setItem("coiReloadedBySelf", "coepdegrade");
+      options.doReload("coepdegrade");
+    }
+    if (options.shouldDeregister()) controller.postMessage({ type: "deregister" });
+  }
+  if (window.crossOriginIsolated === false && options.shouldRegister()) {
+    if (!window.isSecureContext) {
+      if (!options.quiet) console.log("COOP/COEP Service Worker not registered, a secure context is required.");
+    } else if (!worker) {
+      if (!options.quiet) console.error("COOP/COEP Service Worker not registered, perhaps due to private mode.");
+    } else {
+      const reloadWhenControlled = () => {
+        if (window.crossOriginIsolated || !worker.controller) return;
+        if (!options.quiet) console.log("Reloading page to make use of COOP/COEP Service Worker.");
+        window.sessionStorage.setItem("coiReloadedBySelf", "controlled");
+        options.doReload();
+      };
+      worker.register(window.document.currentScript.src).then((registration) => {
+        if (!options.quiet) console.log("COOP/COEP Service Worker registered", registration.scope);
+        if (worker.controller) reloadWhenControlled();
+        else worker.addEventListener("controllerchange", reloadWhenControlled, { once: true });
+        // If claim finished between registration and the listener above, `ready`
+        // plus a tick gives it one more chance without an endless reload loop.
+        worker.ready.then(() => setTimeout(reloadWhenControlled, 500));
+        registration.addEventListener("updatefound", () => {
+          const installing = registration.installing;
+          if (!installing) return;
+          installing.addEventListener("statechange", () => {
+            if (installing.state === "activated") reloadWhenControlled();
+          });
+        });
+      }, (error) => {
+        if (!options.quiet) console.error("COOP/COEP Service Worker failed to register:", error);
+      });
+    }
+  }
+}
