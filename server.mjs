@@ -1237,10 +1237,11 @@ app.use("/epoxy/",express.static(dirOf("@mercuryworkshop/epoxy-transport")));
 // search page and arcade both request them. They were only served by GitHub
 // Pages, so a local run logged a wall of 404s for images that are in the repo.
 app.use("/assets",express.static(path.join(process.cwd(),"assets")));
-// Rocket League is a single-file shell kept in games/, not in the frontend
-// entrypoint list above. Serving its directory lets `npm start` run the page
-// itself; its multi-gigabyte engine and data still come from the port's bucket.
-app.use("/games/rocket-legue",express.static(path.join(process.cwd(),"games","rocket-legue")));
+// The first-party game pages under games/ (Rocket League, Horizon and the
+// others with local:true cards) are published as-is, so serve the whole folder
+// in a local run. Rocket's multi-gigabyte engine and data still stream from the
+// port's public R2 bucket rather than from here.
+app.use("/games",express.static(path.join(process.cwd(),"games")));
 // Publish only the frontend entrypoints, not server source or configuration files.
 for (const file of ["index.html","library.js","proxy-client.js","proxy-headers.js","proxy-politeness.js","proxy-fallback.js","sw.js","calls.js","calls.css","glass.css","arctic-tokens.css","arctic.css","cloak.js","blob-cloak.js","seuss-search.html","search-client.js","ares.html"]) {
  const route=file==="index.html"?"/":"/"+file;

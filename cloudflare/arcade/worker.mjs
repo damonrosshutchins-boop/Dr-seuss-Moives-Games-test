@@ -2232,35 +2232,6 @@ const SITE_MIRRORS = {
     ].join("; "),
     ads: /$^/
   },
-  // Rocket League is a single-file build: its page and loading art are served
-  // here, while the engine and the game's own files stream from the port's
-  // public R2 bucket (named in connect-src). Its WebGPU build uses real wasm
-  // threads, so the mirror answers with COOP/COEP and the card opens it in its
-  // own tab: an iframe can never be cross-origin isolated.
-  rocketleague: {
-    root: "/approved-games/rocketleague",
-    origin: "https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/games/rocket-legue",
-    entry: "/",
-    isolation: true,
-    navPaths: [],
-    aliases: [],
-    hosts: [],
-    policy: [
-      "default-src 'self' data: blob: https:",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https:",
-      "style-src 'self' 'unsafe-inline' https:",
-      "img-src 'self' data: blob: https:",
-      "font-src 'self' data: https:",
-      "media-src 'self' data: blob: https:",
-      "connect-src 'self' data: blob: https:",
-      "frame-src 'self' blob: https:",
-      "worker-src 'self' blob:",
-      "base-uri 'self'",
-      "form-action 'self'",
-      "object-src 'none'"
-    ].join("; "),
-    ads: /$^/
-  },
   // YouShows is a Next.js film and TV catalogue. Its page, its chunks and its own
   // catalogue API come back through this origin; the TMDB art it renders and the
   // players it embeds are named in the policy, while the ad, consent and metric

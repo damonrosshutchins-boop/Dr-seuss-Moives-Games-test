@@ -244,9 +244,11 @@ artifact.
 
 The card names this site's own page (`./games/rocket-legue/index.html`) and opens
 it in a new tab (`newTab`, `needsIsolation`): an iframe cannot be cross-origin
-isolated, and the WebGPU build uses real wasm threads. `npm start` serves that
-directory from `server.mjs`, so the page also runs locally; GitHub Pages serves
-the same file live. `coi-serviceworker.js` supplies the COOP and COEP headers on
+isolated, and the WebGPU build uses real wasm threads. `HOST=127.0.0.1 npm start`
+serves the `games/` folder from `server.mjs`, so the page also runs locally;
+GitHub Pages serves the same file live. The local run serves the source page
+directly, so it does not carry the build's password gate. `coi-serviceworker.js`
+supplies the COOP and COEP headers on
 a host that does not send them. The WebGPU build needs `memory64` and JSPI;
 without a usable WebGPU adapter the page starts the cooperative WebGL 2 build,
 which also needs JSPI. It runs in Chrome or Edge 137 and later and shows its own
