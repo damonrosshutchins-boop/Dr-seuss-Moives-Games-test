@@ -64,6 +64,16 @@ if (typeof window === "undefined") {
     window.sessionStorage.setItem("coiCoepHasFailed", "true");
   }
   const coepHasFailed = window.sessionStorage.getItem("coiCoepHasFailed");
+  // One reload per page load, whichever path asks for it (degrade or first
+  // control). Without the shared flag a degrade reload falls through to the
+  // registration branch and can request a second reload.
+  let reloading = false;
+  const reloadOnce = (marker) => {
+    if (reloading) return;
+    reloading = true;
+    window.sessionStorage.setItem("coiReloadedBySelf", marker);
+    options.doReload();
+  };
   if (controller) {
     const degrade = options.coepDegrade() && !(coepDegradeMarker || window.crossOriginIsolated);
     controller.postMessage({
@@ -72,24 +82,20 @@ if (typeof window === "undefined") {
     });
     if (degrade) {
       if (!options.quiet) console.log("Reloading page to degrade COEP.");
-      window.sessionStorage.setItem("coiReloadedBySelf", "coepdegrade");
-      options.doReload("coepdegrade");
+      reloadOnce("coepdegrade");
     }
     if (options.shouldDeregister()) controller.postMessage({ type: "deregister" });
   }
-  if (window.crossOriginIsolated === false && options.shouldRegister()) {
+  if (!reloading && window.crossOriginIsolated === false && options.shouldRegister()) {
     if (!window.isSecureContext) {
       if (!options.quiet) console.log("COOP/COEP Service Worker not registered, a secure context is required.");
     } else if (!worker) {
       if (!options.quiet) console.error("COOP/COEP Service Worker not registered, perhaps due to private mode.");
     } else {
-      let reloading = false;
       const reloadWhenControlled = () => {
         if (reloading || window.crossOriginIsolated || !worker.controller) return;
-        reloading = true;
         if (!options.quiet) console.log("Reloading page to make use of COOP/COEP Service Worker.");
-        window.sessionStorage.setItem("coiReloadedBySelf", "controlled");
-        options.doReload();
+        reloadOnce("controlled");
       };
       worker.register(window.document.currentScript.src).then((registration) => {
         if (!options.quiet) console.log("COOP/COEP Service Worker registered", registration.scope);

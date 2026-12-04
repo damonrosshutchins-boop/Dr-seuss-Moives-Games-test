@@ -264,8 +264,9 @@ lighter profile: it renders at 85% of the device-pixel size (75% on a 4 GB or
 two-core machine), capped at 1920x1080, and CSS scales the canvas to the window.
 Desktop rendering is unchanged. `?lite=1` forces the profile, `?lite=0` disables
 it, and `?res=WxH` still chooses an exact internal resolution. The game reserves
-about 2 GB for its wasm memory, so 4 GB machines are tight; close other tabs, and
-8 GB is comfortable.
+about 2 GB for its wasm memory, so 8 GB is the practical minimum; a 4 GB machine
+may still be closed by ChromeOS, and the lighter profile only reduces its GPU
+work there.
 
 The page has no relay and no workers.dev host: its only remote address is the
 bucket above. Online play stays off, because the live PsyNet config needs a real
