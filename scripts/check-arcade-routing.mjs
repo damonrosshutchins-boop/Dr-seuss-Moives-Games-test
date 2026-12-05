@@ -391,6 +391,9 @@ if(!html.includes('id="callsCodeInput"')||!callsJs.includes("pendingAccessCode")
 if(!callsRoom.includes("setServerRank")||!callsJs.includes("callsSettingsRanks"))errors.push("server owners cannot manage member ranks");
 if(!callsRoom.includes("rankMentions")||!callsJs.includes("calls-msg-mentioned"))errors.push("Seuss Calls rank mentions are not wired");
 if(!callsRoom.includes("camera(member")||!callsRoom.includes("camera: Boolean"))errors.push("Seuss Calls camera presence is not relayed by the room");
+if(!html.includes('id="callsCameraFlip"')||!html.includes('id="callsMiniCameraFlip"'))errors.push("Seuss Calls front/back camera switches are missing");
+if(!callsJs.includes("switchCamera")||!callsJs.includes("cameraFacing")||!callsJs.includes("labeledCamera"))errors.push("Seuss Calls cannot switch between the front and back cameras");
+if(!/state\.voice\.cameraFacing\s*=\s*"user"/.test(callsJs))errors.push("Seuss Calls does not start each call on the selfie camera");
 if(!callsJs.includes("CONNECT_OPEN_MS"))errors.push("Seuss Calls has no websocket handshake timeout, so a stalled room can sit on Connecting…");
 if(/!state\.minimized\s*&&\s*overlay\.classList\.contains\("hidden"\)\)\s*return/.test(callsJs))errors.push("Seuss Calls stops reconnecting while the dock is closed");
 if(!callsJs.includes("diagnoseRoom")||!callsJs.includes("missing its Calls route"))errors.push("Seuss Calls does not explain a Worker without the Calls route");

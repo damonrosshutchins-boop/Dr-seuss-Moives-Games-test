@@ -309,8 +309,11 @@ way (80,000 iterations), and the server stores only the hashes.
   camera is off until the camera button is pressed, so joining never asks for
   camera access. On Chromebooks (ChromeOS) the camera request prefers the
   front/selfie camera (`facingMode: "user"`) and falls back to any available
-  camera if the hardware does not report a facing mode. Seuss Calls does not
-  record audio or video.
+  camera if the hardware does not report a facing mode. A 🔄 button in the voice
+  card and the minimised dock switches between the front and back cameras
+  without renegotiating the call; it appears once the browser reports more than
+  one camera, or while the count is unknown. Seuss Calls does not record audio
+  or video.
 - The lobby is styled under its own `#callsOverlay` id, so the site's Arctic,
   Glass and Classic themes cannot restyle it, and hidden controls stay hidden.
 - Production needs the Worker deployed: the Pages workflow does it on push when

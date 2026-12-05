@@ -84,6 +84,7 @@
     leaveVoice: $("callsLeaveVoice"),
     mic: $("callsMic"),
     camera: $("callsCamera"),
+    cameraFlip: $("callsCameraFlip"),
     deafen: $("callsDeafen"),
     members: $("callsMembers"),
     membersToggle: $("callsMembersToggle"),
@@ -100,6 +101,7 @@
     miniBadge: $("callsMiniBadge"),
     miniMic: $("callsMiniMic"),
     miniCamera: $("callsMiniCamera"),
+    miniCameraFlip: $("callsMiniCameraFlip"),
     miniLeave: $("callsMiniLeave"),
     miniClose: $("callsMiniClose"),
     expand: $("callsExpand"),
@@ -165,8 +167,11 @@
       stream: null,
       cameraOn: false,
       cameraPending: false,
+      cameraSwitching: false,
       cameraRequest: 0,
       cameraStream: null,
+      cameraFacing: "user",
+      cameraCount: 0,
       peers: new Map(),
       queues: new Map(),
       audio: new Map(),
@@ -1763,6 +1768,7 @@
     els.deafen.classList.toggle("active", state.voice.deafened);
     els.deafen.setAttribute("aria-pressed", String(state.voice.deafened));
     els.deafen.textContent = state.voice.deafened ? "🔇" : "🎧";
+    updateCameraFlip();
   }
 
   function connectionLabel() {
@@ -2012,6 +2018,7 @@
     els.miniCamera.setAttribute("aria-pressed", String(state.voice.cameraOn));
     els.miniCamera.title = state.voice.cameraOn ? "Turn off camera" : "Turn on camera";
     els.miniLeave.hidden = !state.voice.on;
+    updateCameraFlip();
     els.mini.querySelector(".calls-mini-dot").dataset.state = !state.connected ? "off" : state.voice.on ? "voice" : "ok";
   }
 
@@ -2305,32 +2312,122 @@
     }
   }
 
-  function cameraRequests() {
-    const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
+  // Word boundaries keep a back camera labelled "Surface Camera" from matching
+  // the front list just because its name contains "face".
+  const FRONT_CAMERA = /\bfront\b|\buser\b|selfie|\bface\b/i;
+  const BACK_CAMERA = /\bback\b|\brear\b|environment|\bworld\b/i;
+  const cameraSize = { width: { ideal: 1280 }, height: { ideal: 720 } };
+
+  function cameraRequests(facing) {
     const chromebook = /CrOS/i.test(navigator.userAgent || "");
-    // Chromebooks commonly expose both world and user cameras. Ask for the
-    // selfie camera exactly first, then relax the constraint for hardware that
-    // does not report a facing mode. A labeled front camera and only then any
-    // camera are tried after that.
+    // Chromebooks commonly expose both world and user cameras. The requested
+    // facing is asked for exactly first on a Chromebook and ideally elsewhere,
+    // then relaxed for hardware that does not report a facing mode. A manual
+    // front/back choice therefore always gets the camera it asked for before
+    // any fallback.
     return [
-      { audio: false, video: { ...size, facingMode: chromebook ? { exact: "user" } : { ideal: "user" } } },
-      { audio: false, video: { ...size, facingMode: "user" } }
+      { audio: false, video: { ...cameraSize, facingMode: chromebook ? { exact: facing } : { ideal: facing } } },
+      { audio: false, video: { ...cameraSize, facingMode: facing } }
     ];
   }
 
-  async function labeledFrontCamera() {
+  // What the browser actually opened, not just what was requested: some devices
+  // ignore facingMode and report nothing, which is why the labelled pass exists.
+  function cameraFacingOf(track) {
+    let settings = null;
+    try { settings = track && typeof track.getSettings === "function" ? track.getSettings() : null; } catch { settings = null; }
+    if (settings && (settings.facingMode === "user" || settings.facingMode === "environment")) return settings.facingMode;
+    const label = String(track && track.label || "");
+    if (FRONT_CAMERA.test(label)) return "user";
+    if (BACK_CAMERA.test(label)) return "environment";
+    return null;
+  }
+
+  async function labeledCamera(facing) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return null;
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
-      const front = devices.find(device => device.kind === "videoinput" && /front|user|selfie|face/i.test(device.label || ""));
-      if (!front) return null;
+      const pattern = facing === "environment" ? BACK_CAMERA : FRONT_CAMERA;
+      const device = devices.find(item => item.kind === "videoinput" && pattern.test(item.label || ""));
+      if (!device) return null;
       return await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { deviceId: { exact: front.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        video: { deviceId: { exact: device.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
       });
     } catch {
       return null;
     }
+  }
+
+  async function requestCameraStream(facing) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return null;
+    let stream = null;
+    for (const constraints of cameraRequests(facing)) {
+      try {
+        const candidate = await navigator.mediaDevices.getUserMedia(constraints);
+        const track = candidate.getVideoTracks()[0];
+        if (track && track.readyState === "live") {
+          stream = candidate;
+          break;
+        }
+        for (const item of candidate.getTracks()) item.stop();
+      } catch {
+        // Try the next, more relaxed camera constraint.
+      }
+    }
+    if (!stream) stream = await labeledCamera(facing);
+    const track = stream && stream.getVideoTracks()[0];
+    if (!track || track.readyState !== "live") {
+      if (stream) for (const item of stream.getTracks()) item.stop();
+      return null;
+    }
+    return stream;
+  }
+
+  async function refreshCameraCount() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      state.voice.cameraCount = devices.filter(item => item.kind === "videoinput").length;
+    } catch {
+      return;
+    }
+    renderVoiceCard();
+    updateMini();
+  }
+
+  function cameraFlipLabel() {
+    return state.voice.cameraFacing === "environment" ? "Switch to front camera" : "Switch to back camera";
+  }
+
+  function updateCameraFlip() {
+    // One camera needs no switch. An unknown count keeps the control available,
+    // because hardware that hides its facing mode often hides its device list
+    // labels too, and a manual choice is the point of the button.
+    const available = state.voice.on && state.voice.cameraOn && state.voice.cameraCount !== 1;
+    const label = cameraFlipLabel();
+    for (const button of [els.cameraFlip, els.miniCameraFlip]) {
+      if (!button) continue;
+      button.hidden = !available;
+      button.disabled = !available || state.voice.cameraSwitching;
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.setAttribute("aria-pressed", String(state.voice.cameraFacing === "environment"));
+    }
+  }
+
+  function cameraEnded(stream) {
+    return () => {
+      if (state.voice.cameraStream !== stream) return;
+      state.voice.cameraStream = null;
+      state.voice.cameraOn = false;
+      state.voice.cameraSwitching = false;
+      applyLocalCameraTrack();
+      if (state.voice.on) send({ t: "camera", on: false });
+      renderVoiceCard();
+      renderVoiceStage();
+      updateMini();
+    };
   }
 
   async function enableCamera() {
@@ -2341,20 +2438,9 @@
     state.voice.cameraPending = true;
     let stream = null;
     try {
-      for (const constraints of cameraRequests()) {
-        try {
-          const candidate = await navigator.mediaDevices.getUserMedia(constraints);
-          const candidateTrack = candidate.getVideoTracks()[0];
-          if (candidateTrack && candidateTrack.readyState === "live") {
-            stream = candidate;
-            break;
-          }
-          for (const item of candidate.getTracks()) item.stop();
-        } catch {
-          // Try the next, more relaxed camera constraint.
-        }
-      }
-      if (!stream) stream = await labeledFrontCamera();
+      stream = await requestCameraStream(state.voice.cameraFacing);
+      // Generic last resort only while turning the camera on: a flip must fail
+      // rather than silently reopen the camera it was asked to leave.
       if (!stream) {
         try {
           stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
@@ -2368,18 +2454,11 @@
         return false;
       }
       state.voice.cameraStream = stream;
-      track.addEventListener("ended", () => {
-        if (state.voice.cameraStream !== stream) return;
-        state.voice.cameraStream = null;
-        state.voice.cameraOn = false;
-        applyLocalCameraTrack();
-        if (state.voice.on) send({ t: "camera", on: false });
-        renderVoiceCard();
-        renderVoiceStage();
-        updateMini();
-      });
+      state.voice.cameraFacing = cameraFacingOf(track) || state.voice.cameraFacing;
+      track.addEventListener("ended", cameraEnded(stream));
       state.voice.cameraOn = true;
       applyLocalCameraTrack();
+      refreshCameraCount();
       return true;
     } finally {
       if (request === state.voice.cameraRequest) state.voice.cameraPending = false;
@@ -2398,6 +2477,7 @@
     const stream = state.voice.cameraStream;
     state.voice.cameraRequest += 1;
     state.voice.cameraPending = false;
+    state.voice.cameraSwitching = false;
     state.voice.cameraStream = null;
     state.voice.cameraOn = false;
     if (stream) for (const track of stream.getTracks()) track.stop();
@@ -2428,6 +2508,41 @@
     renderVoiceCard();
     renderVoiceStage();
     updateMini();
+  }
+
+  // Swap only the video track on every peer: the audio track and the existing
+  // transceivers stay in place, so switching cameras needs no renegotiation.
+  async function switchCamera() {
+    if (!state.voice.on || !state.voice.cameraOn || state.voice.cameraSwitching) return;
+    const next = state.voice.cameraFacing === "environment" ? "user" : "environment";
+    state.voice.cameraSwitching = true;
+    const request = ++state.voice.cameraRequest;
+    updateCameraFlip();
+    let stream = null;
+    try {
+      stream = await requestCameraStream(next);
+      if (!stream) {
+        notify(next === "environment" ? "No back camera answered. This device may only have the front one." : "No front camera answered. This device may only have the back one.", true);
+        return;
+      }
+      if (request !== state.voice.cameraRequest || !state.voice.on || !state.voice.cameraOn) {
+        for (const item of stream.getTracks()) item.stop();
+        return;
+      }
+      const previous = state.voice.cameraStream;
+      const track = stream.getVideoTracks()[0];
+      state.voice.cameraStream = stream;
+      state.voice.cameraFacing = cameraFacingOf(track) || next;
+      track.addEventListener("ended", cameraEnded(stream));
+      applyLocalCameraTrack();
+      if (previous) for (const item of previous.getTracks()) item.stop();
+      renderVoiceStage();
+      refreshCameraCount();
+    } finally {
+      if (request === state.voice.cameraRequest) state.voice.cameraSwitching = false;
+      renderVoiceCard();
+      updateMini();
+    }
   }
 
   async function joinVoice() {
@@ -2481,7 +2596,11 @@
     state.voice.muted = false;
     state.voice.cameraRequest += 1;
     state.voice.cameraPending = false;
+    state.voice.cameraSwitching = false;
     state.voice.cameraOn = false;
+    // The next join starts on the selfie camera again, the Chromebook default.
+    state.voice.cameraFacing = "user";
+    state.voice.cameraCount = 0;
     // Stop the microphone and camera even if the voice flag was already cleared
     // (for example a late getUserMedia stream after a kick).
     if (state.voice.stream) {
@@ -2667,6 +2786,8 @@
   els.leaveVoice.addEventListener("click", () => leaveVoice(true));
   els.mic.addEventListener("click", toggleMic);
   els.camera.addEventListener("click", toggleCamera);
+  if (els.cameraFlip) els.cameraFlip.addEventListener("click", switchCamera);
+  if (els.miniCameraFlip) els.miniCameraFlip.addEventListener("click", switchCamera);
   els.deafen.addEventListener("click", toggleDeafen);
   els.miniMic.addEventListener("click", toggleMic);
   els.miniCamera.addEventListener("click", toggleCamera);
