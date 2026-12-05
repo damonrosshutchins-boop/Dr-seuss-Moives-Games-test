@@ -2394,10 +2394,11 @@
     }
     if (!strict) return true;
     const detected = cameraFacingOf(track);
-    // A named facing is proof; otherwise a different device id is the evidence
-    // that this is the other physical camera. With no current id there is no
-    // difference to prove, so an unverifiable stream is refused.
-    return detected === facing || (Boolean(currentId) && videoDeviceId(track) !== currentId);
+    const id = videoDeviceId(track);
+    // A named facing is proof; otherwise two non-empty, different device ids
+    // are the evidence that this is the other physical camera. Anything less
+    // (no current id, or a candidate with no identity) is refused.
+    return detected === facing || (Boolean(currentId && id) && id !== currentId);
   }
 
   // strict is used after a flip: the stream must actually be the requested
