@@ -832,4 +832,99 @@ async function act(context, id, type, extra = {}) {
   console.log("reactions, typing and profiles: ok");
 }
 
+/* --------------------------------------------------- editing and deleting */
+{
+  const context = makeRoom();
+  const ada = await join(context, "ada", { name: "Ada", password: "ada-password", clientId: "client-ada" });
+  await join(context, "bo", { name: "Bo", password: "bo-password", clientId: "client-bo" });
+  assert.equal(ada.you.key, "ada", "the welcome payload identifies your own account key");
+
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "chat", text: "Original text", channel: "global" }));
+  const msg = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "chat").message.msg;
+  assert.equal(msg.from, "ada", "messages carry their author key");
+
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "edit", id: msg.id, channel: "global", text: "  Edited\n\n\ntext  " }));
+  const edit = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "messageEdit").message;
+  assert.equal(edit.text, "Edited\n\ntext", "the edit is cleaned and delivered");
+  assert.equal(edit.id, msg.id);
+  assert.ok(edit.editedAt > 0, "the edit records when it happened");
+  assert.equal(context.room.history.find(item => item.id === msg.id).text, "Edited\n\ntext", "the edit is stored");
+
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "edit", id: msg.id, channel: "global", text: "@admin look here" }));
+  assert.ok(context.outbox.find(entry => entry.id === "bo" && entry.message.t === "messageEdit").message.mentions.includes("admin"), "edits refresh rank mentions");
+
+  context.outbox.length = 0;
+  await context.room.handle("bo", JSON.stringify({ t: "edit", id: msg.id, channel: "global", text: "hijacked" }));
+  assert.equal(context.outbox.filter(entry => entry.message.t === "messageEdit").length, 0, "only the author can edit");
+  assert.equal(context.outbox.find(entry => entry.id === "bo" && entry.message.t === "error").message.message, "You can only edit your own messages.", "a rejected edit explains why");
+  assert.equal(context.room.history.find(item => item.id === msg.id).text, "@admin look here", "a rejected edit changes nothing");
+
+  context.room.members.get("ada").timeoutUntil = Date.now() + 60000;
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "edit", id: msg.id, channel: "global", text: "muted edit" }));
+  assert.equal(context.outbox.filter(entry => entry.message.t === "messageEdit").length, 0, "a muted author cannot edit");
+  context.room.members.get("ada").timeoutUntil = 0;
+
+  context.outbox.length = 0;
+  await context.room.handle("bo", JSON.stringify({ t: "delete", id: msg.id, channel: "global" }));
+  assert.equal(context.outbox.filter(entry => entry.message.t === "messageDelete").length, 0, "members cannot delete someone else's message");
+  assert.equal(context.outbox.find(entry => entry.id === "bo" && entry.message.t === "error").message.message, "You can only delete your own messages.");
+
+  await context.room.handle("ada", JSON.stringify({ t: "react", id: msg.id, channel: "global", emoji: "👍" }));
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "delete", id: msg.id, channel: "global" }));
+  const deleted = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "messageDelete").message;
+  assert.equal(deleted.id, msg.id, "the deletion reaches other members");
+  const stored = context.room.history.find(item => item.id === msg.id);
+  assert.equal(stored.deleted, true, "the message becomes a tombstone");
+  assert.equal(stored.text, "", "deleted text is wiped");
+  assert.deepEqual(stored.reactions, [], "deleted reactions are wiped");
+
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "edit", id: msg.id, channel: "global", text: "back" }));
+  await context.room.handle("bo", JSON.stringify({ t: "react", id: msg.id, channel: "global", emoji: "👍" }));
+  assert.equal(context.outbox.filter(entry => entry.message.t === "messageEdit" || entry.message.t === "reaction").length, 0, "a deleted message cannot be edited or reacted to");
+
+  const restored = makeRoom({ state: JSON.parse(JSON.stringify(context.room.snapshot())) });
+  const tombstone = restored.room.history.find(item => item.id === msg.id);
+  assert.equal(tombstone.deleted, true, "deletions survive a restart");
+  assert.equal(tombstone.text, "", "restored tombstones carry no text");
+
+  const second = makeRoom();
+  const admin = await join(second, "admin", { name: "Ann", password: ADMIN, clientId: "client-ann" });
+  await join(second, "member", { name: "Ben", password: "ben-password", clientId: "client-ben" });
+  assert.equal(admin.you.role, "admin");
+  second.outbox.length = 0;
+  await second.room.handle("member", JSON.stringify({ t: "chat", text: "Bye", channel: "global" }));
+  const memberMsg = second.outbox.find(entry => entry.id === "member" && entry.message.t === "chat").message.msg;
+  second.outbox.length = 0;
+  await second.room.handle("admin", JSON.stringify({ t: "delete", id: memberMsg.id, channel: "global" }));
+  const modDeleted = second.outbox.find(entry => entry.id === "member" && entry.message.t === "messageDelete").message;
+  assert.equal(modDeleted.by, "Ann", "an admin deletion names the moderator");
+  assert.equal(second.room.history.find(item => item.id === memberMsg.id).deletedBy, "Ann");
+
+  // A timed-out admin may clean up their own messages, but moderation waits.
+  second.outbox.length = 0;
+  await second.room.handle("admin", JSON.stringify({ t: "chat", text: "Admin note", channel: "global" }));
+  const adminMsg = second.outbox.find(entry => entry.id === "admin" && entry.message.t === "chat").message.msg;
+  second.room.members.get("admin").timeoutUntil = Date.now() + 60000;
+  second.outbox.length = 0;
+  await second.room.handle("admin", JSON.stringify({ t: "delete", id: adminMsg.id, channel: "global" }));
+  assert.ok(second.outbox.find(entry => entry.id === "admin" && entry.message.t === "messageDelete"), "a muted admin can still delete their own message");
+
+  second.outbox.length = 0;
+  await second.room.handle("member", JSON.stringify({ t: "chat", text: "Still here", channel: "global" }));
+  const lingering = second.outbox.find(entry => entry.id === "member" && entry.message.t === "chat").message.msg;
+  second.outbox.length = 0;
+  await second.room.handle("admin", JSON.stringify({ t: "delete", id: lingering.id, channel: "global" }));
+  assert.equal(second.outbox.filter(entry => entry.message.t === "messageDelete").length, 0, "a muted admin cannot delete other people's messages");
+  assert.match(second.outbox.find(entry => entry.id === "admin" && entry.message.t === "error").message.message, /muted/i);
+  second.room.members.get("admin").timeoutUntil = 0;
+
+  console.log("editing and deleting messages: ok");
+}
+
 console.log("Seuss Calls room tests passed.");

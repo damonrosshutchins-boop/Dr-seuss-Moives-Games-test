@@ -298,13 +298,18 @@ function cleanHistory(list, max) {
       from: String(message.from || ""),
       name: String(message.name).slice(0, CALLS_LIMITS.nameMax),
       role: message.role === "admin" ? "admin" : "member",
-      text: String(message.text).slice(0, CALLS_LIMITS.textMax),
-      mention: ["all", "owner", "admin", "member"].includes(message.mention) ? message.mention : "",
-      mentions: Array.isArray(message.mentions)
-        ? [...new Set(message.mentions.filter(rank => ["all", "owner", "admin", "member"].includes(rank)))]
-        : (["all", "owner", "admin", "member"].includes(message.mention) ? [message.mention] : []),
+      text: message.deleted === true ? "" : String(message.text).slice(0, CALLS_LIMITS.textMax),
+      mention: message.deleted === true ? "" : (["all", "owner", "admin", "member"].includes(message.mention) ? message.mention : ""),
+      mentions: message.deleted === true
+        ? []
+        : (Array.isArray(message.mentions)
+          ? [...new Set(message.mentions.filter(rank => ["all", "owner", "admin", "member"].includes(rank)))]
+          : (["all", "owner", "admin", "member"].includes(message.mention) ? [message.mention] : [])),
       ts: Number(message.ts) || Date.now(),
-      reactions: cleanReactions(message.reactions)
+      editedAt: Number(message.editedAt) || 0,
+      deleted: message.deleted === true,
+      deletedBy: message.deleted === true ? String(message.deletedBy || "").slice(0, CALLS_LIMITS.nameMax) : "",
+      reactions: message.deleted === true ? [] : cleanReactions(message.reactions)
     }));
 }
 
@@ -1574,6 +1579,7 @@ export class CallsRoom {
       t: "welcome",
       you: {
         id,
+        key: member.key,
         name: member.name,
         role: member.role,
         superadmin: Boolean(account.superadmin),
@@ -1627,6 +1633,8 @@ export class CallsRoom {
 
     switch (data.t) {
       case "chat": return this.chat(member, data.text, data.channel);
+      case "edit": return this.editMessage(member, data);
+      case "delete": return this.deleteMessage(member, data);
       case "announce": return this.announce(member, data.text);
       case "react": return this.react(member, data);
       case "typing": return this.typing(member, data.channel);
@@ -1715,6 +1723,78 @@ export class CallsRoom {
     return list.find(message => message.id === id) || null;
   }
 
+  // Authors edit their own text; nobody gets to rewrite someone else's words.
+  // The edit keeps the original timestamp, id and reactions, and records when it
+  // happened so every client can show Discord's "(edited)" marker.
+  editMessage(member, data) {
+    const server = this.currentServer(member);
+    if (!server) return;
+    const channel = this.channelById(server, String(data.channel || ""));
+    if (!channel || channel.kind !== "text") return;
+    if (!this.canSpeak(member)) return;
+    const message = this.messageById(server, channel.id, String(data.id || ""));
+    if (!message || message.deleted) return;
+    if (message.from !== member.key) {
+      this.send(member.id, { t: "error", message: "You can only edit your own messages." });
+      return;
+    }
+    const text = cleanText(data.text);
+    if (!text || text === message.text) return;
+    const mentions = rankMentions(text);
+    message.text = text;
+    message.mention = mentions[0] || "";
+    message.mentions = mentions;
+    message.editedAt = Date.now();
+    this.persist();
+    this.broadcastServer(server.id, {
+      t: "messageEdit",
+      channel: channel.id,
+      id: message.id,
+      text: message.text,
+      mention: message.mention,
+      mentions,
+      editedAt: message.editedAt
+    });
+  }
+
+  // Authors delete their own messages; server admins and owners may delete any
+  // message in their server. The text and reactions are wiped immediately, but
+  // the row stays as a tombstone so history does not silently change shape.
+  deleteMessage(member, data) {
+    const server = this.currentServer(member);
+    if (!server) return;
+    const channel = this.channelById(server, String(data.channel || ""));
+    if (!channel || channel.kind !== "text") return;
+    const message = this.messageById(server, channel.id, String(data.id || ""));
+    if (!message || message.deleted) return;
+    const own = message.from === member.key;
+    const canModerate = member.role === "admin" || member.role === "owner";
+    if (!own && !canModerate) {
+      this.send(member.id, { t: "error", message: "You can only delete your own messages." });
+      return;
+    }
+    // A muted admin may still clean up their own messages, but not moderate
+    // other people's while the timeout is running.
+    if (!own && member.timeoutUntil > Date.now()) {
+      this.send(member.id, { t: "error", message: "You are muted and cannot delete other people's messages right now." });
+      return;
+    }
+    message.deleted = true;
+    message.deletedBy = own ? "" : member.name;
+    message.text = "";
+    message.mention = "";
+    message.mentions = [];
+    message.reactions = [];
+    message.editedAt = 0;
+    this.persist();
+    this.broadcastServer(server.id, {
+      t: "messageDelete",
+      channel: channel.id,
+      id: message.id,
+      by: message.deletedBy
+    });
+  }
+
   // One reaction per person per emoji; clicking the same one removes it. Names
   // are public already, so the stored reaction list never carries account keys.
   react(member, data) {
@@ -1727,7 +1807,7 @@ export class CallsRoom {
     const emoji = REACTIONS.includes(data.emoji) ? data.emoji : "";
     if (!emoji) return;
     const message = this.messageById(server, channel.id, String(data.id || ""));
-    if (!message) return;
+    if (!message || message.deleted) return;
     const reactions = cleanReactions(message.reactions);
     let entry = reactions.find(item => item.emoji === emoji);
     if (!entry) {

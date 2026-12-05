@@ -318,6 +318,11 @@ way (80,000 iterations), and the server stores only the hashes.
   browser ignores `facingMode`. Seuss Calls does not record audio or video.
 - Hover a message and press ＋ to add one of six reactions; counts and your own
   highlight update for everyone, and reactions are stored with the history.
+- Hover your own message for ✎ and 🗑. Edits happen inline (Enter saves, Escape
+  cancels) and keep the message's place and reactions, with an "(edited)" marker.
+  Authors can delete their own messages; server admins and owners can delete any
+  message in their server. Deleted text and reactions are wiped before the
+  tombstone is stored, so a restart never brings them back.
 - The composer shows "X is typing…" for the current text channel. Typing is
   throttled server-side, never stored, and only sent to other members.
 - 🎨 in the account card opens **My profile**: an accent colour and a

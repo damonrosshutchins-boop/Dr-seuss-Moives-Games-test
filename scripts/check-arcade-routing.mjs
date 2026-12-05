@@ -397,6 +397,9 @@ if(!html.includes('id="callsProfileDialog"')||!html.includes('id="callsTyping"')
 if(!callsJs.includes("renderReactions")||!callsJs.includes("toggleReaction")||!callsJs.includes("renderTyping")||!callsJs.includes("PROFILE_COLORS"))errors.push("Seuss Calls reactions, typing and profile are not wired");
 if(!callsRoom.includes("cleanReactions")||!callsRoom.includes("setProfile(member")||!callsRoom.includes("typing(member"))errors.push("Seuss Calls room does not relay reactions, typing and profiles");
 if(!callsCss.includes(".calls-reactions")||!callsCss.includes(".calls-react-picker")||!callsCss.includes(".calls-color-list"))errors.push("Seuss Calls reactions or profile styles are missing");
+if(!callsJs.includes("messageEdit")||!callsJs.includes("messageDelete")||!callsJs.includes("openMessageEditor")||!callsJs.includes("confirmDeleteMessage"))errors.push("Seuss Calls message editing and deletion are not wired");
+if(!callsRoom.includes("editMessage(member")||!callsRoom.includes("deleteMessage(member")||!callsRoom.includes("editedAt"))errors.push("Seuss Calls room does not persist edits and deletions");
+if(!callsCss.includes(".calls-edit-input")||!callsCss.includes(".calls-msg-deleted-text")||!callsCss.includes(".calls-msg-action"))errors.push("Seuss Calls edit/delete styles are missing");
 if(!callsJs.includes("switchCamera")||!callsJs.includes("cameraFacing")||!callsJs.includes("deviceCamera"))errors.push("Seuss Calls cannot switch between the front and back cameras");
 if(!callsJs.includes("usableCamera")||!callsJs.includes("videoDeviceId")||!callsJs.includes("strict: true"))errors.push("Seuss Calls does not verify that a camera flip changed the camera");
 if(!/state\.voice\.cameraFacing\s*=\s*"user"/.test(callsJs))errors.push("Seuss Calls does not start each call on the selfie camera");

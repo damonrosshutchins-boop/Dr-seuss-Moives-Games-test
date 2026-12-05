@@ -85,14 +85,14 @@
   display: flex;
   align-items: stretch;
   justify-content: stretch;
-  width: 100vw;
+  width: 100%;
   height: 100vh;
   padding: 0;
   background: #0b0d12;
 }
 
 #callsOverlay.calls-in-popup .calls-app {
-  width: 100vw !important;
+  width: 100% !important;
   height: 100vh !important;
   max-width: none;
   max-height: none;
@@ -608,6 +608,11 @@ body.calls-no-select {
   align-items: baseline;
   gap: 8px;
   grid-column: 2;
+  padding-right: 44px;
+}
+
+#callsOverlay .calls-msg-controls header {
+  padding-right: 102px;
 }
 
 #callsOverlay .calls-msg header b {
@@ -1620,7 +1625,7 @@ body.calls-no-select {
 
 @media (max-width: 640px) {
   #callsOverlay .calls-app {
-    width: 100vw !important;
+    width: 100% !important;
     height: 100vh !important;
     height: 100dvh !important;
     left: 0 !important;
@@ -2116,7 +2121,7 @@ body.calls-no-select {
 #callsOverlay .calls-msg-actions {
   position: absolute;
   top: 3px;
-  right: 10px;
+  right: 16px;
   z-index: 1;
   display: flex;
   gap: 4px;
@@ -2125,9 +2130,13 @@ body.calls-no-select {
 }
 
 /* Grouped messages have no header, so keep their first line clear of the
-   floating add control (visible by default on touch screens). */
+   floating controls (visible by default on touch screens). */
 #callsOverlay .calls-msg-compact {
-  padding-right: 42px;
+  padding-right: 44px;
+}
+
+#callsOverlay .calls-msg-compact.calls-msg-controls {
+  padding-right: 102px;
 }
 
 #callsOverlay .calls-msg:hover .calls-msg-actions,
@@ -2139,6 +2148,96 @@ body.calls-no-select {
   #callsOverlay .calls-msg-actions {
     opacity: 0.72;
   }
+}
+
+#callsOverlay .calls-msg-action {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #3f4147;
+  border-radius: 8px;
+  background: #2b2d31;
+  color: #b5bac1;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-msg-action:hover {
+  border-color: #5865f2;
+  color: #fff;
+}
+
+#callsOverlay .calls-msg-action-danger:hover {
+  border-color: #da373c;
+  background: rgba(218, 55, 60, 0.18);
+  color: #ffb3b5;
+}
+
+#callsOverlay .calls-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  grid-column: 2;
+  margin-top: 3px;
+}
+
+#callsOverlay .calls-edit-input {
+  width: 100%;
+  min-height: 38px;
+  max-height: 160px;
+  padding: 7px 9px;
+  border: 1px solid #5865f2;
+  border-radius: 6px;
+  background: #1e1f22;
+  color: #f2f3f5;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+#callsOverlay .calls-edit-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#callsOverlay .calls-edit-save,
+#callsOverlay .calls-edit-cancel {
+  padding: 3px 9px;
+  border: 1px solid #3f4147;
+  border-radius: 6px;
+  background: #2b2d31;
+  color: #dbdee1;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-edit-save {
+  border-color: #5865f2;
+  background: #5865f2;
+  color: #fff;
+}
+
+#callsOverlay .calls-edit-hint {
+  margin-left: auto;
+  color: #949ba4;
+  font-size: 11px;
+}
+
+#callsOverlay .calls-msg-deleted-text {
+  color: #949ba4;
+  font-style: italic;
+}
+
+#callsOverlay .calls-msg-edited {
+  margin-left: 3px;
+  color: #949ba4;
+  font-size: 10px;
+  font-style: italic;
 }
 
 #callsOverlay .calls-reaction {
@@ -2349,4 +2448,51 @@ body.calls-no-select {
 #callsOverlay .calls-avatar,
 #callsOverlay .calls-voice-user-avatar {
   box-shadow: inset 0 0 0 2px var(--avatar-color, transparent);
+}
+
+/* Narrow screens pad messages by 10px, so pull the hover controls in too. */
+@media (max-width: 640px) {
+  #callsOverlay .calls-msg-actions {
+    right: 10px;
+  }
+
+  #callsOverlay .calls-msg header {
+    padding-right: 38px;
+  }
+
+  #callsOverlay .calls-msg-controls header {
+    padding-right: 96px;
+  }
+
+  #callsOverlay .calls-msg-compact {
+    padding-right: 38px;
+  }
+
+  #callsOverlay .calls-msg-compact.calls-msg-controls {
+    padding-right: 96px;
+  }
+}
+
+/* width:100% plus padding and a border overflows the dialog or message column. */
+#callsOverlay .calls-profile-input,
+#callsOverlay .calls-edit-input {
+  box-sizing: border-box;
+}
+
+/* While editing, give the form the whole message width instead of the strip
+   reserved for the hover controls. The header keeps its own clearance. */
+#callsOverlay .calls-msg.calls-msg-editing {
+  padding-right: 16px;
+}
+
+@media (max-width: 640px) {
+  #callsOverlay .calls-msg.calls-msg-editing {
+    padding-right: 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  #callsOverlay .calls-edit-hint {
+    display: none;
+  }
 }

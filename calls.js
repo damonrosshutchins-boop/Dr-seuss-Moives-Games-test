@@ -705,6 +705,42 @@
         updateReactionRow({ id: String(data.id || ""), reactions }, channel);
         break;
       }
+      case "messageEdit": {
+        const channel = String(data.channel || "");
+        const history = state.histories[channel];
+        const message = Array.isArray(history) ? history.find(item => item.id === data.id) : null;
+        if (message) {
+          message.text = String(data.text || "");
+          message.mention = String(data.mention || "");
+          message.mentions = Array.isArray(data.mentions) ? data.mentions : [];
+          message.editedAt = Number(data.editedAt) || Date.now();
+        }
+        applyEditedMessage(message || {
+          id: data.id,
+          text: String(data.text || ""),
+          mention: String(data.mention || ""),
+          mentions: Array.isArray(data.mentions) ? data.mentions : [],
+          editedAt: Number(data.editedAt) || Date.now()
+        }, channel);
+        break;
+      }
+      case "messageDelete": {
+        const channel = String(data.channel || "");
+        const history = state.histories[channel];
+        const message = Array.isArray(history) ? history.find(item => item.id === data.id) : null;
+        const deletedBy = String(data.by || "");
+        if (message) {
+          message.deleted = true;
+          message.deletedBy = deletedBy;
+          message.text = "";
+          message.mention = "";
+          message.mentions = [];
+          message.reactions = [];
+          message.editedAt = 0;
+        }
+        applyDeletedMessage(message || { id: data.id, deletedBy }, channel);
+        break;
+      }
       case "typing": {
         if (String(data.channel || "") !== state.view) break;
         const name = String(data.name || "");
@@ -1042,6 +1078,7 @@
     hideGate();
     if (!els.screen.classList.contains("hidden")) return;
     closeReactionPicker();
+    closeMessageEditor();
     state.minimized = true;
     state.unread = 0;
     renderTyping();
@@ -1502,6 +1539,7 @@
     hideScreen();
     closeModMenu();
     closeReactionPicker();
+    closeMessageEditor();
     closeProfile();
     // The saved name and session token stay, so reopening does not ask again.
     state.me = null;
@@ -2007,6 +2045,7 @@
 
   function renderHistory(history) {
     closeReactionPicker();
+    closeMessageEditor();
     els.messages.replaceChildren();
     state.lastGroup = null;
     for (const message of history) appendMessage(message, true);
@@ -2014,7 +2053,7 @@
   }
 
   function messageMentionsMe(message) {
-    if (!message) return false;
+    if (!message || message.deleted) return false;
     const ranks = Array.isArray(message.mentions) && message.mentions.length
       ? message.mentions
       : (message.mention ? [message.mention] : []);
@@ -2033,8 +2072,9 @@
     const compact = state.lastGroup && state.lastGroup.from === message.from && time - state.lastGroup.ts < 5 * 60 * 1000;
     state.lastGroup = { from: message.from, ts: time };
 
+    const deleted = message.deleted === true;
     const row = document.createElement("article");
-    row.className = "calls-msg" + (compact ? " calls-msg-compact" : "") + (messageMentionsMe(message) ? " calls-msg-mentioned" : "");
+    row.className = "calls-msg" + (compact ? " calls-msg-compact" : "") + (deleted ? " calls-msg-deleted" : "") + (messageMentionsMe(message) ? " calls-msg-mentioned" : "");
     row.dataset.messageId = message.id || "";
     if (message.mention) row.dataset.mention = message.mention;
     row.dataset.role = message.role === "admin" || message.role === "owner" ? "admin" : "member";
@@ -2061,7 +2101,13 @@
       row.append(avatar, head);
     }
     const text = document.createElement("p");
-    text.textContent = message.text;
+    if (deleted) {
+      text.className = "calls-msg-deleted-text";
+      text.textContent = "Message deleted" + (message.deletedBy ? " by " + message.deletedBy : "");
+      text.title = message.deletedBy ? "Deleted by " + message.deletedBy : "This message was deleted";
+    } else {
+      text.textContent = message.text;
+    }
     if (compact) {
       const stamp = document.createElement("time");
       stamp.className = "calls-msg-hover-time";
@@ -2070,16 +2116,19 @@
       row.append(stamp);
     }
     row.append(text);
-    const reactions = document.createElement("div");
-    reactions.className = "calls-reactions";
-    reactions.hidden = true;
-    row.append(reactions);
-    renderReactions(reactions, message);
-    // The add control floats at the message corner so an empty reaction row does
-    // not reserve 26px of height on every message.
+    if (!deleted) {
+      const reactions = document.createElement("div");
+      reactions.className = "calls-reactions";
+      reactions.hidden = true;
+      row.append(reactions);
+      renderReactions(reactions, message);
+    }
+    // The add/edit/delete controls float at the message corner so an empty
+    // reaction row does not reserve height. The message header and grouped rows
+    // reserve a matching strip on the right so text never runs underneath.
     const actions = document.createElement("div");
     actions.className = "calls-msg-actions";
-    if (state.connected && message.id) {
+    if (!deleted && state.connected && message.id) {
       const add = document.createElement("button");
       add.type = "button";
       add.className = "calls-reaction-add";
@@ -2091,8 +2140,21 @@
         openReactionPicker(add, message);
       });
       actions.append(add);
+      const mine = isMine(message);
+      if (mine && !isTimedOut()) {
+        actions.append(messageAction("calls-msg-action", "✎", "Edit message", button => {
+          openMessageEditor(message, message.channel || state.view, button);
+        }));
+      }
+      if (mine || isAdmin()) {
+        actions.append(messageAction("calls-msg-action calls-msg-action-danger", "🗑", "Delete message", () => {
+          confirmDeleteMessage(message, message.channel || state.view);
+        }));
+      }
+      if (actions.childElementCount > 1) row.classList.add("calls-msg-controls");
     }
     row.append(actions);
+    if (message.editedAt && !deleted) markEdited(row, message.editedAt);
     els.messages.append(row);
     if (!quiet) scrollToBottom(false);
   }
@@ -2146,6 +2208,174 @@
     }
   }
 
+  function isMine(message) {
+    return Boolean(message && state.me && state.me.key && message.from === state.me.key);
+  }
+
+  function findMessageRow(id) {
+    for (const row of els.messages.querySelectorAll(".calls-msg")) {
+      if (row.dataset.messageId === id) return row;
+    }
+    return null;
+  }
+
+  function markEdited(row, editedAt) {
+    if (!row || !editedAt) return;
+    let marker;
+    if (row.classList.contains("calls-msg-compact")) {
+      // A grouped row has no visible timestamp, so an "(edited)" mark inside
+      // the hover-only time would never be seen.
+      const text = row.querySelector("p");
+      if (!text) return;
+      marker = text.querySelector(".calls-msg-edited");
+      if (!marker) {
+        marker = document.createElement("span");
+        marker.className = "calls-msg-edited";
+        text.append(" ", marker);
+      }
+    } else {
+      const stamp = row.querySelector("header time");
+      if (!stamp) return;
+      marker = stamp.querySelector(".calls-msg-edited");
+      if (!marker) {
+        marker = document.createElement("span");
+        marker.className = "calls-msg-edited";
+        stamp.append(marker);
+      }
+    }
+    marker.textContent = "(edited)";
+    marker.title = "Edited " + new Date(editedAt).toLocaleString([], {
+      month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: !state.prefs.clock24
+    });
+  }
+
+  let messageEditor = null;
+
+  function closeMessageEditor(restoreFocus) {
+    if (!messageEditor) return;
+    const editor = messageEditor;
+    messageEditor = null;
+    editor.form.remove();
+    if (editor.text) editor.text.hidden = false;
+    if (editor.row && editor.row.isConnected) editor.row.classList.remove("calls-msg-editing");
+    if (restoreFocus && editor.anchor && editor.anchor.isConnected) editor.anchor.focus({ preventScroll: true });
+  }
+
+  function messageAction(className, glyph, title, onClick) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.textContent = glyph;
+    button.title = title;
+    button.setAttribute("aria-label", title);
+    button.addEventListener("click", event => {
+      event.stopPropagation();
+      onClick(button);
+    });
+    return button;
+  }
+
+  function openMessageEditor(message, channel, anchor) {
+    if (!message || !message.id || message.deleted || !state.connected) return;
+    closeReactionPicker();
+    closeMessageEditor();
+    const row = findMessageRow(message.id);
+    const text = row && row.querySelector("p");
+    if (!row || !text) return;
+    const form = document.createElement("form");
+    form.className = "calls-edit";
+    const input = document.createElement("textarea");
+    input.className = "calls-edit-input";
+    input.maxLength = els.input.maxLength > 0 ? els.input.maxLength : 500;
+    input.rows = 2;
+    input.value = message.text;
+    input.setAttribute("aria-label", "Edit message");
+    const bar = document.createElement("div");
+    bar.className = "calls-edit-bar";
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.className = "calls-edit-save";
+    save.textContent = "Save";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "calls-edit-cancel";
+    cancel.textContent = "Cancel";
+    const hint = document.createElement("small");
+    hint.className = "calls-edit-hint";
+    hint.textContent = "Enter to save · Esc to cancel";
+    bar.append(save, cancel, hint);
+    form.append(input, bar);
+    text.hidden = true;
+    text.after(form);
+    row.classList.add("calls-msg-editing");
+    messageEditor = { id: message.id, form, text, anchor, row };
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const value = input.value.trim();
+      if (!value) {
+        input.focus();
+        return;
+      }
+      if (value !== message.text) send({ t: "edit", id: message.id, channel, text: value });
+      closeMessageEditor(true);
+    });
+    cancel.addEventListener("click", () => closeMessageEditor(true));
+    input.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeMessageEditor(true);
+      } else if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  function confirmDeleteMessage(message, channel) {
+    if (!message || !message.id || message.deleted) return;
+    const question = isMine(message) ? "Delete this message?" : "Delete " + message.name + "'s message?";
+    if (!window.confirm(question)) return;
+    closeReactionPicker();
+    closeMessageEditor();
+    send({ t: "delete", id: message.id, channel });
+  }
+
+  function applyEditedMessage(message, channel) {
+    if (!message) return;
+    if (messageEditor && messageEditor.id === message.id) closeMessageEditor();
+    if (channel !== state.view) return;
+    const row = findMessageRow(message.id);
+    if (!row) return;
+    const text = row.querySelector("p");
+    if (text) text.textContent = message.text;
+    row.classList.toggle("calls-msg-mentioned", messageMentionsMe(message));
+    if (message.mention) row.dataset.mention = message.mention;
+    else delete row.dataset.mention;
+    markEdited(row, message.editedAt);
+  }
+
+  function applyDeletedMessage(message, channel) {
+    if (!message) return;
+    if (messageEditor && messageEditor.id === message.id) closeMessageEditor();
+    if (channel !== state.view) return;
+    const row = findMessageRow(message.id);
+    if (!row) return;
+    row.classList.add("calls-msg-deleted");
+    row.classList.remove("calls-msg-mentioned", "calls-msg-controls");
+    delete row.dataset.mention;
+    for (const node of row.querySelectorAll(".calls-msg-actions, .calls-reactions")) node.remove();
+    const text = row.querySelector("p");
+    if (text) {
+      text.hidden = false;
+      text.className = "calls-msg-deleted-text";
+      text.textContent = "Message deleted" + (message.deletedBy ? " by " + message.deletedBy : "");
+      text.title = message.deletedBy ? "Deleted by " + message.deletedBy : "This message was deleted";
+    }
+  }
+
   function toggleReaction(message, emoji) {
     if (!state.connected) {
       notify("Connect to Seuss Calls to react to messages.", true);
@@ -2162,6 +2392,7 @@
 
   function openReactionPicker(anchor, message) {
     closeReactionPicker();
+    closeMessageEditor();
     if (!message || !message.id) return;
     const picker = document.createElement("div");
     picker.className = "calls-react-picker";
@@ -3057,6 +3288,7 @@
     state.view = channel ? channel.id : (channels.find(item => item.kind === "text") || LOBBY_CHANNELS[0]).id;
     const active = currentChannel();
     closeReactionPicker();
+    closeMessageEditor();
     state.typing.clear();
     renderTyping();
     if (active && active.kind === "text") {
@@ -3767,6 +3999,10 @@
 
   function handleEscapeKey(event, dockOnDismiss) {
     if (event.key !== "Escape") return;
+    if (messageEditor) {
+      closeMessageEditor(true);
+      return;
+    }
     if (reactionPicker) {
       closeReactionPicker(true);
       return;
