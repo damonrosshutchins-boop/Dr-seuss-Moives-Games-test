@@ -2541,18 +2541,14 @@ body.calls-no-select {
   display: none;
 }
 
-#callsOverlay .calls-mobile-role {
-  display: none;
-}
-
 @media (max-width: 640px) {
   #callsOverlay .calls-mobile-servers {
     display: block;
     width: 100%;
     max-width: 100%;
-    height: 24px;
+    height: 36px;
     margin-top: 3px;
-    padding: 0 4px;
+    padding: 0 6px;
     border: 1px solid #3b3d44;
     border-radius: 6px;
     background: #1e1f22;
@@ -2560,16 +2556,6 @@ body.calls-no-select {
     font-size: 11px;
   }
 
-  #callsOverlay .calls-mobile-role:not([hidden]) {
-    display: inline-block;
-    flex: none;
-    margin-left: auto;
-  }
-
-  #callsOverlay .calls-mobile-role {
-    font-size: 9px;
-    letter-spacing: .02em;
-  }
 }
 
 
@@ -2593,11 +2579,36 @@ body.calls-no-select {
     min-width: 0;
   }
 
+  #callsOverlay .calls-me-copy {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  #callsOverlay .calls-me-copy > small {
+    display: none;
+  }
+
+  #callsOverlay .calls-me-copy .calls-role-badge:not([hidden]) {
+    display: inline-block;
+  }
+
   #callsOverlay .calls-channels {
     flex: 1 1 100%;
     order: 3;
     overflow-x: auto;
     padding-bottom: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: #3b3d44 transparent;
+  }
+
+  #callsOverlay .calls-channels::-webkit-scrollbar {
+    height: 4px;
+  }
+
+  #callsOverlay .calls-channels::-webkit-scrollbar-thumb {
+    border-radius: 2px;
+    background: #3b3d44;
   }
 
   #callsOverlay .calls-me {

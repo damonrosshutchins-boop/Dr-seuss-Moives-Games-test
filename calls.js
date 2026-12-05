@@ -59,7 +59,6 @@
     meAvatar: $("callsMeAvatar"),
     meName: $("callsMeName"),
     meRole: $("callsMeRole"),
-    mobileRole: $("callsMobileRole"),
     mobileServers: $("callsMobileServers"),
     meState: $("callsMeState"),
     signOut: $("callsSignOut"),
@@ -1616,9 +1615,8 @@
     els.meAvatar.textContent = state.name ? initials(state.name) : "?";
     els.meAvatar.style.setProperty("--avatar-hue", hueFor(state.name || "?"));
     els.meRole.hidden = !isAdmin() && !state.superadmin;
-    els.meRole.textContent = isOwner() ? "OWNER" : state.headDev ? "HEAD DEV" : state.superadmin ? "SUPER" : "ADMIN";
+    els.meRole.textContent = state.headDev ? "HEAD DEV" : isOwner() ? "OWNER" : state.superadmin ? "SUPER" : "ADMIN";
     els.meRole.title = state.headDev ? "Head developer" : state.superadmin ? "Global superadmin" : "Admin";
-    if (els.mobileRole) els.mobileRole.hidden = !state.headDev;
     const activity = state.blocked || (isTimedOut() ? "Muted by admin" : state.connected ? "Online" : state.name || state.token ? (state.retry < 3 ? "Connecting…" : "Offline") : "Offline");
     els.meState.textContent = activity;
     els.meState.dataset.state = state.connected && !isTimedOut() ? "ok" : "off";
@@ -4004,10 +4002,10 @@
         const name = document.createElement("b");
         name.textContent = member.name;
         const note = document.createElement("small");
-        note.textContent = member.role === "owner"
-          ? " server owner"
-          : member.headDev
-            ? " head developer"
+        note.textContent = member.headDev
+          ? " head developer"
+          : member.role === "owner"
+            ? " server owner"
             : member.superadmin
               ? " site superadmin"
             : member.globalAdmin

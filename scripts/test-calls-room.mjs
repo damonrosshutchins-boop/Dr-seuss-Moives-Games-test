@@ -403,6 +403,16 @@ async function act(context, id, type, extra = {}) {
   const headDevKey = Object.values(context.room.accounts).find(account => account.name === "Dross").key;
   assert.ok(!context.room.servers[serverId].members[headDevKey], "global Head Dev access is not persisted as a server membership");
 
+  // A Head Dev can still own a server. Keep the Head Dev identity visible in
+  // that case instead of letting the owner label replace it.
+  context.outbox.length = 0;
+  await context.room.handle("hd-tab", JSON.stringify({ t: "createServer", name: "Head Dev Owned", visibility: "private" }));
+  const owned = context.outbox.find(entry => entry.message.t === "serverCreated");
+  assert.ok(owned, "a Head Dev can create a server");
+  const ownedTab = await join(context, "hd-own", { token: headDev.you.token, serverId: owned.message.server.id, clientId: "client-hd-owned" });
+  assert.equal(ownedTab.you.headDev, true);
+  assert.equal(ownedTab.you.role, "owner", "a Head Dev still owns servers it creates");
+
   const ownerMessage = await act(context, "hd-owner-tab", "chat", { text: "Owner-only note", channel: "general" });
   context.outbox.length = 0;
   await context.room.handle("hd-tab", JSON.stringify({ t: "delete", id: ownerMessage.msg.id, channel: "general" }));
