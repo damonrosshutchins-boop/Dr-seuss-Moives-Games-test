@@ -2124,6 +2124,12 @@ body.calls-no-select {
   transition: opacity 0.12s ease;
 }
 
+/* Grouped messages have no header, so keep their first line clear of the
+   floating add control (visible by default on touch screens). */
+#callsOverlay .calls-msg-compact {
+  padding-right: 42px;
+}
+
 #callsOverlay .calls-msg:hover .calls-msg-actions,
 #callsOverlay .calls-msg-actions:focus-within {
   opacity: 1;

@@ -2099,8 +2099,9 @@
 
   let reactionPicker = null;
   let pickerCleanup = null;
+  let pickerAnchor = null;
 
-  function closeReactionPicker() {
+  function closeReactionPicker(restoreFocus) {
     if (reactionPicker) reactionPicker.remove();
     reactionPicker = null;
     if (pickerCleanup) {
@@ -2108,6 +2109,9 @@
       pickerCleanup = null;
       cleanup();
     }
+    const anchor = pickerAnchor;
+    pickerAnchor = null;
+    if (restoreFocus && anchor && anchor.isConnected) anchor.focus({ preventScroll: true });
   }
 
   function renderReactions(container, message) {
@@ -2171,12 +2175,13 @@
       button.title = "React with " + emoji;
       button.addEventListener("click", () => {
         toggleReaction(message, emoji);
-        closeReactionPicker();
+        closeReactionPicker(true);
       });
       picker.append(button);
     }
     overlay.append(picker);
     reactionPicker = picker;
+    pickerAnchor = anchor;
     const ownerDocument = picker.ownerDocument || document;
     const ownerWindow = ownerDocument.defaultView || window;
     const rect = anchor.getBoundingClientRect();
@@ -2189,7 +2194,12 @@
       if (reactionPicker && !reactionPicker.contains(event.target)) closeReactionPicker();
     };
     const onKey = event => {
-      if (event.key === "Escape") closeReactionPicker();
+      if (event.key !== "Escape") return;
+      // Capture-phase handling stops the page's Escape handler from minimizing
+      // the whole panel after the picker has already closed.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeReactionPicker(true);
     };
     ownerDocument.addEventListener("pointerdown", onPointer, true);
     ownerDocument.addEventListener("keydown", onKey, true);
@@ -3758,7 +3768,7 @@
   function handleEscapeKey(event, dockOnDismiss) {
     if (event.key !== "Escape") return;
     if (reactionPicker) {
-      closeReactionPicker();
+      closeReactionPicker(true);
       return;
     }
     if (!els.profileDialog.classList.contains("hidden")) {
