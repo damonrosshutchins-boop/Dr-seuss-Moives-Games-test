@@ -210,7 +210,9 @@ The **PiP** button toggles Document Picture-in-Picture on Chrome/Edge desktop
 builds that support it, which keeps Seuss Calls above other tabs. Electron is
 excluded because its advertised PiP API can throw and unload the opener; it and
 other browsers keep the same-origin popup. **Dock** moves the lobby back into the
-page and closes either kind of floating window.
+page and closes either kind of floating window. The bottom-right grip resizes
+the popped-out window (and the in-page window); the floating window's size is
+remembered for the next PiP or popup session.
 
 ### Accounts
 
@@ -225,7 +227,10 @@ password; a valid code makes the account a superadmin, while the password alone
 does not. The room keeps up to 120 accounts and 50 people online; when they fill,
 the least recently seen account without a custom-server membership is reclaimed
 for the new signup, so a full room cannot permanently close its doors. The power
-button in the user panel signs out and lets someone else pick a name.
+button in the user panel signs out and lets someone else pick a name. Accounts,
+server memberships and servers you own are stored on the room server; signing
+back in with the same username and password restores the server rail, owned
+servers, memberships, ranks, profiles and each server's recent history.
 
 Announcements are restricted to admins. The account claimed with the admin
 password becomes an admin: it gets the badge, the gold name, the announcement
@@ -252,8 +257,11 @@ Create a server from the `+` in the rail. It starts with `#general`,
 five more text channels (eight channels total), edit the server's name, icon,
 colour and description, and
 switch between invite-only and public discovery. Private servers do not appear in
-Discover; their invite link looks like `?callsInvite=<code>#library`. Owners can
-reset the invite, set a salted per-server admin code, and delete the server.
+Discover; their invite link looks like `?callsInvite=<code>#library`. Owners and
+server admins can also upload a PNG server background: the browser compresses
+it, the room stores it with the server, and it appears behind the chat for every
+member. Owners can reset the invite, set a salted per-server admin code, and
+delete the server.
 Setting a new code or removing it demotes admins created by the previous code;
 the owner and site admins keep their access. Only the owner or a site admin can
 change the code. State written by an earlier build where an unclaimed guest
@@ -330,8 +338,17 @@ way (80,000 iterations), and the server stores only the hashes.
   its labelled device, then by any other enumerated device, and refuses a
   stream it cannot prove is a different camera, so it still works when the
   browser ignores `facingMode`. Seuss Calls does not record audio or video.
-- Hover a message and press ＋ to add one of six reactions; counts and your own
-  highlight update for everyone, and reactions are stored with the history.
+- Hover a message and press ＋ to add one of twelve reactions; counts and your
+  own highlight update for everyone, and reactions are stored with the history.
+- The composer's 🖼️ button attaches a PNG, JPG or WebP image. Large images are
+  resized and encoded in the browser; messages can be image-only, a caption can
+  accompany them, and clicking an image opens a full-size lightbox. Welcome
+  payloads carry only an `hasImage` flag, so images load lazily when a channel is
+  opened. The 🗑 action also wipes the stored image. A room-wide image budget
+  retires the oldest stored image bytes first on a very busy room, leaving the
+  message text in place with an "image expired" note.
+- The composer's 😊 button opens a 36-emoji picker and inserts at the caret; the
+  reaction picker uses the room's twelve-emoji allowlist.
 - Hover a text-channel message for its action bar: ✎ on your own messages and
   🗑 on your own or, for server admins and owners, any message in their server.
   Edits happen inline (Enter saves, Escape cancels) and keep the message's place
@@ -340,9 +357,12 @@ way (80,000 iterations), and the server stores only the hashes.
   Announcements are a separate broadcast view and keep their existing controls.
 - The composer shows "X is typing…" for the current text channel. Typing is
   throttled server-side, never stored, and only sent to other members.
-- 🎨 in the account card opens **My profile**: an accent colour and a
-  40-character custom status (saved to the account and shown to the server),
+- 🎨 in the account card opens **My profile**: a display name, a compressed
+  profile picture (PNG, JPG or WebP, cropped square), an accent colour and a
+  40-character custom status (all saved to the account and shown to the server),
   plus compact message density and 24-hour timestamps (saved in this browser).
+  The login name stays stable for passwords, moderation and server ownership;
+  the display name and picture are cosmetic.
 - The lobby is styled under its own `#callsOverlay` id, so the site's Arctic,
   Glass and Classic themes cannot restyle it, and hidden controls stay hidden.
 - Production needs the Worker deployed: the Pages workflow does it on push when

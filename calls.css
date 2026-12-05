@@ -103,8 +103,11 @@
   border-radius: 0;
 }
 
+/* In a floating window the grip resizes the OS window itself. */
 #callsOverlay.calls-in-popup .calls-resize {
-  display: none;
+  display: block;
+  z-index: 30;
+  opacity: 0.55;
 }
 
 #callsOverlay.calls-in-popup .calls-head {
@@ -434,7 +437,11 @@ body.calls-no-select {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: #313338;
+  background-color: #313338;
+  background-image: var(--calls-server-bg, none);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
 }
 
 #callsOverlay .calls-head {
@@ -636,6 +643,84 @@ body.calls-no-select {
   white-space: pre-wrap;
 }
 
+#callsOverlay .calls-msg-media {
+  grid-column: 2;
+  margin-top: 5px;
+}
+
+#callsOverlay .calls-msg-image {
+  display: block;
+  width: auto;
+  max-width: min(420px, 100%);
+  max-height: 320px;
+  border-radius: 8px;
+  background: #1e1f22;
+  cursor: zoom-in;
+  object-fit: contain;
+}
+
+#callsOverlay .calls-msg-image:hover {
+  outline: 2px solid rgba(88, 101, 242, 0.7);
+  outline-offset: 1px;
+}
+
+#callsOverlay .calls-media-loading {
+  display: inline-block;
+  padding: 7px 10px;
+  border: 1px dashed #4e5058;
+  border-radius: 7px;
+  color: #949ba4;
+  font-size: 12px;
+}
+
+#callsOverlay .calls-media-expired {
+  border-style: solid;
+  border-color: #3a3c42;
+  color: #7f858e;
+}
+
+#callsOverlay .calls-msg-compact .calls-msg-media {
+  margin-top: 2px;
+}
+
+#callsOverlay .calls-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(3, 4, 7, 0.86);
+  cursor: zoom-out;
+}
+
+#callsOverlay .calls-lightbox img {
+  max-width: min(94vw, 1180px);
+  max-height: 88vh;
+  border-radius: 10px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+  object-fit: contain;
+}
+
+#callsOverlay .calls-lightbox button {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-lightbox button:hover {
+  background: rgba(88, 101, 242, 0.8);
+}
+
 #callsOverlay .calls-msg-compact {
   padding-top: 1px;
   padding-bottom: 1px;
@@ -692,9 +777,80 @@ body.calls-no-select {
   margin-top: 4px;
 }
 
-#callsOverlay .calls-composer-bar span {
+#callsOverlay .calls-composer-bar > span {
   color: #6d6f78;
   font-size: 10px;
+}
+
+#callsOverlay .calls-composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: auto;
+}
+
+#callsOverlay .calls-composer-tool {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-composer-tool:hover {
+  background: #4e5058;
+}
+
+#callsOverlay .calls-image-preview {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  margin-bottom: 7px;
+  padding: 5px 7px 5px 5px;
+  border: 1px solid #4e5058;
+  border-radius: 7px;
+  background: #2b2d31;
+  color: #b5bac1;
+  font-size: 11px;
+}
+
+#callsOverlay .calls-image-preview[hidden] {
+  display: none;
+}
+
+#callsOverlay .calls-image-preview img {
+  width: 46px;
+  height: 46px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+
+#callsOverlay .calls-image-preview span {
+  overflow: hidden;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#callsOverlay .calls-image-preview button {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #dbdee1;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-image-preview button:hover {
+  background: #4e5058;
 }
 
 #callsOverlay .calls-send {
@@ -2283,7 +2439,11 @@ body.calls-no-select {
   position: fixed;
   z-index: 40;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 2px;
+  width: max-content;
+  max-width: min(382px, calc(100vw - 16px));
   padding: 4px;
   border: 1px solid #1e1f22;
   border-radius: 9px;
@@ -2448,6 +2608,66 @@ body.calls-no-select {
 #callsOverlay .calls-avatar,
 #callsOverlay .calls-voice-user-avatar {
   box-shadow: inset 0 0 0 2px var(--avatar-color, transparent);
+}
+
+#callsOverlay .calls-avatar-image,
+#callsOverlay .calls-voice-user-avatar.calls-avatar-image {
+  background-color: #1e1f22;
+  background-position: center;
+  background-size: cover;
+  color: transparent;
+}
+
+#callsOverlay .calls-avatar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+#callsOverlay .calls-bg-preview {
+  display: grid;
+  min-height: 92px;
+  margin-bottom: 10px;
+  padding: 8px;
+  border: 1px solid #1e1f22;
+  border-radius: 8px;
+  background: #1e1f22;
+  color: #949ba4;
+  font-size: 12px;
+  place-items: center;
+}
+
+#callsOverlay .calls-bg-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 150px;
+  border-radius: 5px;
+  object-fit: contain;
+}
+
+#callsOverlay .calls-profile-upload,
+#callsOverlay .calls-profile-remove {
+  display: inline-block;
+  padding: 7px 11px;
+  border: 0;
+  border-radius: 6px;
+  background: #4e5058;
+  color: #f2f3f5;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-profile-upload:hover,
+#callsOverlay .calls-profile-remove:hover {
+  background: #5865f2;
+}
+
+#callsOverlay .calls-avatar-actions small {
+  flex-basis: 100%;
+  color: #949ba4;
+  font-size: 11px;
 }
 
 /* Narrow screens pad messages by 10px, so pull the hover controls in too. */

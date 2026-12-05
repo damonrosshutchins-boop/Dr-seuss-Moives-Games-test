@@ -18,8 +18,19 @@
   const NAME_MAX = 24;
   const TEXT_MAX = 500;
   const STATUS_MAX = 40;
+  const DISPLAY_NAME_MAX = 24;
   const PREFS_KEY = "seuss-calls-prefs";
-  const REACTIONS = ["👍", "❤️", "😂", "🎉", "👀", "🔥"];
+  const REACTIONS = ["👍", "❤️", "😂", "🎉", "👀", "🔥", "😮", "😢", "😡", "🥳", "💯", "✅"];
+  // These are client-side only; the room validates reaction emoji separately.
+  const COMPOSER_EMOJIS = [
+    "😀", "😂", "🥹", "😍", "😎", "🤔", "😮", "😢", "😡", "🥳", "🤯", "🫡",
+    "👍", "👎", "👏", "🙌", "🤝", "💪", "🙏", "👀", "🔥", "💯", "✅", "❌",
+    "❤️", "💙", "💜", "✨", "🎉", "🎮", "🚀", "🌮", "☕", "💀", "🤡", "🫠"
+  ];
+  const IMAGE_MAX_CHARS = 190000;
+  const AVATAR_MAX_CHARS = 5800;
+  const BACKGROUND_MAX_CHARS = 275000;
+  const POPUP_SIZE_KEY = "seuss-calls-popup-size";
   const PROFILE_COLORS = ["#f23f43", "#f0b232", "#23a55a", "#00a8fc", "#5865f2", "#9b59b6", "#eb459e", "#e67e22"];
   const PASSWORD_MIN = 6;
   const PASSWORD_MAX = 64;
@@ -34,6 +45,7 @@
 
   const els = {
     app: overlay.querySelector(".calls-app"),
+    main: overlay.querySelector(".calls-main"),
     head: $("callsHead"),
     resize: $("callsResize"),
     popOut: $("callsPopOut"),
@@ -69,6 +81,10 @@
     profileClose: $("callsProfileClose"),
     profileSave: $("callsProfileSave"),
     profileStatus: $("callsStatusInput"),
+    displayNameInput: $("callsDisplayNameInput"),
+    avatarInput: $("callsAvatarInput"),
+    avatarClear: $("callsAvatarClear"),
+    avatarHint: $("callsAvatarHint"),
     colorList: $("callsColorList"),
     profileAvatar: $("callsProfileAvatar"),
     profileName: $("callsProfileName"),
@@ -89,6 +105,13 @@
     input: $("callsInput"),
     counter: $("callsCounter"),
     send: $("callsSend"),
+    imageButton: $("callsImageButton"),
+    imageInput: $("callsImageInput"),
+    imagePreview: $("callsImagePreview"),
+    imagePreviewImg: $("callsImagePreviewImg"),
+    imagePreviewMeta: $("callsImagePreviewMeta"),
+    imageRemove: $("callsImageRemove"),
+    emojiButton: $("callsEmojiButton"),
     announceDot: $("callsAnnounceDot"),
     announcements: $("callsAnnouncements"),
     announceComposer: $("callsAnnounceComposer"),
@@ -180,6 +203,11 @@
     screenAction: null,
     prefs: { compact: false, clock24: false },
     profileColor: "",
+    profileDisplayName: "",
+    profileAvatar: "",
+    pendingImage: "",
+    images: new Map(),
+    imageRequests: new Set(),
     typing: new Map(),
     typingTimer: 0,
     typingSent: 0,
@@ -340,10 +368,346 @@
     return (user && user.color) || "";
   }
 
+  function displayNameFor(person) {
+    return String((person && (person.displayName || person.name)) || "Unknown");
+  }
+
   function applyAccent(element, color) {
     if (!element) return;
     if (color) element.style.setProperty("--avatar-color", color);
     else element.style.removeProperty("--avatar-color");
+  }
+
+  function applyAvatar(element, name, avatar, color) {
+    if (!element) return;
+    const image = typeof avatar === "string" && avatar ? avatar : "";
+    element.classList.toggle("calls-avatar-image", Boolean(image));
+    if (image) {
+      element.textContent = "";
+      element.style.backgroundImage = 'url("' + image + '")';
+    } else {
+      element.style.removeProperty("background-image");
+      element.textContent = initials(name);
+      element.style.setProperty("--avatar-hue", hueFor(name));
+    }
+    applyAccent(element, color);
+  }
+
+  /* ------------------------------------------------------------ image tools */
+  function loadImageFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\/(?:png|jpe?g|webp)$/i.test(file.type)) {
+        reject(new Error("Choose a PNG, JPG or WebP image."));
+        return;
+      }
+      if (file.size > 20 * 1024 * 1024) {
+        reject(new Error("That image is larger than 20 MB. Pick a smaller one."));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("That image could not be read."));
+      reader.onload = () => {
+        const image = new Image();
+        image.onerror = () => reject(new Error("That file is not a readable image."));
+        image.onload = () => resolve(image);
+        image.src = String(reader.result || "");
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderImage(image, maxDimension, mime, quality, square) {
+    const sourceWidth = image.naturalWidth || image.width;
+    const sourceHeight = image.naturalHeight || image.height;
+    if (!sourceWidth || !sourceHeight) throw new Error("That image has no pixels.");
+    let sourceX = 0;
+    let sourceY = 0;
+    let sourceW = sourceWidth;
+    let sourceH = sourceHeight;
+    if (square) {
+      const side = Math.min(sourceWidth, sourceHeight);
+      sourceX = Math.round((sourceWidth - side) / 2);
+      sourceY = Math.round((sourceHeight - side) / 2);
+      sourceW = side;
+      sourceH = side;
+    }
+    const scale = Math.min(1, maxDimension / Math.max(sourceW, sourceH));
+    const width = Math.max(1, Math.round(sourceW * scale));
+    const height = Math.max(1, Math.round(sourceH * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("This browser cannot prepare images.");
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, sourceX, sourceY, sourceW, sourceH, 0, 0, width, height);
+    const output = canvas.toDataURL(mime, quality);
+    if (!/^data:image\/(?:png|jpeg|webp);base64,/i.test(output)) throw new Error("This browser cannot encode images.");
+    return output;
+  }
+
+  async function prepareAvatar(file) {
+    const image = await loadImageFile(file);
+    for (const [size, quality] of [[128, 0.82], [112, 0.78], [96, 0.74], [80, 0.7], [64, 0.66], [48, 0.62]]) {
+      const output = renderImage(image, size, "image/webp", quality, true);
+      if (output.length <= AVATAR_MAX_CHARS) return output;
+    }
+    throw new Error("That picture is too detailed. Try a simpler or smaller image.");
+  }
+
+  async function prepareChatImage(file) {
+    const image = await loadImageFile(file);
+    for (const [size, quality] of [[1280, 0.82], [1100, 0.8], [960, 0.78], [800, 0.75], [640, 0.72], [480, 0.7]]) {
+      const output = renderImage(image, size, "image/webp", quality, false);
+      if (output.length <= IMAGE_MAX_CHARS) return output;
+    }
+    throw new Error("That image is still too large after compression. Try a smaller one.");
+  }
+
+  async function prepareBackground(file) {
+    if (!(file && (file.type === "image/png" || /\.png$/i.test(file.name || "")))) {
+      throw new Error("Server backgrounds must be PNG images.");
+    }
+    const image = await loadImageFile(file);
+    for (const size of [1600, 1400, 1200, 1000, 800, 640]) {
+      const output = renderImage(image, size, "image/png", 1, false);
+      if (output.length <= BACKGROUND_MAX_CHARS) return output;
+    }
+    throw new Error("That PNG is too detailed. Try a smaller or simpler background.");
+  }
+
+  function imageKey(channel, id) {
+    return String(channel || "") + ":" + String(id || "");
+  }
+
+  function requestMessageImage(message, channel) {
+    if (!message || !message.id || !state.connected) return;
+    if (!message.hasImage && !message.image) return;
+    const key = imageKey(channel, message.id);
+    if (state.images.has(key) || state.imageRequests.has(key)) return;
+    state.imageRequests.add(key);
+    if (!send({ t: "image", channel, id: message.id })) state.imageRequests.delete(key);
+  }
+
+  let imageLightbox = null;
+  let lightboxCleanup = null;
+
+  function closeImageLightbox() {
+    if (imageLightbox) imageLightbox.remove();
+    imageLightbox = null;
+    if (lightboxCleanup) {
+      const cleanup = lightboxCleanup;
+      lightboxCleanup = null;
+      cleanup();
+    }
+  }
+
+  let emojiPicker = null;
+  let emojiCleanup = null;
+  let emojiAnchor = null;
+
+  function closeEmojiPicker(restoreFocus) {
+    if (emojiPicker) emojiPicker.remove();
+    emojiPicker = null;
+    if (emojiCleanup) {
+      const cleanup = emojiCleanup;
+      emojiCleanup = null;
+      cleanup();
+    }
+    const anchor = emojiAnchor;
+    emojiAnchor = null;
+    if (restoreFocus && anchor && anchor.isConnected) anchor.focus({ preventScroll: true });
+  }
+
+  function insertEmoji(emoji) {
+    if (!els.input) return;
+    const value = els.input.value;
+    const start = Number.isFinite(els.input.selectionStart) ? els.input.selectionStart : value.length;
+    const end = Number.isFinite(els.input.selectionEnd) ? els.input.selectionEnd : value.length;
+    els.input.value = value.slice(0, start) + emoji + value.slice(end);
+    const caret = start + emoji.length;
+    els.input.setSelectionRange(caret, caret);
+    els.input.focus();
+    updateCounter();
+    maybeTyping();
+  }
+
+  function openEmojiPicker(anchor) {
+    closeEmojiPicker();
+    closeReactionPicker();
+    const picker = document.createElement("div");
+    picker.className = "calls-react-picker calls-emoji-picker";
+    picker.setAttribute("role", "menu");
+    picker.setAttribute("aria-label", "Insert an emoji");
+    for (const emoji of COMPOSER_EMOJIS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("role", "menuitem");
+      button.textContent = emoji;
+      button.title = "Insert " + emoji;
+      button.addEventListener("click", () => {
+        insertEmoji(emoji);
+        closeEmojiPicker(true);
+      });
+      picker.append(button);
+    }
+    overlay.append(picker);
+    emojiPicker = picker;
+    emojiAnchor = anchor;
+    const ownerDocument = picker.ownerDocument || document;
+    const ownerWindow = ownerDocument.defaultView || window;
+    const rect = anchor.getBoundingClientRect();
+    const width = picker.offsetWidth || 360;
+    const height = picker.offsetHeight || 210;
+    let top = rect.top - height - 6;
+    if (top < 8) top = Math.min(ownerWindow.innerHeight - height - 8, rect.bottom + 6);
+    picker.style.left = Math.max(8, Math.min(ownerWindow.innerWidth - width - 8, rect.left)) + "px";
+    picker.style.top = Math.max(8, top) + "px";
+    const onPointer = event => {
+      if (emojiPicker && !emojiPicker.contains(event.target)) closeEmojiPicker();
+    };
+    const onKey = event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeEmojiPicker(true);
+    };
+    ownerDocument.addEventListener("pointerdown", onPointer, true);
+    ownerDocument.addEventListener("keydown", onKey, true);
+    emojiCleanup = () => {
+      ownerDocument.removeEventListener("pointerdown", onPointer, true);
+      ownerDocument.removeEventListener("keydown", onKey, true);
+    };
+  }
+
+  function setPendingImage(image) {
+    state.pendingImage = typeof image === "string" ? image : "";
+    if (!els.imagePreview) return;
+    const hasImage = Boolean(state.pendingImage);
+    els.imagePreview.hidden = !hasImage;
+    if (hasImage) {
+      if (els.imagePreviewImg) els.imagePreviewImg.src = state.pendingImage;
+      if (els.imagePreviewMeta) els.imagePreviewMeta.textContent = "Image ready to send";
+    } else if (els.imagePreviewImg) {
+      els.imagePreviewImg.removeAttribute("src");
+    }
+  }
+
+  function clearPendingImage() {
+    setPendingImage("");
+    if (els.imageInput) els.imageInput.value = "";
+  }
+
+  async function attachChatImage(file) {
+    if (!file) return;
+    notify("Preparing image…", false);
+    try {
+      setPendingImage(await prepareChatImage(file));
+      notify("Image attached. Add a caption or send it.", false);
+    } catch (error) {
+      notify(error && error.message ? error.message : "That image could not be attached.", true);
+    }
+  }
+
+  async function attachAvatar(file) {
+    if (!file) return;
+    if (els.avatarHint) els.avatarHint.textContent = "Preparing picture…";
+    try {
+      state.profileAvatar = await prepareAvatar(file);
+      if (els.avatarHint) els.avatarHint.textContent = "Picture ready · save your profile";
+      renderProfileEditor();
+    } catch (error) {
+      if (els.avatarHint) els.avatarHint.textContent = "PNG, JPG or WebP · cropped square and compressed";
+      notify(error && error.message ? error.message : "That profile picture could not be used.", true);
+    }
+  }
+
+  function openImageLightbox(src, alt) {
+    closeImageLightbox();
+    const box = document.createElement("div");
+    box.className = "calls-lightbox";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    box.setAttribute("aria-label", "Image viewer");
+    const image = document.createElement("img");
+    image.src = src;
+    image.alt = alt || "Shared image";
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "✕";
+    close.title = "Close image";
+    close.setAttribute("aria-label", "Close image");
+    box.append(image, close);
+    box.addEventListener("click", () => closeImageLightbox());
+    overlay.append(box);
+    imageLightbox = box;
+    const ownerDocument = box.ownerDocument || document;
+    const onKey = event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeImageLightbox();
+    };
+    ownerDocument.addEventListener("keydown", onKey, true);
+    lightboxCleanup = () => ownerDocument.removeEventListener("keydown", onKey, true);
+  }
+
+  function fillMessageMedia(holder, src, alt) {
+    if (!holder) return;
+    holder.replaceChildren();
+    const image = document.createElement("img");
+    image.className = "calls-msg-image";
+    image.src = src;
+    image.alt = alt || "Shared image";
+    image.loading = "lazy";
+    image.addEventListener("click", () => openImageLightbox(src, alt));
+    holder.append(image);
+  }
+
+  function addMessageMedia(row, message, channel) {
+    if (!row || !message || message.deleted) return;
+    const key = imageKey(channel, message.id);
+    const image = message.image || state.images.get(key) || "";
+    const loading = !image && (message.hasImage || message.image);
+    if (!image && !loading && !message.imageEvicted) return;
+    const holder = document.createElement("div");
+    holder.className = "calls-msg-media";
+    if (image) {
+      fillMessageMedia(holder, image, "Image shared by " + displayNameFor(message));
+    } else if (message.imageEvicted) {
+      const note = document.createElement("span");
+      note.className = "calls-media-loading calls-media-expired";
+      note.textContent = "Image expired to make room for newer ones";
+      holder.append(note);
+    } else {
+      const note = document.createElement("span");
+      note.className = "calls-media-loading";
+      note.textContent = "Loading image…";
+      holder.append(note);
+      requestMessageImage(message, channel);
+    }
+    row.append(holder);
+  }
+
+  function applyImageData(id, src, channel) {
+    if (!id || !src) return;
+    const key = imageKey(channel, id);
+    state.images.set(key, src);
+    state.imageRequests.delete(key);
+    if (channel !== state.view) return;
+    const row = findMessageRow(id);
+    if (!row) return;
+    let holder = row.querySelector(".calls-msg-media");
+    if (!holder) {
+      holder = document.createElement("div");
+      holder.className = "calls-msg-media";
+      const text = row.querySelector("p");
+      if (text) text.after(holder);
+      else row.append(holder);
+    }
+    const message = (state.histories[channel] || []).find(item => item.id === id) || { displayName: "someone", name: "someone" };
+    fillMessageMedia(holder, src, "Image shared by " + displayNameFor(message));
   }
 
   function isAdmin() {
@@ -537,6 +901,8 @@
     state.users = [];
     state.retry = 0;
     state.lastGroup = null;
+    state.images.clear();
+    state.imageRequests.clear();
     els.messages.replaceChildren();
   }
 
@@ -580,7 +946,10 @@
     state.users = [];
     state.server = null;
     state.histories = {};
+    state.images.clear();
+    state.imageRequests.clear();
     state.typing.clear();
+    clearPendingImage();
     state.announcements = [];
     state.bans = [];
     state.role = "member";
@@ -606,6 +975,8 @@
         state.claimed = Boolean(data.you && data.you.claimed);
         state.globalAdmin = Boolean(data.you && data.you.globalAdmin);
         state.mutedUntil = Number(data.you && data.you.mutedUntil) || 0;
+        state.profileDisplayName = (data.you && (data.you.displayName || data.you.name)) || state.name;
+        state.profileAvatar = (data.you && data.you.avatar) || "";
         if (data.you && data.you.token) saveToken(data.you.token);
         if (data.you && data.you.name && data.you.name !== state.name) saveName(data.you.name);
         if (data.server) {
@@ -658,6 +1029,12 @@
         const self = state.me ? state.users.find(user => user.id === state.me.id) : null;
         if (self) {
           state.role = self.role === "admin" || self.role === "owner" ? self.role : "member";
+          if (self.displayName) state.me.displayName = self.displayName;
+          if (typeof self.avatar === "string") state.me.avatar = self.avatar;
+          if (typeof self.color === "string") state.me.color = self.color;
+          if (typeof self.status === "string") state.me.status = self.status;
+          state.profileDisplayName = state.me.displayName || state.me.name;
+          state.profileAvatar = state.me.avatar || "";
           const until = Number(self.timeoutUntil) || 0;
           if (until !== state.mutedUntil) {
             state.mutedUntil = until;
@@ -674,6 +1051,10 @@
         renderMuteState();
         syncPeers();
         updateMini();
+        break;
+      }
+      case "imageData": {
+        applyImageData(String(data.id || ""), String(data.image || ""), String(data.channel || ""));
         break;
       }
       case "chat": {
@@ -736,6 +1117,10 @@
           message.deleted = true;
           message.deletedBy = deletedBy;
           message.text = "";
+          message.image = "";
+          message.hasImage = false;
+          state.images.delete(imageKey(channel, data.id));
+          state.imageRequests.delete(imageKey(channel, data.id));
           message.mention = "";
           message.mentions = [];
           message.reactions = [];
@@ -748,7 +1133,10 @@
         if (String(data.channel || "") !== state.view) break;
         const name = String(data.name || "");
         if (!name) break;
-        state.typing.set(name, Date.now() + 4000);
+        state.typing.set(name, {
+          until: Date.now() + 4000,
+          label: String(data.displayName || name)
+        });
         renderTyping();
         refreshTypingClear();
         break;
@@ -757,11 +1145,16 @@
         if (state.me) {
           state.me.color = /^#[0-9a-f]{6}$/i.test(String(data.color || "")) ? data.color : "";
           state.me.status = String(data.status || "").slice(0, STATUS_MAX);
+          if (data.displayName) state.me.displayName = String(data.displayName).slice(0, DISPLAY_NAME_MAX);
+          if (typeof data.avatar === "string") state.me.avatar = data.avatar;
         }
         state.profileColor = (state.me && state.me.color) || "";
+        state.profileDisplayName = (state.me && (state.me.displayName || state.me.name)) || state.name;
+        state.profileAvatar = (state.me && state.me.avatar) || "";
         renderIdentity();
         renderMembers();
         recolorMessages();
+        renderVoiceStage();
         break;
       }
       case "announcement": {
@@ -781,7 +1174,12 @@
       case "serverList": {
         state.servers = Array.isArray(data.servers) ? data.servers : [];
         const current = state.server ? state.servers.find(server => server.id === state.server.id) : null;
-        if (current) state.server = current;
+        if (current) {
+          // Server lists carry only a hasBackground flag. Keep the bytes that
+          // arrived with the welcome or a serverUpdated frame.
+          const background = current.hasBackground && state.server.background ? state.server.background : "";
+          state.server = { ...current, background };
+        }
         renderServerList();
         renderServerChrome();
         renderIdentity();
@@ -1111,6 +1509,8 @@
   const BOUNDS_KEY = "seuss-calls-window";
   const MIN_WINDOW_WIDTH = 560;
   const MIN_WINDOW_HEIGHT = 380;
+  const POPUP_MIN_WIDTH = 420;
+  const POPUP_MIN_HEIGHT = 320;
   const phoneLayout = () => window.matchMedia("(max-width: 640px)").matches;
   let floatingWindow = null;
   let floatingHide = null;
@@ -1139,6 +1539,47 @@
         left: Math.round(rect.left), top: Math.round(rect.top),
         width: Math.round(rect.width), height: Math.round(rect.height)
       }));
+    } catch {}
+  }
+
+  function readPopupSize() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(POPUP_SIZE_KEY) || "null");
+      if (!saved || !Number.isFinite(saved.width) || !Number.isFinite(saved.height)) return null;
+      const screenWidth = Number(window.screen && window.screen.availWidth) || 1600;
+      const screenHeight = Number(window.screen && window.screen.availHeight) || 1000;
+      return {
+        width: Math.min(Math.max(POPUP_MIN_WIDTH, Math.round(saved.width)), Math.max(POPUP_MIN_WIDTH, screenWidth - 32)),
+        height: Math.min(Math.max(POPUP_MIN_HEIGHT, Math.round(saved.height)), Math.max(POPUP_MIN_HEIGHT, screenHeight - 32))
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function popupDimensions(win) {
+    // resizeTo takes the window's outer size, but Electron can report an outer
+    // size in physical pixels (or a tiny frame) while innerWidth is the real
+    // content size. Remember the size the popup was asked to open at, then use
+    // the gap to that size as the frame allowance. This keeps the first grip
+    // drag anchored to what the user actually sees.
+    const contentWidth = Number(win && win.innerWidth) || 0;
+    const contentHeight = Number(win && win.innerHeight) || 0;
+    const requested = win && win.__seussCallsOuterSize;
+    const frameWidth = requested && requested.width > contentWidth ? requested.width - contentWidth : 0;
+    const frameHeight = requested && requested.height > contentHeight ? requested.height - contentHeight : 0;
+    return {
+      width: Math.round(contentWidth + frameWidth),
+      height: Math.round(contentHeight + frameHeight)
+    };
+  }
+
+  function savePopupSize(win) {
+    if (!win) return;
+    try {
+      const size = popupDimensions(win);
+      if (size.width < 320 || size.height < 240) return;
+      localStorage.setItem(POPUP_SIZE_KEY, JSON.stringify(size));
     } catch {}
   }
 
@@ -1226,18 +1667,31 @@
   }
 
   function startResize(event) {
-    if (floatingWindow || phoneLayout() || event.button !== 0) return;
-    if (!els.app.classList.contains("calls-positioned")) positionCallsWindow();
-    const rect = els.app.getBoundingClientRect();
-    if (!rect.width) return;
+    if (event.button !== 0) return;
+    if (phoneLayout() && !floatingWindow) return;
+    const win = floatingWindow;
+    if (!win && !els.app.classList.contains("calls-positioned")) positionCallsWindow();
+    const popupSize = win ? popupDimensions(win) : null;
+    const rect = win
+      ? {
+        left: Number(win.screenX) || 0,
+        top: Number(win.screenY) || 0,
+        width: popupSize.width || 700,
+        height: popupSize.height || 520
+      }
+      : els.app.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     resizeState = {
       pointerId: event.pointerId,
       x: event.clientX, y: event.clientY,
       left: rect.left, top: rect.top,
-      width: rect.width, height: rect.height
+      width: rect.width, height: rect.height,
+      popup: Boolean(win),
+      win,
+      body: win ? win.document.body : document.body
     };
     els.app.classList.add("calls-resizing");
-    document.body.classList.add("calls-no-select");
+    resizeState.body.classList.add("calls-no-select");
     try { els.resize.setPointerCapture(event.pointerId); } catch {}
     event.preventDefault();
     event.stopPropagation();
@@ -1245,6 +1699,19 @@
 
   function moveResize(event) {
     if (!resizeState || event.pointerId !== resizeState.pointerId) return;
+    if (resizeState.popup && resizeState.win) {
+      const win = resizeState.win;
+      const screenWidth = Number(win.screen && win.screen.availWidth) || 1600;
+      const screenHeight = Number(win.screen && win.screen.availHeight) || 1000;
+      const maxWidth = Math.max(POPUP_MIN_WIDTH, screenWidth - Math.max(0, Number(win.screenX) || 0) - 8);
+      const maxHeight = Math.max(POPUP_MIN_HEIGHT, screenHeight - Math.max(0, Number(win.screenY) || 0) - 8);
+      const width = Math.min(Math.max(resizeState.width + event.clientX - resizeState.x, Math.min(POPUP_MIN_WIDTH, maxWidth)), maxWidth);
+      const height = Math.min(Math.max(resizeState.height + event.clientY - resizeState.y, Math.min(POPUP_MIN_HEIGHT, maxHeight)), maxHeight);
+      win.__seussCallsOuterSize = { width: Math.round(width), height: Math.round(height) };
+      try { win.resizeTo(Math.round(width), Math.round(height)); } catch {}
+      event.preventDefault();
+      return;
+    }
     const maxWidth = Math.max(240, window.innerWidth - resizeState.left - 8);
     const maxHeight = Math.max(280, window.innerHeight - resizeState.top - 8);
     const minWidth = Math.min(MIN_WINDOW_WIDTH, maxWidth);
@@ -1259,11 +1726,15 @@
   function finishResize(event) {
     if (!resizeState || (event && event.pointerId !== resizeState.pointerId)) return;
     const pointerId = resizeState.pointerId;
+    const popup = resizeState.popup;
+    const win = resizeState.win;
+    const body = resizeState.body;
     resizeState = null;
     try { els.resize.releasePointerCapture(pointerId); } catch {}
     els.app.classList.remove("calls-resizing");
-    document.body.classList.remove("calls-no-select");
-    saveWindowBounds();
+    if (body) body.classList.remove("calls-no-select");
+    if (popup) savePopupSize(win);
+    else saveWindowBounds();
   }
 
   function syncPipAvailability() {
@@ -1366,7 +1837,13 @@
         if (els.modMenu.contains(event.target) || (event.target && event.target.closest && event.target.closest(".calls-member-menu"))) return;
         closeModMenu();
       });
-      win.addEventListener("resize", applyMemberLayout);
+      win.addEventListener("resize", () => {
+        savePopupSize(win);
+        applyMemberLayout();
+      });
+      win.document.addEventListener("pointermove", event => { moveDrag(event); moveResize(event); });
+      win.document.addEventListener("pointerup", event => { finishDrag(event); finishResize(event); });
+      win.document.addEventListener("pointercancel", event => { finishDrag(event); finishResize(event); });
       win.focus();
     } catch {}
     floatingTimer = setInterval(() => {
@@ -1424,6 +1901,11 @@
       try { if (win && win !== window) win.close(); } catch {}
       return false;
     }
+    win.__seussCallsOuterSize = { width, height };
+    // Some embedded Chromium shells ignore the width/height features of
+    // window.open and reuse the default popup size. Applying the saved size
+    // explicitly keeps a resized popout at the size the user left it.
+    try { win.resizeTo(width, height); } catch {}
     try {
       win.document.open();
       win.document.write("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Seuss Calls</title></head><body class=\"calls-popup\"></body></html>");
@@ -1493,6 +1975,7 @@
         return;
       }
       try {
+        win.__seussCallsOuterSize = { width, height };
         copyCallsStyles(win.document);
         if (!setFloatingWindow(win)) {
           try { win.close(); } catch {}
@@ -1528,8 +2011,9 @@
       return;
     }
     const rect = els.app.getBoundingClientRect();
-    const width = Math.max(700, Math.min(1180, Math.round(rect.width || 900)));
-    const height = Math.max(500, Math.min(820, Math.round(rect.height || 620)));
+    const saved = readPopupSize();
+    const width = saved ? saved.width : Math.max(700, Math.min(1180, Math.round(rect.width || 900)));
+    const height = saved ? saved.height : Math.max(500, Math.min(820, Math.round(rect.height || 620)));
     if (!pipDisabled && canUseDocumentPip() && openDocumentPip(width, height)) return;
     if (!openPopupFallback(width, height)) notifyPopOutBlocked();
   }
@@ -1542,8 +2026,11 @@
     hideScreen();
     closeModMenu();
     closeReactionPicker();
+    closeEmojiPicker();
+    closeImageLightbox();
     closeMessageEditor();
     closeProfile();
+    clearPendingImage();
     // The saved name and session token stay, so reopening does not ask again.
     state.me = null;
     state.view = "global";
@@ -1569,6 +2056,11 @@
     state.claimed = false;
     state.globalAdmin = false;
     state.mutedUntil = 0;
+    state.profileDisplayName = "";
+    state.profileAvatar = "";
+    state.images.clear();
+    state.imageRequests.clear();
+    clearPendingImage();
     state.bans = [];
     state.announcements = [];
     state.announceSeen = 0;
@@ -1611,9 +2103,10 @@
 
   function renderIdentity() {
     const name = state.name || "Not signed in";
-    els.meName.textContent = name;
-    els.meAvatar.textContent = state.name ? initials(state.name) : "?";
-    els.meAvatar.style.setProperty("--avatar-hue", hueFor(state.name || "?"));
+    const label = state.me ? displayNameFor(state.me) : (state.profileDisplayName || name);
+    els.meName.textContent = label;
+    els.meName.title = name;
+    applyAvatar(els.meAvatar, label, state.me && state.me.avatar, state.me && state.me.color);
     els.meRole.hidden = !isAdmin() && !state.superadmin;
     applyRoleBadge(els.meRole, state.headDev ? "headdev" : isOwner() ? "owner" : state.superadmin ? "superadmin" : "admin");
     const activity = state.blocked || (isTimedOut() ? "Muted by admin" : state.connected ? "Online" : state.name || state.token ? (state.retry < 3 ? "Connecting…" : "Offline") : "Offline");
@@ -1693,11 +2186,25 @@
     }
   }
 
+  function applyServerBackground() {
+    if (!els.main) return;
+    const background = state.server && typeof state.server.background === "string" ? state.server.background : "";
+    if (background && /^data:image\/png;base64,/i.test(background)) {
+      els.main.style.setProperty(
+        "--calls-server-bg",
+        'linear-gradient(rgba(49, 51, 56, 0.78), rgba(49, 51, 56, 0.93)), url("' + background + '")'
+      );
+    } else {
+      els.main.style.removeProperty("--calls-server-bg");
+    }
+  }
+
   function renderServerChrome() {
     els.guildName.textContent = state.server ? state.server.name : "Seuss Lounge";
     const custom = isCustomServer();
     els.serverSettings.hidden = !custom;
     els.inviteButton.hidden = !custom || !state.server.inviteCode;
+    applyServerBackground();
   }
 
   function renderChannels() {
@@ -1805,18 +2312,16 @@
     item.className = "calls-member";
     item.dataset.voice = String(Boolean(user.voice));
     item.dataset.role = user.role === "admin" || user.role === "owner" ? "admin" : "member";
+    const label = displayNameFor(user);
     const avatar = document.createElement("span");
     avatar.className = "calls-avatar calls-avatar-sm";
-    avatar.style.setProperty("--avatar-hue", hueFor(user.name));
-    avatar.textContent = initials(user.name);
+    applyAvatar(avatar, label, user.avatar, user.color);
     const copy = document.createElement("span");
     copy.className = "calls-member-copy";
     const name = document.createElement("b");
-    name.textContent = user.name;
-    if (user.color) {
-      name.style.color = user.color;
-      avatar.style.setProperty("--avatar-color", user.color);
-    }
+    name.textContent = label;
+    name.title = user.name;
+    if (user.color) name.style.color = user.color;
     copy.append(name);
     const isMe = Boolean(state.me && user.id === state.me.id);
     const note = user.status || (isMe ? "you" : user.timeoutUntil > Date.now() ? "muted by admin" : "");
@@ -1922,11 +2427,10 @@
       row.addEventListener("click", () => setView("voice"));
       const dot = document.createElement("span");
       dot.className = "calls-voice-user-avatar";
-      dot.style.setProperty("--avatar-hue", hueFor(user.name));
-      if (user.color) dot.style.setProperty("--avatar-color", user.color);
-      dot.textContent = initials(user.name);
+      applyAvatar(dot, displayNameFor(user), user.avatar, user.color);
       const name = document.createElement("span");
-      name.textContent = user.name;
+      name.textContent = displayNameFor(user);
+      name.title = user.name;
       if (user.color) name.style.color = user.color;
       row.append(dot, name);
       if (user.role === "admin" || user.role === "owner") {
@@ -2040,17 +2544,15 @@
         const caption = document.createElement("span");
         caption.className = "calls-tile-caption";
         const name = document.createElement("b");
-        name.textContent = user.name + (self ? " (you)" : "");
+        name.textContent = displayNameFor(user) + (self ? " (you)" : "");
         caption.append(name, meta);
         tile.append(video, caption);
       } else {
         const avatar = document.createElement("span");
         avatar.className = "calls-avatar calls-avatar-lg";
-        avatar.style.setProperty("--avatar-hue", hueFor(user.name));
-        if (user.color) avatar.style.setProperty("--avatar-color", user.color);
-        avatar.textContent = initials(user.name);
+        applyAvatar(avatar, displayNameFor(user), user.avatar, user.color);
         const name = document.createElement("b");
-        name.textContent = user.name + (self ? " (you)" : "");
+        name.textContent = displayNameFor(user) + (self ? " (you)" : "");
         if (user.color) name.style.color = user.color;
         tile.append(avatar, name, meta);
       }
@@ -2100,22 +2602,24 @@
     const row = document.createElement("article");
     row.className = "calls-msg" + (compact ? " calls-msg-compact" : "") + (deleted ? " calls-msg-deleted" : "") + (messageMentionsMe(message) ? " calls-msg-mentioned" : "");
     row.dataset.messageId = message.id || "";
+    row.dataset.accountName = message.name || "";
     if (message.mention) row.dataset.mention = message.mention;
     row.dataset.role = message.role === "admin" || message.role === "owner" ? "admin" : "member";
+    const author = userByName(message.name);
+    // Prefer the account's current display name so a rename also reaches old
+    // messages; the stored copy is the fallback for accounts that have left.
+    const authorLabel = (author && (author.displayName || author.name)) || message.displayName || message.name || "Unknown";
     row.style.setProperty("--msg-hue", hueFor(message.name));
     if (!compact) {
       const avatar = document.createElement("span");
       avatar.className = "calls-avatar calls-avatar-sm calls-msg-avatar";
-      avatar.style.setProperty("--avatar-hue", hueFor(message.name));
-      avatar.textContent = initials(message.name);
       const head = document.createElement("header");
       const name = document.createElement("b");
-      name.textContent = message.name || "Unknown";
-      const accent = accentFor(message.name);
-      if (accent) {
-        name.style.color = accent;
-        avatar.style.setProperty("--avatar-color", accent);
-      }
+      name.textContent = authorLabel;
+      name.title = message.name || "";
+      const accent = (author && author.color) || accentFor(message.name);
+      applyAvatar(avatar, authorLabel, author && author.avatar, accent);
+      if (accent) name.style.color = accent;
       head.append(name);
       if (message.headDev) head.append(roleBadge("headdev"));
       else if (message.role === "admin" || message.role === "owner") head.append(roleBadge(message.role));
@@ -2141,6 +2645,7 @@
       row.append(stamp);
     }
     row.append(text);
+    if (!deleted) addMessageMedia(row, message, message.channel || state.view);
     if (!deleted) {
       const reactions = document.createElement("div");
       reactions.className = "calls-reactions";
@@ -2427,7 +2932,7 @@
     row.classList.remove("calls-msg-mentioned", "calls-msg-controls");
     delete row.dataset.mention;
     for (const marker of row.querySelectorAll(".calls-msg-edited")) marker.remove();
-    for (const node of row.querySelectorAll(".calls-msg-actions, .calls-reactions")) node.remove();
+    for (const node of row.querySelectorAll(".calls-msg-actions, .calls-reactions, .calls-msg-media")) node.remove();
     const text = row.querySelector("p");
     if (text) {
       text.hidden = false;
@@ -2505,7 +3010,9 @@
     if (!els.typing) return;
     const now = Date.now();
     const names = [];
-    for (const [name, until] of state.typing) if (until > now) names.push(name);
+    for (const [name, entry] of state.typing) {
+      if (entry && entry.until > now) names.push(entry.label || name);
+    }
     const show = names.length > 0 && !els.chatView.hidden && !state.minimized;
     els.typing.hidden = !show;
     if (!show) {
@@ -2523,7 +3030,7 @@
     clearTimeout(state.typingTimer);
     state.typingTimer = setTimeout(() => {
       const now = Date.now();
-      for (const [name, until] of state.typing) if (until <= now) state.typing.delete(name);
+      for (const [name, entry] of state.typing) if (!entry || entry.until <= now) state.typing.delete(name);
       renderTyping();
       if (state.typing.size) refreshTypingClear();
     }, 1200);
@@ -2540,12 +3047,18 @@
 
   function recolorMessages() {
     for (const row of els.messages.querySelectorAll(".calls-msg")) {
+      const accountName = row.dataset.accountName || "";
+      const user = userByName(accountName);
+      const color = (user && user.color) || accentFor(accountName);
       const name = row.querySelector("header b");
-      if (!name) continue;
-      const color = accentFor(name.textContent);
-      if (color) name.style.color = color;
-      else name.style.removeProperty("color");
-      applyAccent(row.querySelector(".calls-msg-avatar"), color);
+      if (name) {
+        if (user) name.textContent = displayNameFor(user);
+        if (color) name.style.color = color;
+        else name.style.removeProperty("color");
+      }
+      const avatar = row.querySelector(".calls-msg-avatar");
+      if (avatar && user) applyAvatar(avatar, name ? name.textContent : displayNameFor(user), user.avatar, color);
+      else applyAccent(avatar, color);
     }
   }
 
@@ -2577,7 +3090,8 @@
     icon.setAttribute("aria-hidden", "true");
     icon.textContent = "📢";
     const name = document.createElement("b");
-    name.textContent = message.name || "Admin";
+    name.textContent = message.displayName || message.name || "Admin";
+    name.title = message.name || "";
     const badge = roleBadge(message.headDev ? "headdev" : message.role === "owner" ? "owner" : "admin");
     const stamp = document.createElement("time");
     stamp.dateTime = new Date(time).toISOString();
@@ -3349,6 +3863,8 @@
     state.view = channel ? channel.id : (channels.find(item => item.kind === "text") || LOBBY_CHANNELS[0]).id;
     const active = currentChannel();
     closeReactionPicker();
+    closeEmojiPicker();
+    closeImageLightbox();
     closeMessageEditor();
     state.typing.clear();
     renderTyping();
@@ -3369,7 +3885,8 @@
       return;
     }
     const text = els.input.value.replace(/\s+$/g, "");
-    if (!text.trim()) return;
+    const image = state.pendingImage || "";
+    if (!text.trim() && !image) return;
     if (!state.connected) {
       notify("Still connecting to Seuss Calls. Try again in a moment.", true);
       return;
@@ -3379,9 +3896,11 @@
       notify("Choose a text channel before sending a message.", true);
       return;
     }
-    if (send({ t: "chat", text, channel: channel.id })) {
+    if (send({ t: "chat", text, channel: channel.id, ...(image ? { image } : {}) })) {
       els.input.value = "";
+      clearPendingImage();
       updateCounter();
+      closeEmojiPicker();
     } else {
       notify("The chat connection dropped. Reconnecting…", true);
     }
@@ -3441,16 +3960,16 @@
 
   function renderProfileEditor() {
     if (!els.profileDialog) return;
-    const name = state.name || "Not signed in";
-    els.profileName.textContent = name;
-    els.profileAvatar.textContent = state.name ? initials(state.name) : "?";
-    els.profileAvatar.style.setProperty("--avatar-hue", hueFor(name));
-    applyAccent(els.profileAvatar, state.profileColor);
+    const accountName = state.name || "Not signed in";
+    const label = state.profileDisplayName || (state.me && (state.me.displayName || state.me.name)) || accountName;
+    els.profileName.textContent = label;
+    applyAvatar(els.profileAvatar, label, state.profileAvatar, state.profileColor);
     for (const button of els.colorList.querySelectorAll("button")) {
       button.setAttribute("aria-pressed", String((button.dataset.color || "") === state.profileColor));
     }
     const status = els.profileStatus.value.trim().slice(0, STATUS_MAX);
-    els.profilePreview.textContent = (state.profileColor || "Default colour") + " · " + (status || "No status");
+    els.profilePreview.textContent = "@" + accountName + " · " + (status || "No status");
+    if (els.avatarClear) els.avatarClear.hidden = !state.profileAvatar;
   }
 
   function openProfile() {
@@ -3460,8 +3979,15 @@
       return;
     }
     state.profileColor = (state.me && state.me.color) || "";
+    state.profileDisplayName = (state.me && (state.me.displayName || state.me.name)) || state.name;
+    state.profileAvatar = (state.me && state.me.avatar) || "";
     els.profileStatus.value = (state.me && state.me.status) || "";
+    if (els.displayNameInput) els.displayNameInput.value = state.profileDisplayName;
+    if (els.avatarHint) els.avatarHint.textContent = "PNG, JPG or WebP · cropped square and compressed";
     els.profileStatus.disabled = !state.connected;
+    if (els.displayNameInput) els.displayNameInput.disabled = !state.connected;
+    if (els.avatarInput) els.avatarInput.disabled = !state.connected;
+    if (els.avatarClear) els.avatarClear.disabled = !state.connected;
     els.profileSave.disabled = !state.connected;
     applyPrefs();
     els.profileDialog.classList.remove("hidden");
@@ -3475,17 +4001,33 @@
 
   function saveProfile() {
     if (!els.profileDialog) return;
+    const displayName = (els.displayNameInput ? els.displayNameInput.value : state.profileDisplayName)
+      .replace(/\s+/g, " ").trim().slice(0, DISPLAY_NAME_MAX);
+    if (displayName.length < NAME_MIN) {
+      notify("Display names need 2–24 characters.", true);
+      return;
+    }
     const status = els.profileStatus.value.replace(/\s+/g, " ").trim().slice(0, STATUS_MAX);
     state.profileColor = /^#[0-9a-f]{6}$/i.test(state.profileColor) ? state.profileColor.toLowerCase() : "";
+    state.profileDisplayName = displayName;
     if (state.me) {
       state.me.color = state.profileColor;
       state.me.status = status;
+      state.me.displayName = displayName;
+      state.me.avatar = state.profileAvatar;
     }
-    if (state.connected) send({ t: "profile", color: state.profileColor, status });
-    else notify("Profile colour and status save once Seuss Calls is connected.", true);
+    if (state.connected) send({
+      t: "profile",
+      displayName,
+      avatar: state.profileAvatar,
+      color: state.profileColor,
+      status
+    });
+    else notify("Profile changes save once Seuss Calls is connected.", true);
     renderIdentity();
     renderMembers();
     recolorMessages();
+    renderVoiceStage();
     closeProfile();
   }
 
@@ -3507,6 +4049,30 @@
   els.input.addEventListener("input", () => {
     updateCounter();
     maybeTyping();
+  });
+  if (els.imageButton) els.imageButton.addEventListener("click", () => {
+    if (els.imageInput) els.imageInput.click();
+  });
+  if (els.imageInput) els.imageInput.addEventListener("change", () => {
+    const file = els.imageInput.files && els.imageInput.files[0];
+    els.imageInput.value = "";
+    if (file) attachChatImage(file);
+  });
+  if (els.imageRemove) els.imageRemove.addEventListener("click", clearPendingImage);
+  if (els.emojiButton) els.emojiButton.addEventListener("click", () => openEmojiPicker(els.emojiButton));
+  if (els.displayNameInput) els.displayNameInput.addEventListener("input", () => {
+    state.profileDisplayName = els.displayNameInput.value;
+    renderProfileEditor();
+  });
+  if (els.avatarInput) els.avatarInput.addEventListener("change", () => {
+    const file = els.avatarInput.files && els.avatarInput.files[0];
+    els.avatarInput.value = "";
+    if (file) attachAvatar(file);
+  });
+  if (els.avatarClear) els.avatarClear.addEventListener("click", () => {
+    state.profileAvatar = "";
+    if (els.avatarHint) els.avatarHint.textContent = "Picture removed · save your profile";
+    renderProfileEditor();
   });
   els.input.addEventListener("keydown", event => {
     if (event.key === "Enter" && !event.shiftKey) {
@@ -3624,6 +4190,7 @@
   // the document. Blur is the reliable last chance to clear the drag/resize
   // state and the no-select class.
   window.addEventListener("blur", () => { finishDrag(); finishResize(); });
+  window.addEventListener("resize", () => { if (floatingWindow) savePopupSize(floatingWindow); });
   window.addEventListener("resize", () => {
     syncPipAvailability();
     if (overlay.classList.contains("hidden") || floatingWindow) return;
@@ -3862,6 +4429,16 @@
           <div class="calls-form-row"><label for="callsEditDescription">Description</label><textarea id="callsEditDescription" name="description" maxlength="160"></textarea></div>
           <div class="calls-form-actions"><button type="submit" class="calls-form-button primary">Save changes</button></div>
         </form>` : ""}
+        ${admin ? `<section class="calls-server-section">
+          <h3>Server background</h3>
+          <p>Admins and the owner can set a PNG background for this server. It is stored with the server and shows behind the chat for everyone. Large images are compressed in your browser before they are saved.</p>
+          <div class="calls-bg-preview" id="callsBackgroundPreview"></div>
+          <div class="calls-form-actions">
+            <label class="calls-form-button" for="callsBackgroundInput">Upload PNG</label>
+            <input id="callsBackgroundInput" type="file" accept="image/png" hidden>
+            ${server.hasBackground || server.background ? '<button type="button" class="calls-form-button danger" id="callsClearBackground">Remove background</button>' : ""}
+          </div>
+        </section>` : ""}
         <section class="calls-server-section">
           <h3>Invite link</h3>
           <div class="calls-invite-box"><input id="callsSettingsInvite" readonly><button type="button" class="calls-form-button primary" id="callsSettingsCopy">Copy</button></div>
@@ -3919,6 +4496,41 @@
         const sent = send({ t: "updateServer", name, icon: String(data.get("icon") || "").trim(), color: String(data.get("color") || "#5865f2"), description: String(data.get("description") || "").trim(), visibility: String(data.get("visibility") || "private") });
         if (!sent) notify("The chat connection dropped. Reconnecting…", true);
         else notify("Server settings saved.", false);
+      });
+      const backgroundPreview = $("callsBackgroundPreview");
+      if (backgroundPreview) {
+        if (server.background) {
+          const image = document.createElement("img");
+          image.src = server.background;
+          image.alt = "Current background for " + server.name;
+          backgroundPreview.append(image);
+        } else {
+          const note = document.createElement("span");
+          note.textContent = "No server background yet.";
+          backgroundPreview.append(note);
+        }
+      }
+      const backgroundInput = $("callsBackgroundInput");
+      if (backgroundInput) backgroundInput.addEventListener("change", async () => {
+        const file = backgroundInput.files && backgroundInput.files[0];
+        backgroundInput.value = "";
+        if (!file) return;
+        notify("Preparing server background…", false);
+        try {
+          const background = await prepareBackground(file);
+          if (!send({ t: "updateServer", background })) {
+            notify("The chat connection dropped. Reconnecting…", true);
+            return;
+          }
+          notify("Server background updated.", false);
+        } catch (error) {
+          notify(error && error.message ? error.message : "That background could not be used.", true);
+        }
+      });
+      const clearBackground = $("callsClearBackground");
+      if (clearBackground) clearBackground.addEventListener("click", () => {
+        if (!window.confirm("Remove this server's background?")) return;
+        if (!send({ t: "updateServer", background: "" })) notify("The chat connection dropped. Reconnecting…", true);
       });
       const channelList = $("callsSettingsChannels");
       for (const channel of server.channels.filter(item => item.kind === "text" || item.kind === "announcements")) {
@@ -4067,8 +4679,16 @@
 
   function handleEscapeKey(event, dockOnDismiss) {
     if (event.key !== "Escape") return;
+    if (imageLightbox) {
+      closeImageLightbox();
+      return;
+    }
     if (messageEditor) {
       closeMessageEditor(true);
+      return;
+    }
+    if (emojiPicker) {
+      closeEmojiPicker(true);
       return;
     }
     if (reactionPicker) {

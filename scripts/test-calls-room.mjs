@@ -533,6 +533,21 @@ async function act(context, id, type, extra = {}) {
   assert.equal(ownerTab.server.isOwner, true);
   assert.ok(ownerTab.servers.some(server => server.id === serverId));
 
+  const background = "data:image/png;base64,AAAA";
+  context.outbox.length = 0;
+  await context.room.handle("owner-tab", JSON.stringify({ t: "updateServer", background }));
+  const backgroundUpdate = context.outbox.find(entry => entry.id === "owner-tab" && entry.message.t === "serverUpdated");
+  assert.ok(backgroundUpdate, "setting a server background broadcasts the updated server");
+  assert.equal(backgroundUpdate.message.server.background, background, "the owner receives the PNG background");
+  const backgroundList = context.outbox.find(entry => entry.id === "owner-tab" && entry.message.t === "serverList");
+  assert.ok(backgroundList, "a background change refreshes the server list");
+  const listedServer = backgroundList.message.servers.find(server => server.id === serverId);
+  assert.equal(listedServer.background, "", "server lists do not copy the background bytes");
+  assert.equal(listedServer.hasBackground, true, "server lists flag that a background exists");
+  const jpegRefused = await act(context, "owner-tab", "updateServer", { background: "data:image/jpeg;base64,AAAA" });
+  assert.equal(jpegRefused.t, "error", "a JPEG cannot be saved as the server background");
+  assert.equal(context.room.servers[serverId].background, background, "a refused background leaves the old one in place");
+
   const outsider = await join(context, "outsider", { name: "Outsider", password: "outside-password", serverId, clientId: "client-outside" });
   assert.equal(outsider.reason, "server", "invite-only servers refuse an outsider");
 
@@ -540,6 +555,15 @@ async function act(context, id, type, extra = {}) {
   assert.equal(friend.t, "welcome");
   assert.equal(friend.server.id, serverId);
   assert.equal(friend.you.role, "member", "a valid invite joins a private server as a member");
+  assert.equal(friend.server.background, "", "the welcome leaves the background out to stay under the frame limit");
+  const friendWelcomeBackground = context.outbox.find(entry => entry.id === "friend" && entry.message.t === "serverUpdated");
+  assert.equal(friendWelcomeBackground.message.server.background, background, "the background follows the welcome in its own frame");
+  const memberBackground = await act(context, "friend", "updateServer", { background: "data:image/png;base64,BBBB" });
+  assert.equal(memberBackground.t, "error", "an ordinary member cannot change the server background");
+  const nextBackground = "data:image/png;base64,CCCC";
+  await act(context, "owner-tab", "updateServer", { background: nextBackground });
+  const friendBackground = context.outbox.filter(entry => entry.id === "friend" && entry.message.t === "serverUpdated").at(-1);
+  assert.equal(friendBackground.message.server.background, nextBackground, "a background change reaches every member");
 
   const refusedRank = await act(context, "friend", "setServerRank", { target: friend.you.id, role: "admin" });
   assert.equal(refusedRank.t, "error", "an ordinary member cannot assign ranks");
@@ -547,6 +571,10 @@ async function act(context, id, type, extra = {}) {
   assert.equal(promoted.t, "notice");
   assert.equal(context.room.servers[serverId].members.friend.role, "admin", "the owner can promote an account to server admin");
   assert.ok(context.outbox.some(entry => entry.id === "friend" && entry.message.t === "moderated" && entry.message.action === "rank" && entry.message.role === "admin"), "the promoted account is notified");
+  const adminBackgroundData = "data:image/png;base64,DDDD";
+  await act(context, "friend", "updateServer", { background: adminBackgroundData });
+  assert.equal(context.room.servers[serverId].background, adminBackgroundData, "a promoted server admin can set a PNG background");
+  await act(context, "owner-tab", "updateServer", { background: nextBackground });
   const demoted = await act(context, "owner-tab", "setServerRank", { target: friend.you.id, role: "member" });
   assert.equal(demoted.t, "notice");
   assert.equal(context.room.servers[serverId].members.friend.role, "member", "the owner can remove the server admin rank");
@@ -582,6 +610,9 @@ async function act(context, id, type, extra = {}) {
   const otherDevice = await join(otherDeviceContext, "friend-other-device", { name: "Friend", password: "friend-password", clientId: "client-friend-device" });
   assert.equal(otherDevice.t, "welcome");
   assert.ok(otherDevice.servers.some(server => server.id === serverId && server.role === "member"), "a private invite membership survives a fresh-device sign-in");
+  const ownerOtherDevice = await join(otherDeviceContext, "owner-other-device", { name: "Owner", password: "owner-password", clientId: "client-owner-device" });
+  assert.equal(ownerOtherDevice.t, "welcome");
+  assert.ok(ownerOtherDevice.servers.some(server => server.id === serverId && server.role === "owner"), "a server you made is still yours after signing back in");
 
   const guestMember = await joinRaw(context, "guest-member", { name: "Guest Member", invite: created.server.inviteCode, clientId: "client-guest-member" });
   assert.equal(guestMember.t, "denied");
@@ -736,6 +767,8 @@ async function act(context, id, type, extra = {}) {
   const back = await join(restarted, "owner-back", { token: owner.you.token, serverId, clientId: "client-owner" });
   assert.equal(back.you.role, "owner", "server ownership survives a restart");
   assert.equal(back.server.name, "Rocket Club");
+  const backBackground = restarted.outbox.filter(entry => entry.id === "owner-back" && entry.message.t === "serverUpdated").at(-1);
+  assert.equal(backBackground.message.server.background, nextBackground, "a server background survives a restart");
   assert.equal(restarted.room.servers[serverId].histories[launch.id].at(-1).text, "@member note");
   assert.equal(restarted.room.servers[serverId].histories[launch.id].at(-1).mention, "member");
   assert.equal(restarted.room.servers[serverId].members[codeKey].role, "admin", "a code-granted server admin survives a restart");
@@ -839,13 +872,19 @@ async function act(context, id, type, extra = {}) {
   assert.deepEqual(both[0].names.sort(), ["Ada", "Bo"], "two people can react with the same emoji");
 
   context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "react", id: messageId, channel: "global", emoji: "🥳" }));
+  const newerReaction = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "reaction");
+  assert.ok(newerReaction && newerReaction.message.reactions.some(entry => entry.emoji === "🥳"), "the expanded emoji allowlist is accepted");
+  context.outbox.length = 0;
   await context.room.handle("ada", JSON.stringify({ t: "react", id: messageId, channel: "global", emoji: "💥" }));
   await context.room.handle("ada", JSON.stringify({ t: "react", id: "not-a-message", channel: "global", emoji: "👍" }));
   assert.equal(context.outbox.filter(entry => entry.message.t === "reaction").length, 0, "reactions must use the allowlist and a real message");
 
   const reactedSnapshot = JSON.parse(JSON.stringify(context.room.snapshot()));
   const reactionsKept = makeRoom({ state: reactedSnapshot });
-  assert.deepEqual(reactionsKept.room.history.find(message => message.id === messageId).reactions, both, "reactions survive a restart");
+  const keptReactions = reactionsKept.room.history.find(message => message.id === messageId).reactions;
+  assert.deepEqual(keptReactions.find(entry => entry.emoji === "🔥"), both.find(entry => entry.emoji === "🔥"), "reactions survive a restart");
+  assert.ok(keptReactions.some(entry => entry.emoji === "🥳"), "newly allowed reactions survive a restart");
 
   // A restored message has no channel field, so the old message lookup rejected
   // every reaction after a routine Durable Object restart.
@@ -872,9 +911,29 @@ async function act(context, id, type, extra = {}) {
   assert.equal(clamped.color, "", "a non-colour is rejected");
   assert.equal(clamped.status.length, CALLS_LIMITS.statusMax, "the status is capped");
 
+  const avatar = "data:image/png;base64,AAAA";
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "profile", displayName: "Ada Lovelace", avatar }));
+  const named = context.outbox.find(entry => entry.id === "ada" && entry.message.t === "profile").message;
+  assert.equal(named.displayName, "Ada Lovelace", "the display name is saved separately from the login name");
+  assert.equal(named.avatar, avatar, "the avatar is saved");
+  const namedUser = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "users").message.users.find(user => user.name === "Ada");
+  assert.equal(namedUser.displayName, "Ada Lovelace", "members see the display name");
+  assert.equal(namedUser.avatar, avatar, "members see the avatar");
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "chat", text: "Named message", channel: "global" }));
+  const namedMessage = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "chat").message.msg;
+  assert.equal(namedMessage.displayName, "Ada Lovelace", "messages carry the display name");
+  assert.equal(namedMessage.name, "Ada", "the login name stays stable for moderation");
+  const badAvatar = await act(context, "ada", "profile", { avatar: "data:text/html;base64,AAAA" });
+  assert.equal(badAvatar.t, "error", "a non-image avatar is refused");
+  assert.equal(context.room.accounts.ada.avatar, avatar, "a refused avatar leaves the old one in place");
+
   const profiled = makeRoom({ state: JSON.parse(JSON.stringify(context.room.snapshot())) });
   assert.equal(profiled.room.accounts.ada.color, "", "the profile is persisted");
   assert.equal(profiled.room.accounts.ada.status.length, CALLS_LIMITS.statusMax);
+  assert.equal(profiled.room.accounts.ada.displayName, "Ada Lovelace", "the display name survives a restart");
+  assert.equal(profiled.room.accounts.ada.avatar, avatar, "the avatar survives a restart");
 
   context.outbox.length = 0;
   await context.room.handle("ada", JSON.stringify({ t: "typing", channel: "global" }));
@@ -906,6 +965,125 @@ async function act(context, id, type, extra = {}) {
   context.room.members.get("bo").timeoutUntil = 0;
 
   console.log("reactions, typing and profiles: ok");
+}
+
+/* --------------------------------------------------------- chat images */
+{
+  const context = makeRoom();
+  const ada = await join(context, "ada", { name: "Ada", password: "ada-password", clientId: "client-ada-image" });
+  const bo = await join(context, "bo", { name: "Bo", password: "bo-password", clientId: "client-bo-image" });
+  assert.equal(ada.t, "welcome");
+  assert.equal(bo.t, "welcome");
+
+  const image = "data:image/png;base64," + "A".repeat(1200);
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "chat", text: "", image, channel: "global" }));
+  const live = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "chat").message.msg;
+  assert.equal(live.text, "", "an image can be sent without a caption");
+  assert.equal(live.image, image, "the live image frame reaches the room");
+  assert.equal(live.displayName, "Ada", "an image message carries its author display name");
+  const messageId = live.id;
+
+  const snapshot = JSON.parse(JSON.stringify(context.room.snapshot()));
+  const restarted = makeRoom({ state: snapshot });
+  const back = await join(restarted, "ada-back", { name: "Ada", password: "ada-password", clientId: "client-ada-image" });
+  assert.equal(back.t, "welcome");
+  const wireMessage = back.histories.global.find(message => message.id === messageId);
+  assert.equal(wireMessage.hasImage, true, "a welcome flags a stored image instead of embedding it");
+  assert.ok(!("image" in wireMessage), "welcome history does not carry image bytes");
+
+  restarted.outbox.length = 0;
+  await restarted.room.handle("ada-back", JSON.stringify({ t: "image", id: messageId, channel: "global" }));
+  const loaded = restarted.outbox.find(entry => entry.id === "ada-back" && entry.message.t === "imageData");
+  assert.ok(loaded, "a member can request a stored image");
+  assert.equal(loaded.message.image, image, "the image request returns the original image");
+  assert.equal(loaded.message.channel, "global");
+
+  const invalid = await act(restarted, "ada-back", "chat", { image: "data:image/svg+xml;base64,AAAA", channel: "global" });
+  assert.equal(invalid.t, "error", "a non-raster image upload is refused");
+  const missing = await act(restarted, "ada-back", "image", { id: messageId, channel: "missing" });
+  assert.equal(missing, undefined, "images cannot be fetched from a channel that does not exist");
+
+  const deleted = await act(restarted, "ada-back", "delete", { id: messageId, channel: "global" });
+  assert.equal(deleted.t, "messageDelete");
+  const stored = restarted.room.history.find(message => message.id === messageId);
+  assert.equal(stored.image, "", "deleting a message wipes its stored image");
+  restarted.outbox.length = 0;
+  await restarted.room.handle("ada-back", JSON.stringify({ t: "image", id: messageId, channel: "global" }));
+  assert.equal(restarted.outbox.filter(entry => entry.message.t === "imageData").length, 0, "a deleted image can no longer be fetched");
+
+  console.log("chat images, lazy history and image deletion: ok");
+}
+
+/* --------------------------------------------------- image storage budget */
+{
+  const context = makeRoom();
+  await join(context, "ada", { name: "Ada", password: "ada-password", clientId: "client-ada-budget" });
+  context.room.imageBudget = 250;
+  const image = "data:image/png;base64," + "B".repeat(80);
+  for (let index = 0; index < 4; index += 1) {
+    await act(context, "ada", "chat", { text: "image " + index, image, channel: "global" });
+  }
+  const history = context.room.history;
+  assert.equal(history.length, 4);
+  assert.equal(history[0].text, "image 0", "expiring old image bytes does not remove the message");
+  assert.equal(history[0].image, "", "the oldest image is expired when the room budget is full");
+  assert.equal(history[0].imageEvicted, true, "an expired image is marked for the client");
+  assert.ok(history.at(-1).image.length > 0, "the newest image is kept");
+  const stored = history.reduce((sum, message) => sum + (message.image ? message.image.length : 0), 0);
+  assert.ok(stored <= context.room.imageBudget, "stored chat images stay within the room budget");
+
+  console.log("chat image storage budget: ok");
+}
+
+/* --------------------------------------------------- welcome frame headroom */
+{
+  const context = makeRoom();
+  const owner = await join(context, "owner", { name: "Owner", password: "owner-password", clientId: "client-owner-headroom" });
+  const room = context.room;
+  const avatar = "data:image/webp;base64," + "A".repeat(5800);
+  for (let index = 0; index < 100; index += 1) {
+    const key = "u" + index;
+    const name = "User " + index;
+    room.accounts[key] = {
+      key, name, displayName: name, avatar, color: "", status: "", role: "member",
+      superadmin: false, headDev: false, timeoutUntil: 0
+    };
+    room.members.set(key, {
+      id: key, key, name, role: "member", serverId: "global", voice: false,
+      muted: false, camera: false, timeoutUntil: 0
+    });
+  }
+  const longMessage = index => ({
+    id: "h" + index, from: "owner", name: "Owner", displayName: "Owner", role: "member",
+    text: "x".repeat(CALLS_LIMITS.textMax), image: "", ts: index, reactions: []
+  });
+  const histories = {};
+  for (let channel = 0; channel < CALLS_LIMITS.serverChannelsMax; channel += 1) {
+    histories["channel-" + channel] = Array.from({ length: CALLS_LIMITS.historyMax }, (_, index) => longMessage(index));
+  }
+  room.defaultServer.background = "data:image/png;base64," + "C".repeat(CALLS_LIMITS.serverBackgroundMax - 22);
+  const users = room.users("global", CALLS_LIMITS.welcomeAvatarMax);
+  const welcome = {
+    t: "welcome",
+    you: { ...owner.you },
+    server: room.publicServer(room.defaultServer, room.accounts.owner),
+    servers: room.serverListFor(room.accounts.owner),
+    channel: "global",
+    histories,
+    history: histories["channel-0"],
+    announcements: [],
+    users,
+    bans: []
+  };
+  const avatarChars = users.reduce((sum, user) => sum + user.avatar.length, 0);
+  assert.ok(avatarChars <= CALLS_LIMITS.welcomeAvatarMax, "welcome avatars respect their own budget");
+  assert.equal(welcome.server.background, "", "the welcome payload excludes the background PNG");
+  assert.equal(welcome.server.hasBackground, true, "the welcome still flags the background for the follow-up frame");
+  const bytes = new TextEncoder().encode(JSON.stringify(welcome)).length;
+  assert.ok(bytes < 1024 * 1024, "a welcome at the history and avatar caps stays under 1 MiB (" + bytes + " bytes)");
+
+  console.log("welcome frame headroom: ok");
 }
 
 /* --------------------------------------------------- editing and deleting */

@@ -85,8 +85,9 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
     <div class="calls-typing" id="callsTyping" aria-live="polite" hidden></div>
     <form class="calls-composer" id="callsComposer">
      <label class="calls-sr" for="callsInput">Message #global</label>
+     <div class="calls-image-preview" id="callsImagePreview" hidden><img id="callsImagePreviewImg" alt="Image ready to send"><span id="callsImagePreviewMeta">Image ready</span><button type="button" id="callsImageRemove" title="Remove image" aria-label="Remove image">✕</button></div>
      <textarea id="callsInput" rows="1" maxlength="500" placeholder="Message #global · @all / @admin" autocomplete="off"></textarea>
-     <div class="calls-composer-bar"><span id="callsCounter">0/500</span><button type="submit" class="calls-send" id="callsSend">Send</button></div>
+     <div class="calls-composer-bar"><div class="calls-composer-tools"><button type="button" id="callsImageButton" class="calls-composer-tool" title="Upload an image" aria-label="Upload an image">🖼️</button><button type="button" id="callsEmojiButton" class="calls-composer-tool" title="Insert an emoji" aria-label="Insert an emoji">😊</button><input id="callsImageInput" type="file" accept="image/png,image/jpeg,image/webp" hidden></div><span id="callsCounter">0/500</span><button type="submit" class="calls-send" id="callsSend">Send</button></div>
     </form>
    </section>
    <section class="calls-announce-view" id="callsAnnounceView" aria-label="Announcements" hidden>
@@ -164,7 +165,16 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
   <div class="calls-server-dialog-card">
    <header class="calls-server-dialog-head"><div><span class="calls-kicker">SEUSS CALLS</span><h2 id="callsProfileTitle">My profile</h2></div><button type="button" id="callsProfileClose" class="calls-icon" title="Close" aria-label="Close">✕</button></header>
    <div class="calls-server-dialog-body calls-profile-body">
-    <div class="calls-profile-preview"><span class="calls-avatar" id="callsProfileAvatar">?</span><div><b id="callsProfileName">You</b><small id="callsProfilePreview">Pick an accent colour and a status.</small></div></div>
+    <div class="calls-profile-preview"><span class="calls-avatar" id="callsProfileAvatar">?</span><div><b id="callsProfileName">You</b><small id="callsProfilePreview">Pick a display name, picture, accent colour and status.</small></div></div>
+    <p class="calls-profile-label">Display name</p>
+    <input id="callsDisplayNameInput" class="calls-profile-input" maxlength="24" placeholder="Shown in chat and the member list" autocomplete="nickname">
+    <p class="calls-profile-label">Profile picture</p>
+    <div class="calls-avatar-actions">
+     <label class="calls-profile-upload" for="callsAvatarInput">Upload picture</label>
+     <input id="callsAvatarInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+     <button type="button" class="calls-profile-remove" id="callsAvatarClear">Remove picture</button>
+     <small id="callsAvatarHint">PNG, JPG or WebP · cropped square and compressed</small>
+    </div>
     <p class="calls-profile-label">Accent colour</p>
     <div class="calls-color-list" id="callsColorList" role="group" aria-label="Accent colour"></div>
     <label class="calls-profile-field" for="callsStatusInput">Custom status<small>Shown under your name · 40 characters</small></label>

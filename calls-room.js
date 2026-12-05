@@ -82,7 +82,21 @@ export const CALLS_LIMITS = Object.freeze({
   serverMembersMax: 100,
   serverInviteChars: 12,
   statusMax: 40,
-  reactionEmojiMax: 6,
+  displayNameMax: 24,
+  avatarMax: 6000,
+  // A welcome can carry the current background, eight channel histories and
+  // every online account. Cap the avatars copied into that one frame so it
+  // stays below the 1 MiB WebSocket limit even with a full room; the ordinary
+  // users broadcast that follows is its own frame and keeps every avatar.
+  welcomeAvatarMax: 180000,
+  imageMax: 200000,
+  // Chat images are stored inside the one Durable Object snapshot. Without a
+  // room-wide ceiling, eight channels of fifty 200 KB images could grow the
+  // snapshot past the isolate memory limit. The oldest images are expired when
+  // this budget is crossed; their messages and text stay.
+  imageBudget: 4000000,
+  serverBackgroundMax: 280000,
+  reactionEmojiMax: 12,
   reactionNamesMax: 50,
   typingWindowMs: 1500
 });
@@ -94,8 +108,14 @@ const INVITE_CODE = /^[a-f0-9]{8,24}$/i;
 const CHANNEL_ID = /^[a-z0-9][a-z0-9-]{1,47}$/;
 // Reactions are an allowlist, not free text: the emoji is echoed to every
 // client and stored, so it must never be an arbitrary string.
-const REACTIONS = Object.freeze(["👍", "❤️", "😂", "🎉", "👀", "🔥"]);
+const REACTIONS = Object.freeze([
+  "👍", "❤️", "😂", "🎉", "👀", "🔥", "😮", "😢", "😡", "🥳", "💯", "✅"
+]);
 const PROFILE_COLOR = /^#[0-9a-f]{6}$/i;
+// Only these raster data URLs are accepted. The client re-encodes uploads before
+// sending them, so a stored value is always a small image the browser can draw.
+const CHAT_IMAGE = /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/]+={0,2}$/i;
+const PNG_IMAGE = /^data:image\/png;base64,[a-z0-9+/]+={0,2}$/i;
 
 // The public lobby keeps its historical channel ids so old clients and stored
 // history continue to resolve. Every custom server starts with the same three
@@ -215,6 +235,24 @@ function cleanStatus(value) {
     .slice(0, CALLS_LIMITS.statusMax);
 }
 
+function cleanDataImage(value, max, pattern = CHAT_IMAGE) {
+  const raw = typeof value === "string" ? value : "";
+  if (!raw || raw.length > max || !pattern.test(raw)) return "";
+  return raw;
+}
+
+function cleanAvatar(value) {
+  return cleanDataImage(value, CALLS_LIMITS.avatarMax);
+}
+
+function cleanChatImage(value) {
+  return cleanDataImage(value, CALLS_LIMITS.imageMax);
+}
+
+function cleanServerBackground(value) {
+  return cleanDataImage(value, CALLS_LIMITS.serverBackgroundMax, PNG_IMAGE);
+}
+
 function cleanReactions(raw) {
   if (!Array.isArray(raw)) return [];
   const out = [];
@@ -303,9 +341,12 @@ function cleanHistory(list, max) {
       id: String(message.id || newId()),
       from: String(message.from || ""),
       name: String(message.name).slice(0, CALLS_LIMITS.nameMax),
+      displayName: String(message.displayName || message.name).slice(0, CALLS_LIMITS.nameMax),
       role: message.role === "admin" ? "admin" : "member",
       headDev: message.headDev === true,
       text: message.deleted === true ? "" : String(message.text).slice(0, CALLS_LIMITS.textMax),
+      image: message.deleted === true ? "" : cleanChatImage(message.image),
+      imageEvicted: message.deleted !== true && message.imageEvicted === true,
       mention: message.deleted === true ? "" : (["all", "owner", "admin", "member"].includes(message.mention) ? message.mention : ""),
       mentions: message.deleted === true
         ? []
@@ -318,6 +359,16 @@ function cleanHistory(list, max) {
       deletedBy: message.deleted === true ? String(message.deletedBy || "").slice(0, CALLS_LIMITS.nameMax) : "",
       reactions: message.deleted === true ? [] : cleanReactions(message.reactions)
     }));
+}
+
+// Welcome payloads strip image bytes and carry a flag instead; the client asks
+// for one image only when its channel is opened. Live chat frames still carry
+// the image so the sender and everyone in the room see it immediately.
+function historyTransportMessage(message) {
+  if (!message || !message.image) return message;
+  const copy = { ...message, hasImage: true };
+  delete copy.image;
+  return copy;
 }
 
 export class CallsRoom {
@@ -362,6 +413,7 @@ export class CallsRoom {
       icon: "✦",
       color: "#5865f2",
       description: "The public lobby for everyone on Seuss Calls.",
+      background: "",
       visibility: "public",
       ownerKey: "",
       createdAt: 0,
@@ -377,6 +429,7 @@ export class CallsRoom {
       histories: Object.create(null)
     };
     this.saveChain = Promise.resolve();
+    this.imageBudget = CALLS_LIMITS.imageBudget;
     this.restore(state);
   }
 
@@ -396,6 +449,8 @@ export class CallsRoom {
       this.accounts[key] = {
         key,
         name,
+        displayName: cleanName(value.displayName) || name,
+        avatar: cleanAvatar(value.avatar),
         salt: salt || randomHex(16),
         iterations: Math.min(200000, Math.max(10000, Number(value.iterations) || CALLS_LIMITS.iterations)),
         hash,
@@ -454,7 +509,38 @@ export class CallsRoom {
       if (account.banned && !listedKeys.has(account.key)) account.banned = null;
     }
 
+    this.trimImageBudget();
     this.prune();
+  }
+
+  // Permanently stored chat images share one room-wide byte budget. Evicting
+  // the oldest image bytes keeps a busy server from pushing the snapshot past
+  // the Durable Object memory limit. The message stays, with a marker the
+  // client renders as an expired-image note.
+  trimImageBudget() {
+    const messages = [];
+    const collect = history => {
+      if (!Array.isArray(history)) return;
+      for (const message of history) {
+        if (message && !message.deleted && message.image) messages.push(message);
+      }
+    };
+    collect(this.history);
+    for (const server of Object.values(this.servers)) {
+      for (const history of Object.values(server.histories || {})) collect(history);
+    }
+    let total = messages.reduce((sum, message) => sum + message.image.length, 0);
+    if (total <= this.imageBudget) return 0;
+    messages.sort((left, right) => (Number(left.ts) || 0) - (Number(right.ts) || 0));
+    let evicted = 0;
+    for (const message of messages) {
+      total -= message.image.length;
+      message.image = "";
+      message.imageEvicted = true;
+      evicted += 1;
+      if (total <= this.imageBudget) break;
+    }
+    return evicted;
   }
 
   snapshot() {
@@ -563,6 +649,7 @@ export class CallsRoom {
         icon: cleanServerIcon(value.icon),
         color: cleanServerColor(value.color),
         description: cleanServerDescription(value.description),
+        background: cleanServerBackground(value.background),
         visibility: value.visibility === "private" ? "private" : "public",
         ownerKey,
         createdAt: Number(value.createdAt) || Date.now(),
@@ -675,7 +762,7 @@ export class CallsRoom {
     return Object.keys(server.members).length;
   }
 
-  publicServer(server, account) {
+  publicServer(server, account, options = {}) {
     if (!server) return null;
     const role = this.serverRole(server, account);
     const joined = Boolean(role) || server.id === DEFAULT_SERVER_ID;
@@ -692,6 +779,7 @@ export class CallsRoom {
           return {
             key,
             name: memberAccount.name,
+            displayName: memberAccount.displayName || memberAccount.name,
             role: membership.role === "owner" ? "owner" : membership.role === "admin" ? "admin" : "member",
             superadmin: Boolean(memberAccount.superadmin),
             headDev: Boolean(memberAccount.headDev),
@@ -707,6 +795,11 @@ export class CallsRoom {
       icon: server.icon,
       color: server.color,
       description: server.description,
+      // The PNG follows the welcome in a serverUpdated frame and is included in
+      // the current server's updates. Server lists carry just the flag, so one
+      // background cannot be copied into every entry in the rail.
+      background: options.background === true ? server.background || "" : "",
+      hasBackground: Boolean(server.background),
       visibility: server.visibility,
       owner,
       createdAt: server.createdAt,
@@ -764,7 +857,7 @@ export class CallsRoom {
       // payload for each recipient keeps a member from inheriting the
       // sender's owner/admin flags after a settings or channel update.
       const outgoing = message && message.t === "serverUpdated" && server
-        ? { ...message, server: this.publicServer(server, this.accounts[member.key]) }
+        ? { ...message, server: this.publicServer(server, this.accounts[member.key], { background: true }) }
         : message;
       this.send(member.id, outgoing);
     }
@@ -1001,6 +1094,7 @@ export class CallsRoom {
       icon: cleanServerIcon(data.icon),
       color: cleanServerColor(data.color),
       description: cleanServerDescription(data.description),
+      background: "",
       visibility: data.visibility === "private" ? "private" : "public",
       ownerKey: account.key,
       createdAt: Date.now(),
@@ -1049,6 +1143,18 @@ export class CallsRoom {
     if (Object.prototype.hasOwnProperty.call(data, "color")) server.color = cleanServerColor(data.color);
     if (Object.prototype.hasOwnProperty.call(data, "description")) server.description = cleanServerDescription(data.description);
     if (Object.prototype.hasOwnProperty.call(data, "visibility")) server.visibility = data.visibility === "private" ? "private" : "public";
+    if (Object.prototype.hasOwnProperty.call(data, "background")) {
+      if (data.background === "") {
+        server.background = "";
+      } else {
+        const background = cleanServerBackground(data.background);
+        if (!background) {
+          this.send(member.id, { t: "error", message: "Server backgrounds must be a PNG under the size limit." });
+          return;
+        }
+        server.background = background;
+      }
+    }
     server.updatedAt = Date.now();
     this.persist();
     this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, account) });
@@ -1513,6 +1619,8 @@ export class CallsRoom {
           lastSeenAt: now,
           claimedAt: 0,
           timeoutUntil: 0,
+          displayName: name,
+          avatar: "",
           color: "",
           status: "",
           claiming: false,
@@ -1622,7 +1730,7 @@ export class CallsRoom {
     this.members.set(id, member);
     const histories = Object.create(null);
     for (const channel of this.channelsFor(server)) {
-      if (channel.kind === "text") histories[channel.id] = this.historyFor(server, channel.id);
+      if (channel.kind === "text") histories[channel.id] = this.historyFor(server, channel.id).map(historyTransportMessage);
     }
     const currentChannel = this.firstTextChannel(server);
     this.send(id, {
@@ -1639,18 +1747,26 @@ export class CallsRoom {
         token,
         mutedUntil: timeoutUntil,
         serverId: server.id,
+        displayName: account.displayName || account.name,
+        avatar: account.avatar || "",
         color: account.color || "",
         status: account.status || ""
       },
+      // The PNG background travels in the serverUpdated frame immediately
+      // after this welcome. Keeping it out of the welcome leaves room for the
+      // histories and the online user list under the 1 MiB WebSocket limit.
       server: this.publicServer(server, account),
       servers: this.serverListFor(account),
       channel: currentChannel ? currentChannel.id : "",
       histories,
-      history: currentChannel ? this.historyFor(server, currentChannel.id) : [],
+      history: currentChannel ? this.historyFor(server, currentChannel.id).map(historyTransportMessage) : [],
       announcements: this.announcementsFor(server),
-      users: this.users(server.id),
+      users: this.users(server.id, CALLS_LIMITS.welcomeAvatarMax),
       bans: member.role === "admin" || member.role === "owner" ? this.banEntries(server) : []
     });
+    if (server.background) {
+      this.send(id, { t: "serverUpdated", server: this.publicServer(server, account, { background: true }) });
+    }
     this.announceUsers(server.id);
     this.persist();
   }
@@ -1683,7 +1799,8 @@ export class CallsRoom {
     }
 
     switch (data.t) {
-      case "chat": return this.chat(member, data.text, data.channel);
+      case "chat": return this.chat(member, data);
+      case "image": return this.sendImage(member, data);
       case "edit": return this.editMessage(member, data);
       case "delete": return this.deleteMessage(member, data);
       case "announce": return this.announce(member, data.text);
@@ -1720,17 +1837,22 @@ export class CallsRoom {
     return false;
   }
 
-  chat(member, rawText, rawChannel) {
+  chat(member, data) {
     if (!this.canSpeak(member)) return;
     const server = this.currentServer(member);
     if (!server) return;
-    const channel = rawChannel ? this.channelById(server, rawChannel) : this.firstTextChannel(server);
+    const channel = data.channel ? this.channelById(server, data.channel) : this.firstTextChannel(server);
     if (!channel || channel.kind !== "text") {
       this.send(member.id, { t: "error", message: "Pick a text channel before sending a message." });
       return;
     }
-    const text = cleanText(rawText);
-    if (!text) return;
+    const text = cleanText(data.text);
+    const image = cleanChatImage(data.image);
+    if (data.image && !image) {
+      this.send(member.id, { t: "error", message: "That image could not be sent. Use a PNG, JPG or WebP under the size limit." });
+      return;
+    }
+    if (!text && !image) return;
     const now = Date.now();
     member.chatTimes = member.chatTimes.filter(at => now - at < CALLS_LIMITS.chatWindowMs);
     if (member.chatTimes.length >= CALLS_LIMITS.chatPerWindow) {
@@ -1743,10 +1865,12 @@ export class CallsRoom {
       id: newId(),
       from: member.key,
       name: member.name,
+      displayName: (this.accounts[member.key] && this.accounts[member.key].displayName) || member.name,
       role: member.role,
       headDev: Boolean(this.accounts[member.key] && this.accounts[member.key].headDev),
       channel: channel.id,
       text,
+      ...(image ? { image } : {}),
       mention: mentions[0] || "",
       mentions,
       ts: now,
@@ -1761,7 +1885,20 @@ export class CallsRoom {
       if (history.length > CALLS_LIMITS.historyMax) server.histories[channel.id] = history.slice(-CALLS_LIMITS.historyMax);
     }
     this.broadcastServer(server.id, { t: "chat", msg: message });
+    this.trimImageBudget();
     this.persist();
+  }
+
+  // Images stay in the room's stored history but are fetched one at a time.
+  // Only current members of this server can read a channel's image bytes.
+  sendImage(member, data) {
+    const server = this.currentServer(member);
+    if (!server) return;
+    const channel = this.channelById(server, String(data.channel || ""));
+    if (!channel || channel.kind !== "text") return;
+    const message = this.messageById(server, channel.id, String(data.id || ""));
+    if (!message || message.deleted || !message.image) return;
+    this.send(member.id, { t: "imageData", channel: channel.id, id: message.id, image: message.image });
   }
 
   messageById(server, channelId, id) {
@@ -1848,6 +1985,7 @@ export class CallsRoom {
     message.deleted = true;
     message.deletedBy = own ? "" : member.name;
     message.text = "";
+    message.image = "";
     message.mention = "";
     message.mentions = [];
     message.reactions = [];
@@ -1908,18 +2046,51 @@ export class CallsRoom {
     member.typingAt = now;
     for (const other of this.members.values()) {
       if (other.id === member.id || other.serverId !== server.id) continue;
-      this.send(other.id, { t: "typing", channel: channel.id, name: member.name });
+      const account = this.accounts[member.key];
+      this.send(other.id, {
+        t: "typing",
+        channel: channel.id,
+        name: member.name,
+        displayName: (account && account.displayName) || member.name
+      });
     }
   }
 
   setProfile(member, data) {
     const account = this.accounts[member.key];
     if (!account) return;
+    if (Object.prototype.hasOwnProperty.call(data, "displayName")) {
+      const displayName = cleanName(data.displayName);
+      if (!displayName) {
+        this.send(member.id, { t: "error", message: "Display names need 2–24 characters." });
+        return;
+      }
+      account.displayName = displayName;
+    }
+    if (Object.prototype.hasOwnProperty.call(data, "avatar")) {
+      if (data.avatar === "") {
+        account.avatar = "";
+      } else {
+        const avatar = cleanAvatar(data.avatar);
+        if (!avatar) {
+          this.send(member.id, { t: "error", message: "That profile picture could not be saved. Use a small PNG, JPG or WebP image." });
+          return;
+        }
+        account.avatar = avatar;
+      }
+    }
     if (Object.prototype.hasOwnProperty.call(data, "color")) account.color = cleanProfileColor(data.color);
     if (Object.prototype.hasOwnProperty.call(data, "status")) account.status = cleanStatus(data.status);
     this.persist();
     this.announceUsers(member.serverId);
-    this.send(member.id, { t: "profile", color: account.color, status: account.status });
+    this.send(member.id, {
+      t: "profile",
+      name: account.name,
+      displayName: account.displayName || account.name,
+      avatar: account.avatar || "",
+      color: account.color,
+      status: account.status
+    });
   }
 
   announce(member, rawText) {
@@ -1943,6 +2114,7 @@ export class CallsRoom {
       id: newId(),
       from: member.key,
       name: member.name,
+      displayName: (this.accounts[member.key] && this.accounts[member.key].displayName) || member.name,
       role: member.role === "owner" ? "owner" : "admin",
       headDev: Boolean(this.accounts[member.key] && this.accounts[member.key].headDev),
       channel: "announcements",
@@ -2302,14 +2474,21 @@ export class CallsRoom {
     this.announceUsers(member.serverId);
   }
 
-  users(serverId = DEFAULT_SERVER_ID) {
+  users(serverId = DEFAULT_SERVER_ID, avatarBudget = Infinity) {
+    let avatarsLeft = avatarBudget;
     return [...this.members.values()]
       .filter(member => member.serverId === serverId)
       .map(member => {
         const account = this.accounts[member.key];
+        const storedAvatar = (account && account.avatar) || "";
+        const avatar = storedAvatar && storedAvatar.length <= avatarsLeft ? storedAvatar : "";
+        if (avatar) avatarsLeft -= avatar.length;
         return {
           id: member.id,
           name: member.name,
+          displayName: (account && account.displayName) || member.name,
+          avatar,
+          hasAvatar: Boolean(storedAvatar),
           role: member.role,
           superadmin: Boolean(account && account.superadmin),
           headDev: Boolean(account && account.headDev),

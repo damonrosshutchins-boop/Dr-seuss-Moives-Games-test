@@ -404,6 +404,14 @@ if(!callsJs.includes("HEAD DEV")||!callsJs.includes("state.headDev")||!callsJs.i
 if(!/applyRoleBadge\(els\.meRole,\s*state\.headDev\s*\?\s*"headdev"\s*:\s*isOwner\(\)/.test(callsJs))errors.push("Seuss Calls Head Dev identity loses priority when the account owns the server");
 if(!callsJs.includes("function applyRoleBadge"))errors.push("Seuss Calls identity does not use the shared role badge renderer");
 if(!html.includes('id="callsMobileServers"')||!callsJs.includes("mobileServers")||!callsCss.includes(".calls-mobile-servers"))errors.push("Seuss Calls phone server picker is missing");
+if(!callsJs.includes("readPopupSize")||!callsJs.includes("savePopupSize")||!callsCss.includes(".calls-in-popup .calls-resize"))errors.push("a popped-out Seuss Calls window cannot be resized or remembers its size");
+if(!html.includes('id="callsDisplayNameInput"')||!html.includes('id="callsAvatarInput"')||!callsJs.includes("prepareAvatar"))errors.push("Seuss Calls display names and profile pictures are missing");
+if(!callsRoom.includes("displayName:")||!callsRoom.includes("avatar:")||!callsRoom.includes("setProfile(member"))errors.push("the room does not save display names or profile pictures");
+if(!html.includes('id="callsImageButton"')||!html.includes('id="callsEmojiButton"')||!callsJs.includes("prepareChatImage")||!callsJs.includes("openEmojiPicker"))errors.push("Seuss Calls image sending or the composer emoji picker is missing");
+if(!callsRoom.includes("sendImage(member")||!callsRoom.includes("historyTransportMessage")||!callsRoom.includes("imageMax"))errors.push("the room does not store images or serve them lazily");
+if(!callsCss.includes(".calls-msg-image")||!callsCss.includes(".calls-lightbox")||!callsCss.includes(".calls-media-loading"))errors.push("Seuss Calls image messages are unstyled");
+if(!callsJs.includes('id="callsBackgroundInput"')||!callsJs.includes("prepareBackground")||!callsRoom.includes("cleanServerBackground")||!callsCss.includes("calls-server-bg"))errors.push("admins cannot set PNG server backgrounds");
+if(!callsRoom.includes('"😮"')||!callsJs.includes('"😮"')||!callsRoom.includes("reactionEmojiMax: 12"))errors.push("Seuss Calls does not expose the expanded reaction emoji set");
 if(!callsRoom.includes("headDevCode")||!callsRoom.includes("isHeadDevCode")||!callsRoom.includes("grantHeadDev"))errors.push("Seuss Calls room does not validate the Head Dev code");
 if(!callsCss.includes(".calls-role-headdev"))errors.push("Seuss Calls Head Dev badge style is missing");
 if(!callsJs.includes("switchCamera")||!callsJs.includes("cameraFacing")||!callsJs.includes("deviceCamera"))errors.push("Seuss Calls cannot switch between the front and back cameras");
