@@ -2255,7 +2255,7 @@
     const badge = roleBadge(message.role === "owner" ? "owner" : "admin");
     const stamp = document.createElement("time");
     stamp.dateTime = new Date(time).toISOString();
-    stamp.textContent = new Date(time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    stamp.textContent = new Date(time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: !state.prefs.clock24 });
     head.append(icon, name, badge, stamp);
     const text = document.createElement("p");
     text.textContent = message.text;
@@ -3733,6 +3733,10 @@
 
   function handleEscapeKey(event, dockOnDismiss) {
     if (event.key !== "Escape") return;
+    if (!els.profileDialog.classList.contains("hidden")) {
+      closeProfile();
+      return;
+    }
     if (!els.serverDialog.classList.contains("hidden")) {
       closeServerDialog();
       return;
