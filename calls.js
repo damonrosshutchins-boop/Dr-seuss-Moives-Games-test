@@ -152,6 +152,7 @@
     clientId: "",
     role: "member",
     superadmin: false,
+    headDev: false,
     claimed: false,
     globalAdmin: false,
     serverId: "global",
@@ -600,6 +601,7 @@
         state.me = data.you;
         state.role = data.you && (data.you.role === "admin" || data.you.role === "owner") ? data.you.role : "member";
         state.superadmin = Boolean(data.you && data.you.superadmin);
+        state.headDev = Boolean(data.you && data.you.headDev);
         state.claimed = Boolean(data.you && data.you.claimed);
         state.globalAdmin = Boolean(data.you && data.you.globalAdmin);
         state.mutedUntil = Number(data.you && data.you.mutedUntil) || 0;
@@ -1562,6 +1564,7 @@
     state.pendingAccessCode = "";
     state.role = "member";
     state.superadmin = false;
+    state.headDev = false;
     state.claimed = false;
     state.globalAdmin = false;
     state.mutedUntil = 0;
@@ -1611,7 +1614,8 @@
     els.meAvatar.textContent = state.name ? initials(state.name) : "?";
     els.meAvatar.style.setProperty("--avatar-hue", hueFor(state.name || "?"));
     els.meRole.hidden = !isAdmin() && !state.superadmin;
-    els.meRole.textContent = isOwner() ? "OWNER" : state.superadmin ? "SUPER" : "ADMIN";
+    els.meRole.textContent = isOwner() ? "OWNER" : state.headDev ? "HEAD DEV" : state.superadmin ? "SUPER" : "ADMIN";
+    els.meRole.title = state.headDev ? "Head developer" : state.superadmin ? "Global superadmin" : "Admin";
     const activity = state.blocked || (isTimedOut() ? "Muted by admin" : state.connected ? "Online" : state.name || state.token ? (state.retry < 3 ? "Connecting…" : "Offline") : "Offline");
     els.meState.textContent = activity;
     els.meState.dataset.state = state.connected && !isTimedOut() ? "ok" : "off";
@@ -1812,7 +1816,8 @@
     }
     const badges = document.createElement("span");
     badges.className = "calls-member-badges";
-    if (user.role === "admin" || user.role === "owner") badges.append(roleBadge(user.role));
+    if (user.headDev) badges.append(roleBadge("headdev"));
+    else if (user.role === "admin" || user.role === "owner") badges.append(roleBadge(user.role));
     if (user.voice) badges.append(badge("voice", "In voice"));
     if (user.camera && user.voice) badges.append(badge("camera", "Camera on"));
     if (user.muted && user.voice) badges.append(badge("muted", "Muted"));
@@ -1837,7 +1842,11 @@
   function roleBadge(role = "admin") {
     const badge = document.createElement("span");
     badge.className = "calls-role-badge";
-    if (role === "owner") {
+    if (role === "headdev") {
+      badge.classList.add("calls-role-headdev");
+      badge.title = "Head developer";
+      badge.textContent = "HEAD DEV";
+    } else if (role === "owner") {
       badge.classList.add("calls-role-owner");
       badge.title = "Server owner";
       badge.textContent = "OWNER";
@@ -2093,7 +2102,8 @@
         avatar.style.setProperty("--avatar-color", accent);
       }
       head.append(name);
-      if (message.role === "admin" || message.role === "owner") head.append(roleBadge(message.role));
+      if (message.headDev) head.append(roleBadge("headdev"));
+      else if (message.role === "admin" || message.role === "owner") head.append(roleBadge(message.role));
       const stamp = document.createElement("time");
       stamp.dateTime = new Date(time).toISOString();
       stamp.textContent = formatTime(time);
@@ -2553,7 +2563,7 @@
     icon.textContent = "📢";
     const name = document.createElement("b");
     name.textContent = message.name || "Admin";
-    const badge = roleBadge(message.role === "owner" ? "owner" : "admin");
+    const badge = roleBadge(message.headDev ? "headdev" : message.role === "owner" ? "owner" : "admin");
     const stamp = document.createElement("time");
     stamp.dateTime = new Date(time).toISOString();
     stamp.textContent = new Date(time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: !state.prefs.clock24 });
@@ -3977,8 +3987,10 @@
         const note = document.createElement("small");
         note.textContent = member.role === "owner"
           ? " server owner"
-          : member.superadmin
-            ? " site superadmin"
+          : member.headDev
+            ? " head developer"
+            : member.superadmin
+              ? " site superadmin"
             : member.globalAdmin
               ? " site admin"
               : member.role === "admin"
@@ -3986,7 +3998,7 @@
                 : " member";
         label.append(name, note);
         row.append(label);
-        if (member.role !== "owner" && !member.superadmin && !member.globalAdmin) {
+        if (member.role !== "owner" && !member.superadmin && !member.headDev && !member.globalAdmin) {
           const action = document.createElement("button");
           action.type = "button";
           action.className = "calls-form-button" + (member.role === "admin" ? " danger" : "");

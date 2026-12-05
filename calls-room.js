@@ -31,6 +31,12 @@ const ADMIN_PASSWORD_HASH = "90fd650ee8da4a1921198931deaba1689b4738be98a28342305
 // codes are stored the same way.
 const SUPERADMIN_PASSWORD_SALT = "0f38c779b4fa31d166f53e224c961d1e";
 
+// A separate Head Dev code grants the same global powers as the owner code but
+// with its own HEAD DEV identity and lifecycle. Set HEAD_DEV_CODE on the Worker
+// (or in the local environment); like the owner code there is no baked-in
+// fallback and the value never reaches the browser.
+const HEAD_DEV_CODE_SALT = "8b6d1f24c9e7a3501d4f6b8c2a9e7350";
+
 export const CALLS_LIMITS = Object.freeze({
   nameMin: 2,
   nameMax: 24,
@@ -298,6 +304,7 @@ function cleanHistory(list, max) {
       from: String(message.from || ""),
       name: String(message.name).slice(0, CALLS_LIMITS.nameMax),
       role: message.role === "admin" ? "admin" : "member",
+      headDev: message.headDev === true,
       text: message.deleted === true ? "" : String(message.text).slice(0, CALLS_LIMITS.textMax),
       mention: message.deleted === true ? "" : (["all", "owner", "admin", "member"].includes(message.mention) ? message.mention : ""),
       mentions: message.deleted === true
@@ -314,7 +321,7 @@ function cleanHistory(list, max) {
 }
 
 export class CallsRoom {
-  constructor({ send = () => {}, close = null, saveState = null, state = null, adminPassword = "", superadminPassword = "", isOpen = null } = {}) {
+  constructor({ send = () => {}, close = null, saveState = null, state = null, adminPassword = "", superadminPassword = "", headDevCode = "", isOpen = null } = {}) {
     this.send = send;
     this.close = close;
     this.saveState = saveState;
@@ -325,6 +332,10 @@ export class CallsRoom {
     this.superadminConfigured = Boolean(superadminPassword);
     this.superadminHashPromise = superadminPassword
       ? pbkdf2Hex(String(superadminPassword), SUPERADMIN_PASSWORD_SALT, CALLS_LIMITS.iterations)
+      : Promise.resolve("");
+    this.headDevConfigured = Boolean(headDevCode);
+    this.headDevHashPromise = headDevCode
+      ? pbkdf2Hex(String(headDevCode), HEAD_DEV_CODE_SALT, CALLS_LIMITS.iterations)
       : Promise.resolve("");
 
     this.members = new Map();
@@ -390,9 +401,11 @@ export class CallsRoom {
         hash,
         role: value.role === "admin" ? "admin" : "member",
         superadmin: value.superadmin === true,
+        headDev: value.headDev === true,
         // Accounts promoted by the old baked-in code have no valid epoch until
         // they present the configured access code again.
         superadminEpoch: typeof value.superadminEpoch === "string" ? value.superadminEpoch : "",
+        headDevEpoch: typeof value.headDevEpoch === "string" ? value.headDevEpoch : "",
         adminEpoch: typeof value.adminEpoch === "string" ? value.adminEpoch : "",
         createdAt: Number(value.createdAt) || Date.now(),
         lastSeenAt: Number(value.lastSeenAt) || Number(value.createdAt) || Date.now(),
@@ -681,6 +694,7 @@ export class CallsRoom {
             name: memberAccount.name,
             role: membership.role === "owner" ? "owner" : membership.role === "admin" ? "admin" : "member",
             superadmin: Boolean(memberAccount.superadmin),
+            headDev: Boolean(memberAccount.headDev),
             globalAdmin: memberAccount.role === "admin"
           };
         })
@@ -703,6 +717,7 @@ export class CallsRoom {
       rankMembers,
       isOwner: Boolean(server.ownerKey && account && server.ownerKey === account.key),
       superadmin: Boolean(account && account.superadmin),
+      headDev: Boolean(account && account.headDev),
       adminCodeSet: Boolean(server.adminCodeHash),
       inviteCode: joined && server.id !== DEFAULT_SERVER_ID ? server.inviteCode : "",
       channels: this.channelsFor(server).map(channel => ({
@@ -718,6 +733,8 @@ export class CallsRoom {
     const list = [this.publicServer(this.defaultServer, account)];
     for (const server of Object.values(this.servers)) {
       const role = this.serverRole(server, account);
+      // Head Dev reuses the superadmin grant, so every invite-only server is
+      // listed here even before the account adds it to its rail.
       if (server.visibility === "public" || role || (account && (account.superadmin || account.role === "admin"))) {
         list.push(this.publicServer(server, account));
       }
@@ -845,6 +862,12 @@ export class CallsRoom {
     return timingSafeEqualHex(hash, await this.superadminHashPromise);
   }
 
+  async isHeadDevCode(code) {
+    if (!this.headDevConfigured) return false;
+    const hash = await pbkdf2Hex(code, HEAD_DEV_CODE_SALT, CALLS_LIMITS.iterations);
+    return timingSafeEqualHex(hash, await this.headDevHashPromise);
+  }
+
   async grantSuperadmin(account) {
     account.superadmin = true;
     account.superadminEpoch = await this.superadminHashPromise;
@@ -852,6 +875,16 @@ export class CallsRoom {
     // Keep a valid admin-password epoch. If the owner code is later rotated,
     // the account should remain an admin when its password still matches the
     // current ADMIN_PASSWORD; an ordinary superadmin has no epoch to keep.
+  }
+
+  // Head Dev is a distinct code and badge over the same global permissions as
+  // the owner code. It deliberately does not mint a superadmin epoch: if the
+  // Head Dev code is rotated, only a separate owner-code grant should survive.
+  async grantHeadDev(account) {
+    account.headDev = true;
+    account.headDevEpoch = await this.headDevHashPromise;
+    account.superadmin = true;
+    account.role = "admin";
   }
 
   async setPassword(account, password) {
@@ -1359,6 +1392,7 @@ export class CallsRoom {
 
     let createdToken = false;
     let accessCodeGrant = false;
+    let headDevGrant = false;
     if (!account) {
       const name = cleanName(payload.name);
       if (!name) {
@@ -1442,7 +1476,8 @@ export class CallsRoom {
           this.deny(id, "invalid", "Too many extra code attempts. Wait a few minutes.", { name: account ? account.name : name });
           return;
         }
-        if (!(await this.isSuperadminCode(accessCode))) {
+        const headDevMatch = this.headDevConfigured && (await this.isHeadDevCode(accessCode));
+        if (!headDevMatch && !(await this.isSuperadminCode(accessCode))) {
           codeFailures.push(now);
           this.accessCodeFailures.set(codeKey, codeFailures);
           if (this.accessCodeFailures.size > 300) {
@@ -1454,7 +1489,8 @@ export class CallsRoom {
           return;
         }
         this.accessCodeFailures.delete(codeKey);
-        accessCodeGrant = true;
+        if (headDevMatch) headDevGrant = true;
+        else accessCodeGrant = true;
         if (!this.socketOpen(id)) return;
       }
 
@@ -1518,7 +1554,10 @@ export class CallsRoom {
 
     // The optional extra code is separate from the account password. It was
     // validated above, before a new account was allocated.
-    if (accessCodeGrant) {
+    if (headDevGrant) {
+      await this.grantHeadDev(account);
+      if (!this.socketOpen(id)) return;
+    } else if (accessCodeGrant) {
       await this.grantSuperadmin(account);
       if (!this.socketOpen(id)) return;
     }
@@ -1526,12 +1565,23 @@ export class CallsRoom {
     // An admin role only survives while the password that minted it is still
     // current. A superadmin rotation revokes both its superadmin flag and any
     // admin role it alone minted; a real admin-password holder can sign in to
-    // restore the admin role. Both checks run on the next join, including a
-    // token reconnect.
+    // restore the admin role. Head Dev has its own epoch, so it survives a
+    // change to the separate owner code until its own code is rotated. Both
+    // checks run on the next join, including a token reconnect.
     const adminEpoch = await this.adminHashPromise;
     const superadminEpoch = await this.superadminHashPromise;
+    const headDevEpoch = await this.headDevHashPromise;
     if (!this.socketOpen(id)) return;
-    if (account.superadmin && (!this.superadminConfigured || account.superadminEpoch !== superadminEpoch)) {
+    const keepsHeadDev = Boolean(account.headDev && this.headDevConfigured && account.headDevEpoch === headDevEpoch);
+    if (account.headDev && !keepsHeadDev) {
+      account.headDev = false;
+      account.headDevEpoch = "";
+    }
+    if (keepsHeadDev) {
+      account.superadmin = true;
+      account.role = "admin";
+    }
+    if (account.superadmin && !keepsHeadDev && (!this.superadminConfigured || account.superadminEpoch !== superadminEpoch)) {
       const keepsAdmin = Boolean(account.adminEpoch && account.adminEpoch === adminEpoch);
       account.superadmin = false;
       account.superadminEpoch = "";
@@ -1583,6 +1633,7 @@ export class CallsRoom {
         name: member.name,
         role: member.role,
         superadmin: Boolean(account.superadmin),
+        headDev: Boolean(account.headDev),
         globalAdmin: account.role === "admin",
         claimed: Boolean(account.hash),
         token,
@@ -1693,6 +1744,7 @@ export class CallsRoom {
       from: member.key,
       name: member.name,
       role: member.role,
+      headDev: Boolean(this.accounts[member.key] && this.accounts[member.key].headDev),
       channel: channel.id,
       text,
       mention: mentions[0] || "",
@@ -1892,6 +1944,7 @@ export class CallsRoom {
       from: member.key,
       name: member.name,
       role: member.role === "owner" ? "owner" : "admin",
+      headDev: Boolean(this.accounts[member.key] && this.accounts[member.key].headDev),
       channel: "announcements",
       text,
       ts: now
@@ -2065,7 +2118,7 @@ export class CallsRoom {
     }
     const targetAccount = this.accounts[target.key];
     if (targetAccount && targetAccount.superadmin) {
-      this.send(admin.id, { t: "error", message: "The superadmin cannot be muted, kicked or banned." });
+      this.send(admin.id, { t: "error", message: "A Head Dev or superadmin cannot be muted, kicked or banned." });
       return;
     }
     if (target.role === "owner") {
@@ -2259,6 +2312,7 @@ export class CallsRoom {
           name: member.name,
           role: member.role,
           superadmin: Boolean(account && account.superadmin),
+          headDev: Boolean(account && account.headDev),
           globalAdmin: Boolean(account && account.role === "admin"),
           voice: member.voice,
           muted: member.muted,

@@ -400,6 +400,9 @@ if(!callsCss.includes(".calls-reactions")||!callsCss.includes(".calls-react-pick
 if(!callsJs.includes("messageEdit")||!callsJs.includes("messageDelete")||!callsJs.includes("openMessageEditor")||!callsJs.includes("confirmDeleteMessage"))errors.push("Seuss Calls message editing and deletion are not wired");
 if(!callsRoom.includes("editMessage(member")||!callsRoom.includes("deleteMessage(member")||!callsRoom.includes("editedAt"))errors.push("Seuss Calls room does not persist edits and deletions");
 if(!callsCss.includes(".calls-edit-input")||!callsCss.includes(".calls-msg-deleted-text")||!callsCss.includes(".calls-msg-action"))errors.push("Seuss Calls edit/delete styles are missing");
+if(!callsJs.includes("HEAD DEV")||!callsJs.includes("state.headDev")||!callsJs.includes("headdev"))errors.push("Seuss Calls Head Dev badge is not wired");
+if(!callsRoom.includes("headDevCode")||!callsRoom.includes("isHeadDevCode")||!callsRoom.includes("grantHeadDev"))errors.push("Seuss Calls room does not validate the Head Dev code");
+if(!callsCss.includes(".calls-role-headdev"))errors.push("Seuss Calls Head Dev badge style is missing");
 if(!callsJs.includes("switchCamera")||!callsJs.includes("cameraFacing")||!callsJs.includes("deviceCamera"))errors.push("Seuss Calls cannot switch between the front and back cameras");
 if(!callsJs.includes("usableCamera")||!callsJs.includes("videoDeviceId")||!callsJs.includes("strict: true"))errors.push("Seuss Calls does not verify that a camera flip changed the camera");
 if(!/state\.voice\.cameraFacing\s*=\s*"user"/.test(callsJs))errors.push("Seuss Calls does not start each call on the selfie camera");

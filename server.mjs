@@ -1266,7 +1266,8 @@ const callsRoom=new CallsRoom({
  close:(id,reason)=>{const ws=callsSockets.get(id);if(ws&&ws.readyState===1){try{ws.close(4001,String(reason||"closed").slice(0,100));}catch{}}},
  isOpen:id=>{const ws=callsSockets.get(id);return Boolean(ws&&ws.readyState===1);},
  adminPassword: process.env.ADMIN_PASSWORD || "",
- superadminPassword: process.env.SUPERADMIN_PASSWORD || ""
+ superadminPassword: process.env.SUPERADMIN_PASSWORD || "",
+ headDevCode: process.env.HEAD_DEV_CODE || ""
 });
 callsWss.on("connection",ws=>{
  const id=randomUUID();

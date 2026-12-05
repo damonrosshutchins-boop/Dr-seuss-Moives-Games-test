@@ -271,6 +271,15 @@ option entirely. It is compared only on the server; per-server admin codes are
 stored the same way, and repeated wrong guesses are rate-limited. Changing
 `SUPERADMIN_PASSWORD` revokes superadmin sessions created with the old code.
 
+A separate optional **Head Dev** code works the same way with its own
+`HEAD_DEV_CODE` secret: entering it in the extra-code field marks the account
+`HEAD DEV`, lists every server including invite-only ones, gives full admin
+controls in servers the account does not own, and protects it from moderation.
+The badge is cosmetic; the grant itself is stored and checked only on the
+server. Head Dev does not need `SUPERADMIN_PASSWORD`, has its own salted hash
+and epoch, and is revoked by changing `HEAD_DEV_CODE`. Leave `HEAD_DEV_CODE`
+unset to disable it; there is no baked-in fallback.
+
 Server owners can assign the **server admin** rank to a member from the member
 menu, and remove it again. That rank is saved with the server membership, so it
 survives reloads and reaches every tab of the account. A rank granted by the
@@ -541,10 +550,10 @@ check proves the routes exist, not that the Worker runs the latest
 yourself (or add the secret) before relying on the published site. The new
 `/calls/ws` room then will not answer until `npx wrangler deploy` is run by
 hand in `cloudflare/arcade/`; the Seuss Calls dock says so instead of waiting on
-"Connecting…" forever. `ADMIN_PASSWORD` and `SUPERADMIN_PASSWORD` are
-separate Worker secrets and must be set before relying on admin and owner access;
-otherwise the committed default admin hash is used and the extra owner access
-code is disabled.
+"Connecting…" forever. `ADMIN_PASSWORD`, `SUPERADMIN_PASSWORD` and
+`HEAD_DEV_CODE` are separate Worker secrets and must be set before relying on
+admin, owner and Head Dev access; otherwise the committed default admin hash is
+used and the extra owner and Head Dev codes are disabled.
 
 ## Seuss Search v2
 

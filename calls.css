@@ -2522,3 +2522,11 @@ body.calls-no-select {
     padding-right: 10px;
   }
 }
+
+/* The Head Dev code is a global developer override; keep its badge distinct
+   from the ordinary admin and owner pills. */
+#callsOverlay .calls-role-badge.calls-role-headdev {
+  background: linear-gradient(135deg, #ff6b6b, #f0b232);
+  color: #1e1f22;
+  font-weight: 800;
+}

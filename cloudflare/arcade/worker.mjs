@@ -212,7 +212,8 @@ export class CallsRoomServer {
       isOpen: id => this.sockets.has(id),
       saveState: payload => saveCallsState(this.state.storage, payload),
       adminPassword: env.ADMIN_PASSWORD || "",
-      superadminPassword: env.SUPERADMIN_PASSWORD || ""
+      superadminPassword: env.SUPERADMIN_PASSWORD || "",
+      headDevCode: env.HEAD_DEV_CODE || ""
     });
     // Accounts, sessions and bans live in Durable Object storage, so a reload,
     // a reconnect or a Durable Object restart sees the same room. The old

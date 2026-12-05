@@ -29,6 +29,7 @@ class MemoryStorage {
 const ADMIN = "test-admin-password";
 const MEMBER = "member-password";
 const SUPERADMIN = "test-superadmin-password";
+const HEAD_DEV = "test-head-dev-code";
 const DEFAULT_PASSWORD = "test-account-password";
 
 function makeRoom(options = {}) {
@@ -39,6 +40,7 @@ function makeRoom(options = {}) {
     close: (id, reason) => closed.push({ id, reason }),
     adminPassword: ADMIN,
     superadminPassword: SUPERADMIN,
+    headDevCode: HEAD_DEV,
     ...options
   });
   return { room, outbox, closed };
@@ -366,6 +368,70 @@ async function act(context, id, type, extra = {}) {
   assert.match(denied.message, /extra code is not valid/i);
 
   console.log("owner code disabled: ok");
+}
+
+/* -------------------------------------------------- head dev access code */
+{
+  const context = makeRoom({ superadminPassword: "", headDevCode: HEAD_DEV });
+
+  // A site admin owns the private server, so it can also try to moderate the
+  // Head Dev and prove the global protection applies.
+  const owner = await join(context, "hd-owner", { name: "HD Owner", password: ADMIN, clientId: "client-hd-owner" });
+  context.outbox.length = 0;
+  await context.room.handle("hd-owner", JSON.stringify({
+    t: "createServer",
+    name: "Head Dev Vault",
+    visibility: "private"
+  }));
+  const created = context.outbox.find(entry => entry.message.t === "serverCreated");
+  assert.ok(created, "the private test server exists");
+  const serverId = created.message.server.id;
+  const ownerTab = await join(context, "hd-owner-tab", { token: owner.you.token, serverId, clientId: "client-hd-owner" });
+  assert.equal(ownerTab.you.role, "owner");
+
+  const headDev = await join(context, "hd", { name: "Dross", password: "head-dev-password", accessCode: HEAD_DEV, clientId: "client-hd" });
+  assert.equal(headDev.t, "welcome");
+  assert.equal(headDev.you.headDev, true, "the Head Dev code sets the Head Dev identity");
+  assert.equal(headDev.you.superadmin, true, "Head Dev carries the global override");
+  assert.equal(headDev.you.role, "admin");
+  assert.ok(headDev.servers.some(server => server.id === serverId), "Head Dev sees invite-only servers before joining");
+
+  const headDevTab = await join(context, "hd-tab", { token: headDev.you.token, serverId, clientId: "client-hd" });
+  assert.equal(headDevTab.t, "welcome");
+  assert.equal(headDevTab.server.id, serverId);
+  assert.equal(headDevTab.you.role, "admin", "Head Dev gets admin powers in another owner's server");
+  const headDevKey = Object.values(context.room.accounts).find(account => account.name === "Dross").key;
+  assert.ok(!context.room.servers[serverId].members[headDevKey], "global Head Dev access is not persisted as a server membership");
+
+  const ownerMessage = await act(context, "hd-owner-tab", "chat", { text: "Owner-only note", channel: "general" });
+  context.outbox.length = 0;
+  await context.room.handle("hd-tab", JSON.stringify({ t: "delete", id: ownerMessage.msg.id, channel: "general" }));
+  assert.ok(context.outbox.some(entry => entry.message.t === "messageDelete" && entry.message.id === ownerMessage.msg.id), "Head Dev can delete another member's message in a server it does not own");
+
+  const refusedMute = await act(context, "hd-owner-tab", "moderate", { action: "mute", target: headDevTab.you.id, minutes: 5 });
+  assert.equal(refusedMute.t, "error", "even a site admin cannot mute the Head Dev");
+  assert.match(refusedMute.message, /head dev|superadmin/i);
+
+  const snapshot = JSON.parse(JSON.stringify(context.room.snapshot()));
+  const restarted = makeRoom({ state: snapshot, superadminPassword: "", headDevCode: HEAD_DEV });
+  const back = await join(restarted, "hd-back", { token: headDev.you.token, serverId, clientId: "client-hd" });
+  assert.equal(back.t, "welcome");
+  assert.equal(back.you.headDev, true, "Head Dev survives a restart");
+  assert.equal(back.you.superadmin, true);
+  assert.equal(back.you.role, "admin");
+
+  const rotated = makeRoom({ state: snapshot, superadminPassword: "", headDevCode: "rotated-head-dev" });
+  const revoked = await join(rotated, "hd-revoked", { token: headDev.you.token, clientId: "client-hd" });
+  assert.equal(revoked.t, "welcome");
+  assert.equal(revoked.you.headDev, false, "rotating HEAD_DEV_CODE revokes the Head Dev badge");
+  assert.equal(revoked.you.superadmin, false, "a rotated Head Dev code loses the global override");
+  assert.equal(revoked.you.role, "member");
+
+  const disabled = makeRoom({ superadminPassword: "", headDevCode: "" });
+  const refused = await joinRaw(disabled, "hd-disabled", { name: "No Head Dev", password: "head-dev-password", accessCode: HEAD_DEV, clientId: "client-hd-disabled" });
+  assert.equal(refused.reason, "invalid", "an unset HEAD_DEV_CODE disables the Head Dev code");
+
+  console.log("head dev access code: ok");
 }
 
 /* ------------------------------------------------------ password required */
