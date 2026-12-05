@@ -328,6 +328,9 @@
   // upgrade, a Worker route that hangs) would otherwise leave "Connecting…" on
   // screen for as long as the tab is open.
   const CONNECT_OPEN_MS = 12000;
+  // The upgrade can succeed while the room never answers the join. Without
+  // this, the dock shows "Connecting…" on a socket that is technically open.
+  const JOIN_WELCOME_MS = 12000;
 
   function connect() {
     if (!state.name && !state.token) {
@@ -352,7 +355,12 @@
     }, CONNECT_OPEN_MS);
     socket.onopen = () => {
       clearTimeout(state.openTimer);
-      state.retry = 0;
+      clearTimeout(state.welcomeTimer);
+      state.welcomeTimer = setTimeout(() => {
+        if (state.socket === socket && !state.connected) {
+          try { socket.close(); } catch { /* already closing */ }
+        }
+      }, JOIN_WELCOME_MS);
       socket.send(JSON.stringify({
         t: "join",
         name: state.name,
@@ -379,6 +387,7 @@
     };
     socket.onclose = () => {
       clearTimeout(state.openTimer);
+      clearTimeout(state.welcomeTimer);
       if (state.socket === socket) {
         state.socket = null;
         state.connected = false;
@@ -404,6 +413,9 @@
       return;
     }
     if (status !== 404) return;
+    // A Retry can have succeeded while the probe was in flight; a late answer
+    // must not paint the offline notice over a live room.
+    if (state.connected || state.socket) return;
     console.warn("[Seuss Calls] /calls/ws answered 404: the deployed relay Worker has no Calls route. Run npx wrangler deploy in cloudflare/arcade.");
     notify("Seuss Calls is offline: the relay Worker is missing its Calls route. Deploy cloudflare/arcade, then Retry.", true, true);
   }
@@ -505,6 +517,8 @@
     if (!data || typeof data.t !== "string") return;
     switch (data.t) {
       case "welcome": {
+        clearTimeout(state.welcomeTimer);
+        state.retry = 0;
         state.me = data.you;
         state.role = data.you && (data.you.role === "admin" || data.you.role === "owner") ? data.you.role : "member";
         state.superadmin = Boolean(data.you && data.you.superadmin);
@@ -717,6 +731,7 @@
         break;
       }
       case "denied": {
+        clearTimeout(state.welcomeTimer);
         leaveVoice(false);
         const reason = String(data.reason || "");
         dropSocket();
@@ -1429,7 +1444,7 @@
   function setGuildStatus(text) {
     if (text) {
       els.guildStatus.textContent = text;
-      els.guildStatus.dataset.state = "busy";
+      els.guildStatus.dataset.state = text === "Offline" ? "off" : "busy";
       return;
     }
     const online = state.users.length;
@@ -2343,12 +2358,24 @@
     return null;
   }
 
-  async function labeledCamera(facing) {
+  function videoDeviceId(track) {
+    try {
+      return track && typeof track.getSettings === "function" ? String(track.getSettings().deviceId || "") : "";
+    } catch {
+      return "";
+    }
+  }
+
+  // An explicit device request is the only way to pick a camera on hardware
+  // that ignores facingMode. Prefer a label that names the facing, and never
+  // hand back the camera already in use.
+  async function deviceCamera(pattern, excludeId) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return null;
     try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const pattern = facing === "environment" ? BACK_CAMERA : FRONT_CAMERA;
-      const device = devices.find(item => item.kind === "videoinput" && pattern.test(item.label || ""));
+      const devices = (await navigator.mediaDevices.enumerateDevices())
+        .filter(item => item.kind === "videoinput" && item.deviceId && item.deviceId !== excludeId);
+      if (!devices.length) return null;
+      const device = (pattern ? devices.filter(item => pattern.test(item.label || "")) : devices)[0];
       if (!device) return null;
       return await navigator.mediaDevices.getUserMedia({
         audio: false,
@@ -2359,29 +2386,44 @@
     }
   }
 
-  async function requestCameraStream(facing) {
+  function usableCamera(stream, facing, currentId, strict) {
+    const track = stream && stream.getVideoTracks()[0];
+    if (!track || track.readyState !== "live") {
+      if (stream) for (const item of stream.getTracks()) item.stop();
+      return false;
+    }
+    if (!strict) return true;
+    const detected = cameraFacingOf(track);
+    // A named facing is proof; otherwise a different device id is the evidence
+    // that this is the other physical camera. With no current id there is no
+    // difference to prove, so an unverifiable stream is refused.
+    return detected === facing || (Boolean(currentId) && videoDeviceId(track) !== currentId);
+  }
+
+  // strict is used after a flip: the stream must actually be the requested
+  // facing, or demonstrably another device, or the swap fails rather than
+  // silently re-showing the camera it was asked to leave.
+  async function requestCameraStream(facing, { currentId = "", strict = false } = {}) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return null;
-    let stream = null;
     for (const constraints of cameraRequests(facing)) {
       try {
         const candidate = await navigator.mediaDevices.getUserMedia(constraints);
-        const track = candidate.getVideoTracks()[0];
-        if (track && track.readyState === "live") {
-          stream = candidate;
-          break;
-        }
-        for (const item of candidate.getTracks()) item.stop();
+        if (usableCamera(candidate, facing, currentId, strict)) return candidate;
       } catch {
         // Try the next, more relaxed camera constraint.
       }
     }
-    if (!stream) stream = await labeledCamera(facing);
-    const track = stream && stream.getVideoTracks()[0];
-    if (!track || track.readyState !== "live") {
-      if (stream) for (const item of stream.getTracks()) item.stop();
-      return null;
+    const labelled = await deviceCamera(facing === "environment" ? BACK_CAMERA : FRONT_CAMERA, currentId);
+    if (labelled && usableCamera(labelled, facing, currentId, strict)) return labelled;
+    if (strict && currentId) {
+      // Labels can be blank until permission is granted; the other enumerated
+      // device is the only remaining way to honour a manual switch.
+      const other = await deviceCamera(null, currentId);
+      const otherId = other && videoDeviceId(other.getVideoTracks()[0]);
+      if (other && otherId && otherId !== currentId) return other;
+      if (other) for (const item of other.getTracks()) item.stop();
     }
-    return stream;
+    return null;
   }
 
   async function refreshCameraCount() {
@@ -2518,9 +2560,11 @@
     state.voice.cameraSwitching = true;
     const request = ++state.voice.cameraRequest;
     updateCameraFlip();
+    const current = state.voice.cameraStream && state.voice.cameraStream.getVideoTracks()[0];
+    const currentId = videoDeviceId(current);
     let stream = null;
     try {
-      stream = await requestCameraStream(next);
+      stream = await requestCameraStream(next, { currentId, strict: true });
       if (!stream) {
         notify(next === "environment" ? "No back camera answered. This device may only have the front one." : "No front camera answered. This device may only have the back one.", true);
         return;

@@ -392,12 +392,15 @@ if(!callsRoom.includes("setServerRank")||!callsJs.includes("callsSettingsRanks")
 if(!callsRoom.includes("rankMentions")||!callsJs.includes("calls-msg-mentioned"))errors.push("Seuss Calls rank mentions are not wired");
 if(!callsRoom.includes("camera(member")||!callsRoom.includes("camera: Boolean"))errors.push("Seuss Calls camera presence is not relayed by the room");
 if(!html.includes('id="callsCameraFlip"')||!html.includes('id="callsMiniCameraFlip"'))errors.push("Seuss Calls front/back camera switches are missing");
-if(!callsJs.includes("switchCamera")||!callsJs.includes("cameraFacing")||!callsJs.includes("labeledCamera"))errors.push("Seuss Calls cannot switch between the front and back cameras");
+if(!callsJs.includes("switchCamera")||!callsJs.includes("cameraFacing")||!callsJs.includes("deviceCamera"))errors.push("Seuss Calls cannot switch between the front and back cameras");
+if(!callsJs.includes("usableCamera")||!callsJs.includes("videoDeviceId")||!callsJs.includes("strict: true"))errors.push("Seuss Calls does not verify that a camera flip changed the camera");
 if(!/state\.voice\.cameraFacing\s*=\s*"user"/.test(callsJs))errors.push("Seuss Calls does not start each call on the selfie camera");
 if(!callsJs.includes("CONNECT_OPEN_MS"))errors.push("Seuss Calls has no websocket handshake timeout, so a stalled room can sit on Connecting…");
 if(/!state\.minimized\s*&&\s*overlay\.classList\.contains\("hidden"\)\)\s*return/.test(callsJs))errors.push("Seuss Calls stops reconnecting while the dock is closed");
 if(!callsJs.includes("diagnoseRoom")||!callsJs.includes("missing its Calls route"))errors.push("Seuss Calls does not explain a Worker without the Calls route");
 if(!pagesWorkflow.includes("/calls/ws")||!pagesWorkflow.includes("check /wisp/ 426"))errors.push("The Pages workflow does not fail when the live Worker is stale");
+if(!pagesWorkflow.includes("check-relay.mjs"))errors.push("The Pages workflow does not verify that the live relay can carry a tunneled request");
+if(!callsJs.includes("JOIN_WELCOME_MS"))errors.push("Seuss Calls can sit on Connecting… when a socket opens but the room never answers");
 if(!html.includes('id="callsModMenu"')||!html.includes('id="callsBans"'))errors.push("Seuss Calls admin moderation controls are missing");
 if(!callsRoom.includes("export class CallsRoom"))errors.push("calls-room.js does not export the shared room");
 if(!/nameMin:\s*2/.test(callsRoom)||!/voiceMax:\s*8/.test(callsRoom))errors.push("Seuss Calls limits are missing from the shared room");

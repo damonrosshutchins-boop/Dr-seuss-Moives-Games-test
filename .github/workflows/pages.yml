@@ -151,3 +151,18 @@ jobs:
           # Both websocket routes answer 426 to a plain GET when they exist.
           check /calls/ws 426
           check /wisp/ 426
+          # A 426 proves the route exists, not that the tunnel carries bytes:
+          # the browser's proxy path failed silently while /wisp/ still answered.
+          # Egress is outside this repository's control, so report it loudly but
+          # do not fail the deploy a second time for it.
+          tunnel=0
+          for attempt in 1 2; do
+            if node scripts/check-relay.mjs; then
+              tunnel=1
+              break
+            fi
+            sleep 5
+          done
+          if [ "$tunnel" != "1" ]; then
+            echo "::warning::The live relay answered /wisp/ but could not carry a TCP request. The game proxy is down; deploy cloudflare/arcade and check Cloudflare egress."
+          fi

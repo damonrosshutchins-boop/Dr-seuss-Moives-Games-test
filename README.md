@@ -312,8 +312,10 @@ way (80,000 iterations), and the server stores only the hashes.
   camera if the hardware does not report a facing mode. A 🔄 button in the voice
   card and the minimised dock switches between the front and back cameras
   without renegotiating the call; it appears once the browser reports more than
-  one camera, or while the count is unknown. Seuss Calls does not record audio
-  or video.
+  one camera, or while the count is unknown. The switch asks for the camera by
+  its labelled device, then by any other enumerated device, and refuses a
+  stream it cannot prove is a different camera, so it still works when the
+  browser ignores `facingMode`. Seuss Calls does not record audio or video.
 - The lobby is styled under its own `#callsOverlay` id, so the site's Arctic,
   Glass and Classic themes cannot restyle it, and hidden controls stay hidden.
 - Production needs the Worker deployed: the Pages workflow does it on push when
