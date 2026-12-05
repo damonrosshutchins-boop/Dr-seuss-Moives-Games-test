@@ -49,7 +49,7 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
    </div>
   </aside>
   <aside class="calls-sidebar" aria-label="Channels">
-   <div class="calls-guild"><div class="calls-guild-copy"><b id="callsGuildName">Seuss Lounge</b><small id="callsGuildStatus" data-state="busy">Connecting…</small></div><div class="calls-guild-actions"><button type="button" id="callsInviteButton" class="calls-icon" title="Invite people" aria-label="Invite people">🔗</button><button type="button" id="callsServerSettings" class="calls-icon" title="Server settings" aria-label="Server settings">⚙</button></div></div>
+   <div class="calls-guild"><div class="calls-guild-copy"><b id="callsGuildName">Seuss Lounge</b><select id="callsMobileServers" class="calls-mobile-servers" aria-label="Switch server" hidden></select><small id="callsGuildStatus" data-state="busy">Connecting…</small></div><div class="calls-guild-actions"><button type="button" id="callsInviteButton" class="calls-icon" title="Invite people" aria-label="Invite people">🔗</button><button type="button" id="callsServerSettings" class="calls-icon" title="Server settings" aria-label="Server settings">⚙</button></div></div>
    <nav class="calls-channels" id="callsChannelList" aria-label="Channels"></nav>
    <div class="calls-voice-users" id="callsVoiceUsers" aria-label="People in voice" hidden></div>
    <div class="calls-voice-card" id="callsVoiceCard" hidden>
@@ -64,6 +64,7 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
    </div>
    <div class="calls-me">
     <div class="calls-avatar" id="callsMeAvatar" aria-hidden="true">?</div>
+    <span class="calls-role-badge calls-mobile-role" id="callsMobileRole" hidden>HEAD DEV</span>
     <div class="calls-me-copy"><span class="calls-me-line"><b id="callsMeName">Not signed in</b><span class="calls-role-badge" id="callsMeRole" hidden>ADMIN</span></span><small id="callsMeState" data-state="off">Offline</small><small id="callsMeStatus" class="calls-me-status" hidden></small></div>
     <button type="button" id="callsProfile" class="calls-icon" title="Edit your profile" aria-label="Edit your profile">🎨</button>
     <button type="button" id="callsSignOut" class="calls-icon" title="Sign out and pick another name">⏻</button>
@@ -139,7 +140,7 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
    <label for="callsPasswordInput" class="calls-password-label">Password</label>
    <input id="callsPasswordInput" name="password" type="password" maxlength="64" minlength="6" required autocomplete="current-password" placeholder="At least 6 characters">
    <label for="callsCodeInput" class="calls-code-label">Extra code <span>optional</span></label>
-   <input id="callsCodeInput" name="code" type="password" maxlength="64" autocomplete="one-time-code" placeholder="Owner access code, if you have one">
+   <input id="callsCodeInput" name="code" type="password" maxlength="64" autocomplete="one-time-code" placeholder="Owner or Head Dev access code">
    <p class="calls-gate-hint" id="callsGateHint">Usernames are 2–24 characters. Passwords are at least 6.</p>
    <p class="calls-gate-error" id="callsGateError" hidden></p>
    <button type="submit" class="calls-primary" id="callsGateSubmit">Join Seuss Calls</button>

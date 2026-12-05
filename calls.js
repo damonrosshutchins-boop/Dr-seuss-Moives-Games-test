@@ -59,6 +59,8 @@
     meAvatar: $("callsMeAvatar"),
     meName: $("callsMeName"),
     meRole: $("callsMeRole"),
+    mobileRole: $("callsMobileRole"),
+    mobileServers: $("callsMobileServers"),
     meState: $("callsMeState"),
     signOut: $("callsSignOut"),
     profile: $("callsProfile"),
@@ -1616,6 +1618,7 @@
     els.meRole.hidden = !isAdmin() && !state.superadmin;
     els.meRole.textContent = isOwner() ? "OWNER" : state.headDev ? "HEAD DEV" : state.superadmin ? "SUPER" : "ADMIN";
     els.meRole.title = state.headDev ? "Head developer" : state.superadmin ? "Global superadmin" : "Admin";
+    if (els.mobileRole) els.mobileRole.hidden = !state.headDev;
     const activity = state.blocked || (isTimedOut() ? "Muted by admin" : state.connected ? "Online" : state.name || state.token ? (state.retry < 3 ? "Connecting…" : "Offline") : "Offline");
     els.meState.textContent = activity;
     els.meState.dataset.state = state.connected && !isTimedOut() ? "ok" : "off";
@@ -1663,6 +1666,17 @@
       role: "member"
     }];
     const activeId = state.server ? state.server.id : state.serverId || "global";
+    if (els.mobileServers) {
+      els.mobileServers.replaceChildren();
+      for (const server of servers) {
+        const option = document.createElement("option");
+        option.value = server.id;
+        option.textContent = (server.icon ? server.icon + " " : "") + server.name;
+        option.selected = server.id === activeId;
+        els.mobileServers.append(option);
+      }
+      els.mobileServers.hidden = servers.length <= 1;
+    }
     els.serverList.replaceChildren();
     for (const server of servers) {
       const button = document.createElement("button");
@@ -1822,7 +1836,7 @@
     if (user.camera && user.voice) badges.append(badge("camera", "Camera on"));
     if (user.muted && user.voice) badges.append(badge("muted", "Muted"));
     if (user.timeoutUntil > Date.now()) badges.append(badge("timeout", "Muted by an admin"));
-    if (isAdmin() && state.me && user.id !== state.me.id && user.role !== "owner") {
+    if (isAdmin() && state.me && user.id !== state.me.id && user.role !== "owner" && !user.superadmin && !user.headDev) {
       const menu = document.createElement("button");
       menu.type = "button";
       menu.className = "calls-member-menu";
@@ -3578,6 +3592,11 @@
     if (state.connected) send({ t: "serverList" });
   });
   els.serverSettings.addEventListener("click", () => openServerDialog("settings"));
+  if (els.mobileServers) {
+    els.mobileServers.addEventListener("change", () => {
+      if (els.mobileServers.value) switchServer(els.mobileServers.value, "");
+    });
+  }
   els.inviteButton.addEventListener("click", () => openServerDialog("invite"));
   els.serverDialogClose.addEventListener("click", closeServerDialog);
   els.guildName.title = "Switch or discover servers";
