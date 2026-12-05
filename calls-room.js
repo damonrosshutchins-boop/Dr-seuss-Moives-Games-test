@@ -1128,7 +1128,7 @@ export class CallsRoom {
     const account = this.accounts[member.key];
     if (!server || server.id === DEFAULT_SERVER_ID) return;
     if (server.ownerKey === account.key) {
-      this.send(member.id, { t: "error", message: "The owner cannot leave or delete the server here. Transfer or delete it from settings." });
+      this.send(member.id, { t: "error", message: "The owner cannot leave this server. Delete it from settings if you no longer want it." });
       return;
     }
     if (account.superadmin || account.role === "admin") {

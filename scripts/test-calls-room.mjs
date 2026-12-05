@@ -5,6 +5,26 @@
 // The admin password in these tests is a test value, not the room's real one.
 import assert from "node:assert/strict";
 import { CallsRoom, CALLS_LIMITS } from "../calls-room.js";
+import { loadCallsState, saveCallsState } from "../cloudflare/arcade/calls-store.mjs";
+
+class MemoryStorage {
+  constructor() {
+    this.values = new Map();
+  }
+  async get(key) {
+    if (Array.isArray(key)) return new Map(key.map(item => [item, this.values.get(item)]));
+    return this.values.get(key);
+  }
+  async put(entries) {
+    for (const [key, value] of Object.entries(entries)) this.values.set(key, value);
+  }
+  async delete(keys) {
+    for (const key of Array.isArray(keys) ? keys : [keys]) this.values.delete(key);
+  }
+  async list({ prefix = "" } = {}) {
+    return new Map([...this.values].filter(([key]) => key.startsWith(prefix)));
+  }
+}
 
 const ADMIN = "test-admin-password";
 const MEMBER = "member-password";
@@ -366,6 +386,17 @@ async function act(context, id, type, extra = {}) {
   assert.equal(friend.t, "welcome");
   assert.equal(friend.server.id, serverId);
   assert.equal(friend.you.role, "member", "a valid invite joins a private server as a member");
+
+  // A server membership belongs to the claimed account, not to the tab or
+  // device that accepted the invite. Persist the room through the same chunked
+  // Durable Object store the Worker uses, then sign in on a fresh device with
+  // the same name and password and require the private server in the rail.
+  const durable = new MemoryStorage();
+  await saveCallsState(durable, context.room.snapshot());
+  const otherDeviceContext = makeRoom({ state: await loadCallsState(durable) });
+  const otherDevice = await join(otherDeviceContext, "friend-other-device", { name: "Friend", password: "friend-password", clientId: "client-friend-device" });
+  assert.equal(otherDevice.t, "welcome");
+  assert.ok(otherDevice.servers.some(server => server.id === serverId && server.role === "member"), "a private invite membership survives a fresh-device sign-in");
 
   const guestMember = await join(context, "guest-member", { name: "Guest Member", invite: created.server.inviteCode, clientId: "client-guest-member" });
   assert.equal(guestMember.t, "welcome");
