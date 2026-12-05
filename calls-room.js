@@ -1706,10 +1706,13 @@ export class CallsRoom {
 
   messageById(server, channelId, id) {
     if (!id) return null;
+    // The list itself is channel-scoped, so its messages need no channel field
+    // (cleanHistory does not keep one). Requiring one here made every reaction
+    // on restored history silently fail.
     const list = server.id === DEFAULT_SERVER_ID
       ? this.history
       : (server.histories[channelId] || []);
-    return list.find(message => message.id === id && message.channel === channelId) || null;
+    return list.find(message => message.id === id) || null;
   }
 
   // One reaction per person per emoji; clicking the same one removes it. Names
@@ -1719,6 +1722,8 @@ export class CallsRoom {
     if (!server) return;
     const channel = this.channelById(server, String(data.channel || ""));
     if (!channel || channel.kind !== "text") return;
+    // Muting silences reactions and typing too, not just chat.
+    if (!this.canSpeak(member)) return;
     const emoji = REACTIONS.includes(data.emoji) ? data.emoji : "";
     if (!emoji) return;
     const message = this.messageById(server, channel.id, String(data.id || ""));
@@ -1751,6 +1756,7 @@ export class CallsRoom {
     if (!server) return;
     const channel = this.channelById(server, String(rawChannel || ""));
     if (!channel || channel.kind !== "text") return;
+    if (!this.canSpeak(member)) return;
     const now = Date.now();
     if (now - (member.typingAt || 0) < CALLS_LIMITS.typingWindowMs) return;
     member.typingAt = now;

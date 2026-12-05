@@ -68,7 +68,6 @@
     profileClose: $("callsProfileClose"),
     profileSave: $("callsProfileSave"),
     profileStatus: $("callsStatusInput"),
-    profileError: $("callsProfileError"),
     colorList: $("callsColorList"),
     profileAvatar: $("callsProfileAvatar"),
     profileName: $("callsProfileName"),
@@ -1042,6 +1041,7 @@
     if (floatingWindow) dockCalls();
     hideGate();
     if (!els.screen.classList.contains("hidden")) return;
+    closeReactionPicker();
     state.minimized = true;
     state.unread = 0;
     renderTyping();
@@ -1501,6 +1501,7 @@
     hideGate();
     hideScreen();
     closeModMenu();
+    closeReactionPicker();
     closeProfile();
     // The saved name and session token stay, so reopening does not ask again.
     state.me = null;
@@ -2005,6 +2006,7 @@
   }
 
   function renderHistory(history) {
+    closeReactionPicker();
     els.messages.replaceChildren();
     state.lastGroup = null;
     for (const message of history) appendMessage(message, true);
@@ -2070,17 +2072,42 @@
     row.append(text);
     const reactions = document.createElement("div");
     reactions.className = "calls-reactions";
+    reactions.hidden = true;
     row.append(reactions);
     renderReactions(reactions, message);
+    // The add control floats at the message corner so an empty reaction row does
+    // not reserve 26px of height on every message.
+    const actions = document.createElement("div");
+    actions.className = "calls-msg-actions";
+    if (state.connected && message.id) {
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "calls-reaction-add";
+      add.title = "Add a reaction";
+      add.setAttribute("aria-label", "Add a reaction");
+      add.textContent = "＋";
+      add.addEventListener("click", event => {
+        event.stopPropagation();
+        openReactionPicker(add, message);
+      });
+      actions.append(add);
+    }
+    row.append(actions);
     els.messages.append(row);
     if (!quiet) scrollToBottom(false);
   }
 
   let reactionPicker = null;
+  let pickerCleanup = null;
 
   function closeReactionPicker() {
     if (reactionPicker) reactionPicker.remove();
     reactionPicker = null;
+    if (pickerCleanup) {
+      const cleanup = pickerCleanup;
+      pickerCleanup = null;
+      cleanup();
+    }
   }
 
   function renderReactions(container, message) {
@@ -2102,18 +2129,7 @@
       pill.addEventListener("click", () => toggleReaction(message, entry.emoji));
       container.append(pill);
     }
-    if (!state.connected || !message || !message.id) return;
-    const add = document.createElement("button");
-    add.type = "button";
-    add.className = "calls-reaction-add";
-    add.title = "Add a reaction";
-    add.setAttribute("aria-label", "Add a reaction");
-    add.textContent = "＋";
-    add.addEventListener("click", event => {
-      event.stopPropagation();
-      openReactionPicker(add, message);
-    });
-    container.append(add);
+    container.hidden = container.childElementCount === 0;
   }
 
   function updateReactionRow(message, channel) {
@@ -2161,18 +2177,26 @@
     }
     overlay.append(picker);
     reactionPicker = picker;
+    const ownerDocument = picker.ownerDocument || document;
+    const ownerWindow = ownerDocument.defaultView || window;
     const rect = anchor.getBoundingClientRect();
-    const width = 6 * 34 + 12;
-    picker.style.left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width)) + "px";
+    const width = picker.offsetWidth || 6 * 34 + 12;
+    picker.style.left = Math.max(8, Math.min(ownerWindow.innerWidth - width - 8, rect.right - width)) + "px";
     picker.style.top = Math.max(8, rect.top - 46) + "px";
-    setTimeout(() => {
-      document.addEventListener("pointerdown", event => {
-        if (reactionPicker && !reactionPicker.contains(event.target)) closeReactionPicker();
-      }, { once: true });
-      document.addEventListener("keydown", event => {
-        if (event.key === "Escape") closeReactionPicker();
-      }, { once: true });
-    }, 0);
+    // The overlay may live in the PiP window, so listen on its document and in
+    // the capture phase (the away cover stops propagation on the main one).
+    const onPointer = event => {
+      if (reactionPicker && !reactionPicker.contains(event.target)) closeReactionPicker();
+    };
+    const onKey = event => {
+      if (event.key === "Escape") closeReactionPicker();
+    };
+    ownerDocument.addEventListener("pointerdown", onPointer, true);
+    ownerDocument.addEventListener("keydown", onKey, true);
+    pickerCleanup = () => {
+      ownerDocument.removeEventListener("pointerdown", onPointer, true);
+      ownerDocument.removeEventListener("keydown", onKey, true);
+    };
   }
 
   function renderTyping() {
@@ -3022,6 +3046,7 @@
     const channel = channels.find(item => item.id === view);
     state.view = channel ? channel.id : (channels.find(item => item.kind === "text") || LOBBY_CHANNELS[0]).id;
     const active = currentChannel();
+    closeReactionPicker();
     state.typing.clear();
     renderTyping();
     if (active && active.kind === "text") {
@@ -3135,7 +3160,6 @@
     els.profileStatus.value = (state.me && state.me.status) || "";
     els.profileStatus.disabled = !state.connected;
     els.profileSave.disabled = !state.connected;
-    els.profileError.hidden = true;
     applyPrefs();
     els.profileDialog.classList.remove("hidden");
     renderProfileEditor();
@@ -3733,6 +3757,10 @@
 
   function handleEscapeKey(event, dockOnDismiss) {
     if (event.key !== "Escape") return;
+    if (reactionPicker) {
+      closeReactionPicker();
+      return;
+    }
     if (!els.profileDialog.classList.contains("hidden")) {
       closeProfile();
       return;

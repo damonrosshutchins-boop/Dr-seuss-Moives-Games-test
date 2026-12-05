@@ -2109,6 +2109,32 @@ body.calls-no-select {
   margin-top: 4px;
 }
 
+#callsOverlay .calls-reactions[hidden] {
+  display: none;
+}
+
+#callsOverlay .calls-msg-actions {
+  position: absolute;
+  top: 3px;
+  right: 10px;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+#callsOverlay .calls-msg:hover .calls-msg-actions,
+#callsOverlay .calls-msg-actions:focus-within {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  #callsOverlay .calls-msg-actions {
+    opacity: 0.72;
+  }
+}
+
 #callsOverlay .calls-reaction {
   display: inline-flex;
   align-items: center;
@@ -2145,13 +2171,7 @@ body.calls-no-select {
   background: transparent;
   color: #b5bac1;
   font-size: 13px;
-  opacity: 0;
   cursor: pointer;
-}
-
-#callsOverlay .calls-msg:hover .calls-reaction-add,
-#callsOverlay .calls-reaction-add:focus-visible {
-  opacity: 1;
 }
 
 #callsOverlay .calls-react-picker {
@@ -2318,11 +2338,6 @@ body.calls-no-select {
 
 #callsOverlay .calls-profile-check input {
   accent-color: #5865f2;
-}
-
-#callsOverlay .calls-profile-error {
-  color: #ff9a9c;
-  font-size: 12px;
 }
 
 #callsOverlay .calls-avatar,

@@ -529,7 +529,10 @@ therefore ships the Pages site and the Worker together; the job is skipped on
 other branches.
 
 Without the secret the job skips the deploy, and the route check that follows
-fails the run when the live Worker is missing `/calls/ws` or `/wisp/`. The new
+fails the run when the live Worker is missing `/calls/ws` or `/wisp/`. That
+check proves the routes exist, not that the Worker runs the latest
+`calls-room.js`, so after changing the room deploy `cloudflare/arcade/`
+yourself (or add the secret) before relying on the published site. The new
 `/calls/ws` room then will not answer until `npx wrangler deploy` is run by
 hand in `cloudflare/arcade/`; the Seuss Calls dock says so instead of waiting on
 "Connecting…" forever. `ADMIN_PASSWORD` and `SUPERADMIN_PASSWORD` are

@@ -771,6 +771,17 @@ async function act(context, id, type, extra = {}) {
   const reactionsKept = makeRoom({ state: reactedSnapshot });
   assert.deepEqual(reactionsKept.room.history.find(message => message.id === messageId).reactions, both, "reactions survive a restart");
 
+  // A restored message has no channel field, so the old message lookup rejected
+  // every reaction after a routine Durable Object restart.
+  const restored = makeRoom({ state: JSON.parse(JSON.stringify(reactedSnapshot)) });
+  const restoredAda = await join(restored, "restored-ada", { name: "Ada", password: "ada-password", clientId: "client-restored-ada" });
+  assert.equal(restoredAda.t, "welcome");
+  restored.outbox.length = 0;
+  await restored.room.handle("restored-ada", JSON.stringify({ t: "react", id: messageId, channel: "global", emoji: "🎉" }));
+  const restoredReaction = restored.outbox.find(entry => entry.id === "restored-ada" && entry.message.t === "reaction");
+  assert.ok(restoredReaction, "restored history still accepts reactions");
+  assert.ok(restoredReaction.message.reactions.some(entry => entry.emoji === "🎉" && entry.names.includes("Ada")), "the restored reaction is stored");
+
   context.outbox.length = 0;
   await context.room.handle("ada", JSON.stringify({ t: "profile", color: "#FF0000", status: "  Hello\nworld  " }));
   const profile = context.outbox.find(entry => entry.id === "ada" && entry.message.t === "profile").message;
@@ -805,6 +816,18 @@ async function act(context, id, type, extra = {}) {
   context.outbox.length = 0;
   await context.room.handle("ada", JSON.stringify({ t: "typing", channel: "announcements" }));
   assert.equal(context.outbox.filter(entry => entry.message.t === "typing").length, 0, "only text channels carry typing");
+
+  // Muted members must not drive reactions or typing either.
+  context.room.members.get("bo").timeoutUntil = Date.now() + 60000;
+  context.outbox.length = 0;
+  await context.room.handle("bo", JSON.stringify({ t: "react", id: messageId, channel: "global", emoji: "🎉" }));
+  await context.room.handle("bo", JSON.stringify({ t: "typing", channel: "global" }));
+  assert.equal(
+    context.outbox.filter(entry => entry.message.t === "reaction" || entry.message.t === "typing").length,
+    0,
+    "timed-out members cannot react or type"
+  );
+  context.room.members.get("bo").timeoutUntil = 0;
 
   console.log("reactions, typing and profiles: ok");
 }
