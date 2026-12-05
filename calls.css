@@ -291,6 +291,17 @@ body.calls-no-select {
   vertical-align: 1px;
 }
 
+#callsOverlay .calls-guild small[data-state="off"]::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #f23f43;
+  vertical-align: 1px;
+}
+
 #callsOverlay .calls-channels {
   display: flex;
   flex: 1;

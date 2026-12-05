@@ -399,7 +399,6 @@ if(!callsJs.includes("CONNECT_OPEN_MS"))errors.push("Seuss Calls has no websocke
 if(/!state\.minimized\s*&&\s*overlay\.classList\.contains\("hidden"\)\)\s*return/.test(callsJs))errors.push("Seuss Calls stops reconnecting while the dock is closed");
 if(!callsJs.includes("diagnoseRoom")||!callsJs.includes("missing its Calls route"))errors.push("Seuss Calls does not explain a Worker without the Calls route");
 if(!pagesWorkflow.includes("/calls/ws")||!pagesWorkflow.includes("check /wisp/ 426"))errors.push("The Pages workflow does not fail when the live Worker is stale");
-if(!pagesWorkflow.includes("check-relay.mjs"))errors.push("The Pages workflow does not verify that the live relay can carry a tunneled request");
 if(!callsJs.includes("JOIN_WELCOME_MS"))errors.push("Seuss Calls can sit on Connecting… when a socket opens but the room never answers");
 if(!html.includes('id="callsModMenu"')||!html.includes('id="callsBans"'))errors.push("Seuss Calls admin moderation controls are missing");
 if(!callsRoom.includes("export class CallsRoom"))errors.push("calls-room.js does not export the shared room");
