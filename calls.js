@@ -2744,7 +2744,31 @@
   function renderVoiceCard() {
     const inVoice = state.users.filter(user => user.voice).length;
     els.voiceCard.hidden = !state.voice.on;
-    if (!state.voice.on) return;
+    if (!state.voice.on) {
+      // Reset the hidden controls too; otherwise the next render can inherit a
+      // stale pressed state from the call that just ended.
+      els.mic.classList.remove("active");
+      els.mic.setAttribute("aria-pressed", "false");
+      els.mic.textContent = "🎙️";
+      els.mic.title = "Join voice";
+      els.camera.classList.remove("active");
+      els.camera.setAttribute("aria-pressed", "false");
+      els.camera.textContent = "📷";
+      els.camera.title = "Turn on camera";
+      if (els.screenShare) {
+        els.screenShare.classList.remove("active");
+        els.screenShare.setAttribute("aria-pressed", "false");
+        els.screenShare.setAttribute("aria-busy", "false");
+        els.screenShare.textContent = "🖥️";
+        els.screenShare.title = "Share your screen";
+      }
+      els.deafen.classList.remove("active");
+      els.deafen.setAttribute("aria-pressed", "false");
+      els.deafen.textContent = "🎧";
+      els.deafen.title = "Deafen";
+      updateCameraFlip();
+      return;
+    }
     els.voiceMeta.textContent = (inVoice === 1 ? "1 in channel" : inVoice + " in channel") + " · " + connectionLabel();
     els.mic.classList.toggle("active", !state.voice.muted);
     els.mic.setAttribute("aria-pressed", String(state.voice.muted));
@@ -2776,8 +2800,9 @@
     if (states.includes("connected")) return "connected";
     if (states.includes("connecting") || states.includes("new")) return "connecting";
     if (states.includes("failed")) return "connection issue";
+    if (state.voice.muted) return "muted";
     if (state.voice.stream) return "mic live";
-    return state.voice.muted ? "muted" : "listening";
+    return "listening";
   }
 
   function videoForTile(id, stream) {
