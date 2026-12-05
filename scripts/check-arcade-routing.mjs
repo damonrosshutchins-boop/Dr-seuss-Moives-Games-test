@@ -7,7 +7,7 @@ import { MIRROR_ORIGIN, HUB_ORIGIN, SURGE_MIRRORS, mirrorPageUrl } from "./surge
 // bypass the restricted proxy, that local launchers were actually built, and
 // that nothing still points at the retired Render service.
 // This is not a browser gameplay test or a remote-server availability test.
-const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, politeness, cloak, aresPage, blobModule, gate, surgeMirrors, mirrorBuilder, readme, callsJs, callsRoom, callsCss, devServer, wranglerConfig, glassCss] = await Promise.all([
+const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, politeness, cloak, aresPage, blobModule, gate, surgeMirrors, mirrorBuilder, readme, callsJs, callsRoom, callsCss, devServer, wranglerConfig, glassCss, pagesWorkflow] = await Promise.all([
   fs.readFile("index.html","utf8"),
   fs.readFile("library.js","utf8"),
   fs.readFile("proxy-client.js","utf8"),
@@ -25,7 +25,8 @@ const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, politene
   fs.readFile("calls.css", "utf8"),
   fs.readFile("server.mjs", "utf8"),
   fs.readFile("cloudflare/arcade/wrangler.jsonc", "utf8"),
-  fs.readFile("glass.css", "utf8")
+  fs.readFile("glass.css", "utf8"),
+  fs.readFile(".github/workflows/pages.yml", "utf8")
 ]);
 const site="https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/";
 const base="/Dr-seuss-Moives-Games-test/";
@@ -390,6 +391,10 @@ if(!html.includes('id="callsCodeInput"')||!callsJs.includes("pendingAccessCode")
 if(!callsRoom.includes("setServerRank")||!callsJs.includes("callsSettingsRanks"))errors.push("server owners cannot manage member ranks");
 if(!callsRoom.includes("rankMentions")||!callsJs.includes("calls-msg-mentioned"))errors.push("Seuss Calls rank mentions are not wired");
 if(!callsRoom.includes("camera(member")||!callsRoom.includes("camera: Boolean"))errors.push("Seuss Calls camera presence is not relayed by the room");
+if(!callsJs.includes("CONNECT_OPEN_MS"))errors.push("Seuss Calls has no websocket handshake timeout, so a stalled room can sit on Connecting…");
+if(/!state\.minimized\s*&&\s*overlay\.classList\.contains\("hidden"\)\)\s*return/.test(callsJs))errors.push("Seuss Calls stops reconnecting while the dock is closed");
+if(!callsJs.includes("diagnoseRoom")||!callsJs.includes("missing its Calls route"))errors.push("Seuss Calls does not explain a Worker without the Calls route");
+if(!pagesWorkflow.includes("/calls/ws")||!pagesWorkflow.includes("check /wisp/ 426"))errors.push("The Pages workflow does not fail when the live Worker is stale");
 if(!html.includes('id="callsModMenu"')||!html.includes('id="callsBans"'))errors.push("Seuss Calls admin moderation controls are missing");
 if(!callsRoom.includes("export class CallsRoom"))errors.push("calls-room.js does not export the shared room");
 if(!/nameMin:\s*2/.test(callsRoom)||!/voiceMax:\s*8/.test(callsRoom))errors.push("Seuss Calls limits are missing from the shared room");

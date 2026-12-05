@@ -516,9 +516,11 @@ needs the **Edit Cloudflare Workers** permission. Every push to `main`
 therefore ships the Pages site and the Worker together; the job is skipped on
 other branches.
 
-Without the secret the job prints a notice and the Worker is not updated. The
-new `/calls/ws` room then will not answer until `npx wrangler deploy` is run by
-hand in `cloudflare/arcade/`. `ADMIN_PASSWORD` and `SUPERADMIN_PASSWORD` are
+Without the secret the job skips the deploy, and the route check that follows
+fails the run when the live Worker is missing `/calls/ws` or `/wisp/`. The new
+`/calls/ws` room then will not answer until `npx wrangler deploy` is run by
+hand in `cloudflare/arcade/`; the Seuss Calls dock says so instead of waiting on
+"Connecting…" forever. `ADMIN_PASSWORD` and `SUPERADMIN_PASSWORD` are
 separate Worker secrets and must be set before relying on admin and owner access;
 otherwise the committed default admin hash is used and the extra owner access
 code is disabled.

@@ -128,3 +128,26 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: npx --yes wrangler@4 deploy
+      # A green run that only printed "CLOUDFLARE_API_TOKEN is not set" is how
+      # the live Worker fell months behind the repository: Seuss Calls shipped
+      # its /calls/ws route, the job skipped, and every visitor sat on
+      # "Connecting…". Check the live routes on every push, after the deploy
+      # attempt, so a stale Worker fails the run with the reason.
+      - name: Verify the live relay has the routes the site uses
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://seuss-arcade-relay.damonrosshutchins.workers.dev"
+          check() {
+            local path="$1" expected="$2" code
+            code=$(curl -sS -o /dev/null -m 20 -w '%{http_code}' "$BASE$path" || echo 000)
+            echo "$path -> $code (expected $expected)"
+            if [ "$code" != "$expected" ]; then
+              echo "::error::$path answered $code, expected $expected. The live Worker is stale. Deploy cloudflare/arcade by setting the CLOUDFLARE_API_TOKEN secret, or run npx wrangler deploy in that folder."
+              exit 1
+            fi
+          }
+          check /health 200
+          # Both websocket routes answer 426 to a plain GET when they exist.
+          check /calls/ws 426
+          check /wisp/ 426

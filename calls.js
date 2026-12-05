@@ -319,6 +319,11 @@
     }
   }
 
+  // A handshake that is accepted but never answered (a proxy swallowing the
+  // upgrade, a Worker route that hangs) would otherwise leave "Connecting…" on
+  // screen for as long as the tab is open.
+  const CONNECT_OPEN_MS = 12000;
+
   function connect() {
     if (!state.name && !state.token) {
       showGate("");
@@ -335,7 +340,13 @@
       return;
     }
     state.socket = socket;
+    clearTimeout(state.openTimer);
+    state.openTimer = setTimeout(() => {
+      if (state.socket !== socket || socket.readyState !== 0) return;
+      try { socket.close(); } catch { /* already closing */ }
+    }, CONNECT_OPEN_MS);
     socket.onopen = () => {
+      clearTimeout(state.openTimer);
       state.retry = 0;
       socket.send(JSON.stringify({
         t: "join",
@@ -362,6 +373,7 @@
       }
     };
     socket.onclose = () => {
+      clearTimeout(state.openTimer);
       if (state.socket === socket) {
         state.socket = null;
         state.connected = false;
@@ -375,9 +387,27 @@
     socket.onerror = () => {};
   }
 
+  // A GET on the same path separates a missing route (404: the live Worker
+  // predates Seuss Calls) from a network failure (426: the route is there). Only
+  // the 404 needs a deploy rather than a retry, so only it is named.
+  async function diagnoseRoom() {
+    let status = 0;
+    try {
+      const response = await fetch(roomUrl().replace(/^ws/, "http"), { cache: "no-store" });
+      status = response.status;
+    } catch {
+      return;
+    }
+    if (status !== 404) return;
+    console.warn("[Seuss Calls] /calls/ws answered 404: the deployed relay Worker has no Calls route. Run npx wrangler deploy in cloudflare/arcade.");
+    notify("Seuss Calls is offline: the relay Worker is missing its Calls route. Deploy cloudflare/arcade, then Retry.", true, true);
+  }
+
   function scheduleReconnect() {
     if (!state.name && !state.token) return;
-    if (!state.minimized && overlay.classList.contains("hidden")) return;
+    // Retries used to stop whenever the panel was closed without being
+    // minimized, which left the dock reading "Connecting…" with nothing
+    // connecting. Keep trying, then land on Offline so Retry is offered.
     clearTimeout(state.retryTimer);
     if (state.retry >= 3) {
       // The room is gone, not just reconnecting: stop paying for a live mic and
@@ -386,6 +416,7 @@
       setGuildStatus("Offline");
       updateMini();
       notify("Can't reach the Seuss Calls room. Retry when you are back online.", true, true);
+      diagnoseRoom();
       return;
     }
     const wait = Math.min(15000, 1000 * 2 ** state.retry);
