@@ -2276,7 +2276,15 @@
   }
 
   function openMessageEditor(message, channel, anchor) {
-    if (!message || !message.id || message.deleted || !state.connected) return;
+    if (!message || !message.id) return;
+    if (!state.connected) {
+      notify("Reconnect to edit messages.", true);
+      return;
+    }
+    if (message.deleted) {
+      notify("That message was deleted.", true);
+      return;
+    }
     closeReactionPicker();
     closeMessageEditor();
     const row = findMessageRow(message.id);
@@ -2316,6 +2324,10 @@
         input.focus();
         return;
       }
+      if (!state.connected) {
+        notify("Reconnect to save your edit.", true);
+        return;
+      }
       if (value !== message.text) send({ t: "edit", id: message.id, channel, text: value });
       closeMessageEditor(true);
     });
@@ -2335,7 +2347,15 @@
   }
 
   function confirmDeleteMessage(message, channel) {
-    if (!message || !message.id || message.deleted) return;
+    if (!message || !message.id) return;
+    if (!state.connected) {
+      notify("Reconnect to delete messages.", true);
+      return;
+    }
+    if (message.deleted) {
+      notify("That message was already deleted.", true);
+      return;
+    }
     const question = isMine(message) ? "Delete this message?" : "Delete " + message.name + "'s message?";
     if (!window.confirm(question)) return;
     closeReactionPicker();
@@ -2363,9 +2383,13 @@
     if (channel !== state.view) return;
     const row = findMessageRow(message.id);
     if (!row) return;
+    // A picker opened from this row's add button would otherwise float over a
+    // tombstone and send reactions the server now ignores.
+    if (reactionPicker && pickerAnchor && row.contains(pickerAnchor)) closeReactionPicker();
     row.classList.add("calls-msg-deleted");
     row.classList.remove("calls-msg-mentioned", "calls-msg-controls");
     delete row.dataset.mention;
+    for (const marker of row.querySelectorAll(".calls-msg-edited")) marker.remove();
     for (const node of row.querySelectorAll(".calls-msg-actions, .calls-reactions")) node.remove();
     const text = row.querySelector("p");
     if (text) {

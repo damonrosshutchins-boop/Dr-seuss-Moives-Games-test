@@ -1733,7 +1733,14 @@ export class CallsRoom {
     if (!channel || channel.kind !== "text") return;
     if (!this.canSpeak(member)) return;
     const message = this.messageById(server, channel.id, String(data.id || ""));
-    if (!message || message.deleted) return;
+    if (!message) {
+      this.send(member.id, { t: "error", message: "That message is no longer in this channel's history." });
+      return;
+    }
+    if (message.deleted) {
+      this.send(member.id, { t: "error", message: "That message was deleted." });
+      return;
+    }
     if (message.from !== member.key) {
       this.send(member.id, { t: "error", message: "You can only edit your own messages." });
       return;
@@ -1766,7 +1773,14 @@ export class CallsRoom {
     const channel = this.channelById(server, String(data.channel || ""));
     if (!channel || channel.kind !== "text") return;
     const message = this.messageById(server, channel.id, String(data.id || ""));
-    if (!message || message.deleted) return;
+    if (!message) {
+      this.send(member.id, { t: "error", message: "That message is no longer in this channel's history." });
+      return;
+    }
+    if (message.deleted) {
+      this.send(member.id, { t: "error", message: "That message was deleted." });
+      return;
+    }
     const own = message.from === member.key;
     const canModerate = member.role === "admin" || member.role === "owner";
     if (!own && !canModerate) {

@@ -862,6 +862,13 @@ async function act(context, id, type, extra = {}) {
   assert.equal(context.outbox.find(entry => entry.id === "bo" && entry.message.t === "error").message.message, "You can only edit your own messages.", "a rejected edit explains why");
   assert.equal(context.room.history.find(item => item.id === msg.id).text, "@admin look here", "a rejected edit changes nothing");
 
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "edit", id: "trimmed-away", channel: "global", text: "gone" }));
+  assert.match(context.outbox.find(entry => entry.id === "ada" && entry.message.t === "error").message.message, /no longer/);
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "delete", id: "trimmed-away", channel: "global" }));
+  assert.match(context.outbox.find(entry => entry.id === "ada" && entry.message.t === "error").message.message, /no longer/);
+
   context.room.members.get("ada").timeoutUntil = Date.now() + 60000;
   context.outbox.length = 0;
   await context.room.handle("ada", JSON.stringify({ t: "edit", id: msg.id, channel: "global", text: "muted edit" }));
@@ -887,6 +894,7 @@ async function act(context, id, type, extra = {}) {
   await context.room.handle("ada", JSON.stringify({ t: "edit", id: msg.id, channel: "global", text: "back" }));
   await context.room.handle("bo", JSON.stringify({ t: "react", id: msg.id, channel: "global", emoji: "👍" }));
   assert.equal(context.outbox.filter(entry => entry.message.t === "messageEdit" || entry.message.t === "reaction").length, 0, "a deleted message cannot be edited or reacted to");
+  assert.match(context.outbox.find(entry => entry.id === "ada" && entry.message.t === "error").message.message, /deleted/);
 
   const restored = makeRoom({ state: JSON.parse(JSON.stringify(context.room.snapshot())) });
   const tombstone = restored.room.history.find(item => item.id === msg.id);
