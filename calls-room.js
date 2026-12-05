@@ -1514,6 +1514,7 @@ export class CallsRoom {
       clientId,
       voice: false,
       muted: false,
+      camera: false,
       timeoutUntil,
       joined: now,
       chatTimes: [],
@@ -1584,6 +1585,7 @@ export class CallsRoom {
       case "announce": return this.announce(member, data.text);
       case "voice": return this.voice(member, data.on === true);
       case "mute": return this.mute(member, data.muted === true);
+      case "camera": return this.camera(member, data.on === true);
       case "signal": return this.signal(member, data);
       case "moderate": return this.moderate(member, data);
       case "setServerRank": return this.setServerRank(member, data);
@@ -1714,7 +1716,17 @@ export class CallsRoom {
       }
     }
     member.voice = on;
-    if (!on) member.muted = false;
+    if (!on) {
+      member.muted = false;
+      member.camera = false;
+    }
+    this.announceUsers(member.serverId);
+  }
+
+  camera(member, on) {
+    if (!member.voice) return;
+    if (member.camera === on) return;
+    member.camera = on;
     this.announceUsers(member.serverId);
   }
 
@@ -1872,6 +1884,7 @@ export class CallsRoom {
         if (until) {
           member.voice = false;
           member.muted = false;
+          member.camera = false;
         }
         this.send(member.id, {
           t: "moderated",
@@ -2034,6 +2047,7 @@ export class CallsRoom {
           globalAdmin: Boolean(account && account.role === "admin"),
           voice: member.voice,
           muted: member.muted,
+          camera: Boolean(member.camera),
           timeoutUntil: member.timeoutUntil > Date.now() ? member.timeoutUntil : 0
         };
       })

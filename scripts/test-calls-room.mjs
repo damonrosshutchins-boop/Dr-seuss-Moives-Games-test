@@ -694,4 +694,42 @@ async function act(context, id, type, extra = {}) {
   console.log("custom servers, invites, admin codes and superadmin: ok");
 }
 
+/* ------------------------------------------------------- voice and camera */
+{
+  const context = makeRoom();
+  const cameraUser = await join(context, "camera-user", { name: "Cam", password: "camera-password", clientId: "client-camera" });
+  const otherUser = await join(context, "camera-other", { name: "Other", password: "other-password", clientId: "client-camera-other" });
+  assert.equal(cameraUser.t, "welcome");
+  assert.equal(otherUser.t, "welcome");
+
+  await act(context, "camera-user", "camera", { on: true });
+  assert.equal(context.room.members.get("camera-user").camera, false, "camera cannot be announced before joining voice");
+
+  await act(context, "camera-user", "voice", { on: true });
+  await act(context, "camera-other", "voice", { on: true });
+  await act(context, "camera-user", "camera", { on: true });
+  assert.equal(context.room.members.get("camera-user").camera, true);
+  assert.equal(context.room.users().find(user => user.id === "camera-user").camera, true, "camera presence is broadcast to the server");
+  assert.equal(context.room.users().find(user => user.id === "camera-other").camera, false);
+
+  await act(context, "camera-user", "camera", { on: false });
+  assert.equal(context.room.members.get("camera-user").camera, false, "camera can be switched off without leaving voice");
+  assert.equal(context.room.members.get("camera-user").voice, true, "switching the camera does not leave voice");
+
+  await act(context, "camera-user", "camera", { on: true });
+  await act(context, "camera-user", "voice", { on: false });
+  assert.equal(context.room.members.get("camera-user").camera, false, "leaving voice clears an active camera");
+  await act(context, "camera-user", "camera", { on: true });
+  assert.equal(context.room.members.get("camera-user").camera, false, "camera cannot be announced after leaving voice");
+
+  await join(context, "camera-admin", { name: "Cam Admin", password: ADMIN, clientId: "client-camera-admin" });
+  await act(context, "camera-user", "voice", { on: true });
+  await act(context, "camera-user", "camera", { on: true });
+  await act(context, "camera-admin", "moderate", { action: "mute", target: "camera-user", minutes: 1 });
+  assert.equal(context.room.members.get("camera-user").camera, false, "an admin mute clears camera presence");
+  assert.equal(context.room.members.get("camera-user").voice, false, "an admin mute disconnects voice");
+
+  console.log("voice and camera presence: ok");
+}
+
 console.log("Seuss Calls room tests passed.");

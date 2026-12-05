@@ -372,6 +372,11 @@ if(!html.includes('id="callsMini"'))errors.push("Seuss Calls minimised dock is m
 if(!html.includes('id="callsNameGate"'))errors.push("Seuss Calls username gate is missing");
 if(!html.includes('id="callsMessages"'))errors.push("Seuss Calls chat log is missing");
 if(!html.includes('id="callsJoinVoice"'))errors.push("Seuss Calls join-voice control is missing");
+if(!html.includes('id="callsCamera"')||!html.includes('id="callsMiniCamera"'))errors.push("Seuss Calls camera controls are missing");
+if(!html.includes('id="callsPopOut"')||!html.includes('>PiP</span>'))errors.push("Seuss Calls top PiP toggle is missing");
+if(!callsJs.includes("facingMode")||!callsJs.includes("CrOS"))errors.push("Seuss Calls does not prefer the Chromebook selfie camera");
+if(!callsJs.includes("addTransceiver(\"video\"")||!callsCss.includes("calls-tile-has-video"))errors.push("Seuss Calls camera video is not wired into the voice stage");
+if(!callsJs.includes("addOfferMedia")||!callsJs.includes("addAnswerMedia")||!callsJs.includes("setRemoteDescription"))errors.push("Seuss Calls peer media negotiation is not split between offer and answer");
 if(!/<script[^>]+src="\.\/calls(?:\.js|\.[a-f0-9]{12}\.js)(?:\?[^"]*)?"/.test(html))errors.push("Arcade page does not load calls.js");
 if(!/<link[^>]+href="\.\/calls(?:\.css|\.[a-f0-9]{12}\.css)(?:\?[^"]*)?"/.test(html))errors.push("Arcade page does not load calls.css");
 if(/supabase/i.test(html+callsJs+readme))errors.push("Seuss Calls still references the retired Supabase project");
@@ -384,6 +389,7 @@ if(!html.includes('id="callsPasswordInput"')||!/id="callsPasswordInput"[^>]*requ
 if(!html.includes('id="callsCodeInput"')||!callsJs.includes("pendingAccessCode")||!callsRoom.includes("accessCodeTries"))errors.push("Seuss Calls gate has no optional owner access code");
 if(!callsRoom.includes("setServerRank")||!callsJs.includes("callsSettingsRanks"))errors.push("server owners cannot manage member ranks");
 if(!callsRoom.includes("rankMentions")||!callsJs.includes("calls-msg-mentioned"))errors.push("Seuss Calls rank mentions are not wired");
+if(!callsRoom.includes("camera(member")||!callsRoom.includes("camera: Boolean"))errors.push("Seuss Calls camera presence is not relayed by the room");
 if(!html.includes('id="callsModMenu"')||!html.includes('id="callsBans"'))errors.push("Seuss Calls admin moderation controls are missing");
 if(!callsRoom.includes("export class CallsRoom"))errors.push("calls-room.js does not export the shared room");
 if(!/nameMin:\s*2/.test(callsRoom)||!/voiceMax:\s*8/.test(callsRoom))errors.push("Seuss Calls limits are missing from the shared room");

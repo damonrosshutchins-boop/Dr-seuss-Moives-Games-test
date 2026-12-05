@@ -83,6 +83,7 @@
     joinVoice: $("callsJoinVoice"),
     leaveVoice: $("callsLeaveVoice"),
     mic: $("callsMic"),
+    camera: $("callsCamera"),
     deafen: $("callsDeafen"),
     members: $("callsMembers"),
     membersToggle: $("callsMembersToggle"),
@@ -98,6 +99,7 @@
     miniMeta: $("callsMiniMeta"),
     miniBadge: $("callsMiniBadge"),
     miniMic: $("callsMiniMic"),
+    miniCamera: $("callsMiniCamera"),
     miniLeave: $("callsMiniLeave"),
     miniClose: $("callsMiniClose"),
     expand: $("callsExpand"),
@@ -161,9 +163,15 @@
       muted: false,
       deafened: false,
       stream: null,
+      cameraOn: false,
+      cameraPending: false,
+      cameraRequest: 0,
+      cameraStream: null,
       peers: new Map(),
       queues: new Map(),
       audio: new Map(),
+      videoStreams: new Map(),
+      videos: new Map(),
       retried: new Set()
     }
   };
@@ -508,7 +516,9 @@
           // Re-assert a local self-mute after a reconnect; the fresh server
           // member starts unmuted even though the mic track is still disabled.
           if (state.voice.muted) send({ t: "mute", muted: true });
+          if (state.voice.cameraOn) send({ t: "camera", on: true });
           if (state.voice.stream) applyLocalTrack();
+          if (state.voice.cameraStream) applyLocalCameraTrack();
         }
         break;
       }
@@ -1053,11 +1063,26 @@
     saveWindowBounds();
   }
 
+  function syncPipAvailability() {
+    // The panel becomes a full-screen sheet on a phone, where Document PiP is
+    // not available. Keep the control visibly disabled instead of leaving an
+    // inert button that only shows a toast. This also restores the title after
+    // a resize from the phone layout back to a desktop window.
+    const unavailable = phoneLayout() && !floatingWindow;
+    els.popOut.disabled = unavailable;
+    els.popOut.setAttribute("aria-disabled", String(unavailable));
+    els.popOut.title = unavailable
+      ? "PiP is available in a desktop browser"
+      : floatingWindow
+        ? "Dock Seuss Calls back into this page"
+        : "Toggle picture-in-picture so Seuss Calls stays visible on other tabs";
+  }
+
   function setPopOutUI(on) {
     els.popOut.setAttribute("aria-pressed", String(on));
     els.popOutIcon.textContent = on ? "⤓" : "⧉";
-    els.popOutLabel.textContent = on ? "Dock" : "Pop out";
-    els.popOut.title = on ? "Dock Seuss Calls back into this page" : "Pop out so Seuss Calls stays visible on other tabs";
+    els.popOutLabel.textContent = on ? "Dock" : "PiP";
+    syncPipAvailability();
   }
 
   function restoreOverlay() {
@@ -1070,11 +1095,15 @@
   }
 
   // Moving a media element between documents pauses it. A voice call keeps its
-  // peer connections and microphone stream, so restart any remote audio after
-  // the overlay is docked or moved into the floating window.
+  // peer connections, microphone stream and camera preview, so restart any
+  // remote audio and video after the overlay is docked or moved into the
+  // floating window.
   function resumeCallsAudio() {
     for (const audio of overlay.querySelectorAll("audio[data-calls-audio]")) {
       audio.play().catch(() => {});
+    }
+    for (const video of overlay.querySelectorAll("video[data-calls-video]")) {
+      video.play().catch(() => {});
     }
   }
 
@@ -1225,7 +1254,7 @@
   }
 
   function notifyPopOutBlocked() {
-    notify("The pop-out window was blocked. Allow pop-ups for this site and try again.", true, true);
+    notify("The PiP window was blocked. Allow pop-ups for this site and try again.", true, true);
   }
 
   function popOutStillWanted() {
@@ -1279,7 +1308,7 @@
       // block the popup. Use the next click, which has fresh activation, for
       // the ordinary popup fallback.
       pipDisabled = true;
-      notify("Picture-in-picture was blocked. Click Pop out again to open the normal window.", true);
+      notify("Picture-in-picture was blocked. Click PiP again to open the normal window.", true);
     });
     return true;
   }
@@ -1288,7 +1317,7 @@
     if (floatingWindow) return void dockCalls();
     if (pipPending) return;
     if (phoneLayout()) {
-      notify("Pop-out is available in a desktop browser. On this screen Seuss Calls already uses the whole page.", true);
+      notify("PiP is available in a desktop browser. On this screen Seuss Calls already uses the whole page.", true);
       return;
     }
     if (!state.name && !state.token) {
@@ -1573,6 +1602,7 @@
     badges.className = "calls-member-badges";
     if (user.role === "admin" || user.role === "owner") badges.append(roleBadge(user.role));
     if (user.voice) badges.append(badge("voice", "In voice"));
+    if (user.camera && user.voice) badges.append(badge("camera", "Camera on"));
     if (user.muted && user.voice) badges.append(badge("muted", "Muted"));
     if (user.timeoutUntil > Date.now()) badges.append(badge("timeout", "Muted by an admin"));
     if (isAdmin() && state.me && user.id !== state.me.id && user.role !== "owner") {
@@ -1615,7 +1645,7 @@
     span.className = "calls-badge calls-badge-" + kind;
     span.title = label;
     span.setAttribute("aria-label", label);
-    span.textContent = kind === "muted" ? "🔇" : kind === "timeout" ? "⏳" : "🔊";
+    span.textContent = kind === "muted" ? "🔇" : kind === "timeout" ? "⏳" : kind === "camera" ? "📷" : "🔊";
     return span;
   }
 
@@ -1675,6 +1705,13 @@
         muted.title = "Muted";
         row.append(muted);
       }
+      if (user.camera) {
+        const camera = document.createElement("span");
+        camera.className = "calls-voice-user-flag";
+        camera.textContent = "📷";
+        camera.title = "Camera on";
+        row.append(camera);
+      }
       els.voiceUsers.append(row);
     }
   }
@@ -1688,6 +1725,10 @@
     els.mic.setAttribute("aria-pressed", String(state.voice.muted));
     els.mic.textContent = state.voice.muted ? "🔇" : "🎙️";
     els.mic.title = state.voice.muted ? "Unmute microphone" : "Mute microphone";
+    els.camera.classList.toggle("active", state.voice.cameraOn);
+    els.camera.setAttribute("aria-pressed", String(state.voice.cameraOn));
+    els.camera.textContent = state.voice.cameraOn ? "📹" : "📷";
+    els.camera.title = state.voice.cameraOn ? "Turn off camera" : "Turn on camera";
     els.deafen.classList.toggle("active", state.voice.deafened);
     els.deafen.setAttribute("aria-pressed", String(state.voice.deafened));
     els.deafen.textContent = state.voice.deafened ? "🔇" : "🎧";
@@ -1704,33 +1745,78 @@
     return state.voice.muted ? "muted" : "listening";
   }
 
+  function videoForTile(id, stream) {
+    let video = state.voice.videos.get(id);
+    if (!video) {
+      video = document.createElement("video");
+      video.autoplay = true;
+      video.playsInline = true;
+      video.muted = true;
+      video.dataset.callsVideo = id;
+      state.voice.videos.set(id, video);
+    }
+    if (video.srcObject !== stream) video.srcObject = stream;
+    video.play().catch(() => {});
+    return video;
+  }
+
+  function clearTileVideo(id) {
+    const video = state.voice.videos.get(id);
+    if (!video) return;
+    video.srcObject = null;
+    video.remove();
+    state.voice.videos.delete(id);
+  }
+
   function renderVoiceStage() {
     const inVoice = state.users.filter(user => user.voice);
     els.voiceCta.hidden = state.voice.on;
     els.stage.replaceChildren();
+    const seenVideos = new Set();
     for (const user of inVoice) {
       const self = Boolean(state.me && user.id === state.me.id);
+      const stream = self
+        ? (state.voice.cameraOn ? state.voice.cameraStream : null)
+        : (user.camera ? state.voice.videoStreams.get(user.id) : null);
+      const hasVideo = Boolean(stream && stream.getVideoTracks().some(track => track.readyState === "live"));
       const tile = document.createElement("div");
-      tile.className = "calls-tile" + (self ? " calls-tile-self" : "");
+      tile.className = "calls-tile" + (self ? " calls-tile-self" : "") + (hasVideo ? " calls-tile-has-video" : "");
       tile.dataset.userId = user.id;
-      const avatar = document.createElement("span");
-      avatar.className = "calls-avatar calls-avatar-lg";
-      avatar.style.setProperty("--avatar-hue", hueFor(user.name));
-      avatar.textContent = initials(user.name);
-      const name = document.createElement("b");
-      name.textContent = user.name + (self ? " (you)" : "");
       const meta = document.createElement("small");
       if (!state.connected) meta.textContent = "Offline";
-      else if (user.voice && user.muted) meta.textContent = "Muted";
-      else if (self) meta.textContent = state.voice.stream ? "Microphone live" : "Listening";
+      else if (user.muted) meta.textContent = "Muted";
+      else if (self) meta.textContent = state.voice.cameraOn ? "Camera on" : state.voice.stream ? "Microphone live" : "Listening";
+      else if (hasVideo) meta.textContent = "Camera on";
+      else if (user.camera) meta.textContent = "Camera connecting…";
       else if (state.voice.peers.has(user.id)) {
         const pcState = state.voice.peers.get(user.id).connectionState;
         meta.textContent = pcState === "connected" ? "Connected" : pcState === "failed" ? "Connection failed" : "Connecting…";
       } else {
         meta.textContent = state.voice.on ? "Ringing…" : "In voice";
       }
-      tile.append(avatar, name, meta);
+      if (hasVideo) {
+        const video = videoForTile(user.id, stream);
+        video.setAttribute("aria-label", user.name + (self ? " (your camera)" : "'s camera"));
+        seenVideos.add(user.id);
+        const caption = document.createElement("span");
+        caption.className = "calls-tile-caption";
+        const name = document.createElement("b");
+        name.textContent = user.name + (self ? " (you)" : "");
+        caption.append(name, meta);
+        tile.append(video, caption);
+      } else {
+        const avatar = document.createElement("span");
+        avatar.className = "calls-avatar calls-avatar-lg";
+        avatar.style.setProperty("--avatar-hue", hueFor(user.name));
+        avatar.textContent = initials(user.name);
+        const name = document.createElement("b");
+        name.textContent = user.name + (self ? " (you)" : "");
+        tile.append(avatar, name, meta);
+      }
       els.stage.append(tile);
+    }
+    for (const id of [...state.voice.videos.keys()]) {
+      if (!seenVideos.has(id)) clearTileVideo(id);
     }
     if (!inVoice.length) {
       const empty = document.createElement("p");
@@ -1889,6 +1975,11 @@
     els.miniMic.hidden = !state.voice.on;
     els.miniMic.textContent = state.voice.muted ? "🔇" : "🎙️";
     els.miniMic.setAttribute("aria-pressed", String(state.voice.muted));
+    els.miniCamera.hidden = !state.voice.on;
+    els.miniCamera.classList.toggle("active", state.voice.cameraOn);
+    els.miniCamera.textContent = state.voice.cameraOn ? "📹" : "📷";
+    els.miniCamera.setAttribute("aria-pressed", String(state.voice.cameraOn));
+    els.miniCamera.title = state.voice.cameraOn ? "Turn off camera" : "Turn on camera";
     els.miniLeave.hidden = !state.voice.on;
     els.mini.querySelector(".calls-mini-dot").dataset.state = !state.connected ? "off" : state.voice.on ? "voice" : "ok";
   }
@@ -2000,9 +2091,6 @@
     const existing = state.voice.peers.get(id);
     if (existing) return existing;
     const pc = new RTCPeerConnection(RTC_CONFIG);
-    const transceiver = pc.addTransceiver("audio", { direction: "sendrecv" });
-    const track = state.voice.stream && state.voice.stream.getAudioTracks()[0];
-    if (track) transceiver.sender.replaceTrack(track).catch(() => {});
     state.voice.peers.set(id, pc);
     state.voice.queues.set(id, []);
     pc.onicecandidate = event => {
@@ -2010,7 +2098,8 @@
     };
     pc.ontrack = event => {
       const stream = event.streams[0] || new MediaStream([event.track]);
-      attachRemote(id, stream);
+      if (event.track.kind === "video") attachRemoteVideo(id, stream);
+      else attachRemote(id, stream);
     };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") state.voice.retried.delete(id);
@@ -2030,9 +2119,39 @@
     return pc;
   }
 
+  function addOfferMedia(pc) {
+    // Only the offerer creates the m-lines. An answerer must bind its tracks to
+    // the transceivers created by setRemoteDescription(offer), not to local
+    // transceivers made in advance: the latter stay unassociated (mid: null)
+    // and the video never reaches the other peer.
+    const audioTransceiver = pc.addTransceiver("audio", { direction: "sendrecv" });
+    const videoTransceiver = pc.addTransceiver("video", { direction: "sendrecv" });
+    const track = state.voice.stream && state.voice.stream.getAudioTracks()[0];
+    if (track) audioTransceiver.sender.replaceTrack(track).catch(() => {});
+    const cameraTrack = state.voice.cameraStream && state.voice.cameraStream.getVideoTracks()[0];
+    if (cameraTrack) videoTransceiver.sender.replaceTrack(cameraTrack).catch(() => {});
+  }
+
+  function addAnswerMedia(pc) {
+    for (const transceiver of pc.getTransceivers()) {
+      const kind = transceiver.receiver && transceiver.receiver.track
+        ? transceiver.receiver.track.kind
+        : transceiver.sender && transceiver.sender.track ? transceiver.sender.track.kind : "";
+      if (kind !== "audio" && kind !== "video") continue;
+      // setRemoteDescription creates these as recvonly. Opt into sending before
+      // createAnswer so the answer is sendrecv in both directions.
+      transceiver.direction = "sendrecv";
+      const track = kind === "audio"
+        ? state.voice.stream && state.voice.stream.getAudioTracks()[0]
+        : state.voice.cameraStream && state.voice.cameraStream.getVideoTracks()[0];
+      transceiver.sender.replaceTrack(track || null).catch(() => {});
+    }
+  }
+
   async function offerTo(id) {
     if (!state.voice.on || state.voice.peers.has(id)) return;
     const pc = makePeer(id);
+    addOfferMedia(pc);
     try {
       await pc.setLocalDescription(await pc.createOffer());
       send({ t: "signal", to: id, data: { description: pc.localDescription.toJSON() } });
@@ -2050,6 +2169,7 @@
         if (description.type === "offer") {
           if (pc.signalingState !== "stable") await pc.setLocalDescription({ type: "rollback" });
           await pc.setRemoteDescription(description);
+          addAnswerMedia(pc);
           await pc.setLocalDescription(await pc.createAnswer());
           send({ t: "signal", to: from, data: { description: pc.localDescription.toJSON() } });
           await flushCandidates(from, pc);
@@ -2089,6 +2209,12 @@
     audio.play().catch(() => {});
   }
 
+  function attachRemoteVideo(id, stream) {
+    if (!stream || !stream.getVideoTracks().length) return;
+    state.voice.videoStreams.set(id, stream);
+    renderVoiceStage();
+  }
+
   function dropPeer(id) {
     const pc = state.voice.peers.get(id);
     if (pc) {
@@ -2100,12 +2226,19 @@
     }
     state.voice.peers.delete(id);
     state.voice.queues.delete(id);
+    state.voice.videoStreams.delete(id);
 
     const audio = state.voice.audio.get(id);
     if (audio) {
       audio.srcObject = null;
       audio.remove();
       state.voice.audio.delete(id);
+    }
+    const video = state.voice.videos.get(id);
+    if (video) {
+      video.srcObject = null;
+      video.remove();
+      state.voice.videos.delete(id);
     }
   }
 
@@ -2135,9 +2268,135 @@
     const track = state.voice.stream && state.voice.stream.getAudioTracks()[0];
     if (!track) return;
     for (const pc of state.voice.peers.values()) {
-      const sender = pc.getSenders().find(item => item.track === null || item.track.kind === "audio");
+      const transceiver = pc.getTransceivers().find(item => item.receiver && item.receiver.track && item.receiver.track.kind === "audio");
+      const sender = transceiver ? transceiver.sender : pc.getSenders().find(item => item.track && item.track.kind === "audio");
       if (sender) sender.replaceTrack(track).catch(() => {});
     }
+  }
+
+  function cameraRequests() {
+    const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    const chromebook = /CrOS/i.test(navigator.userAgent || "");
+    // Chromebooks commonly expose both world and user cameras. Ask for the
+    // selfie camera exactly first, then relax the constraint for hardware that
+    // does not report a facing mode. A labeled front camera and only then any
+    // camera are tried after that.
+    return [
+      { audio: false, video: { ...size, facingMode: chromebook ? { exact: "user" } : { ideal: "user" } } },
+      { audio: false, video: { ...size, facingMode: "user" } }
+    ];
+  }
+
+  async function labeledFrontCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return null;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const front = devices.find(device => device.kind === "videoinput" && /front|user|selfie|face/i.test(device.label || ""));
+      if (!front) return null;
+      return await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { deviceId: { exact: front.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async function enableCamera() {
+    if (!state.voice.on || !state.voice.want) return false;
+    if (state.voice.cameraStream && state.voice.cameraStream.getVideoTracks().some(track => track.readyState === "live")) return true;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || state.voice.cameraPending) return false;
+    const request = ++state.voice.cameraRequest;
+    state.voice.cameraPending = true;
+    let stream = null;
+    try {
+      for (const constraints of cameraRequests()) {
+        try {
+          const candidate = await navigator.mediaDevices.getUserMedia(constraints);
+          const candidateTrack = candidate.getVideoTracks()[0];
+          if (candidateTrack && candidateTrack.readyState === "live") {
+            stream = candidate;
+            break;
+          }
+          for (const item of candidate.getTracks()) item.stop();
+        } catch {
+          // Try the next, more relaxed camera constraint.
+        }
+      }
+      if (!stream) stream = await labeledFrontCamera();
+      if (!stream) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+        } catch {
+          return false;
+        }
+      }
+      const track = stream && stream.getVideoTracks()[0];
+      if (!stream || !track || track.readyState !== "live" || request !== state.voice.cameraRequest || !state.voice.on || !state.voice.want) {
+        if (stream) for (const item of stream.getTracks()) item.stop();
+        return false;
+      }
+      state.voice.cameraStream = stream;
+      track.addEventListener("ended", () => {
+        if (state.voice.cameraStream !== stream) return;
+        state.voice.cameraStream = null;
+        state.voice.cameraOn = false;
+        applyLocalCameraTrack();
+        if (state.voice.on) send({ t: "camera", on: false });
+        renderVoiceCard();
+        renderVoiceStage();
+        updateMini();
+      });
+      state.voice.cameraOn = true;
+      applyLocalCameraTrack();
+      return true;
+    } finally {
+      if (request === state.voice.cameraRequest) state.voice.cameraPending = false;
+    }
+  }
+
+  function applyLocalCameraTrack() {
+    const track = state.voice.cameraStream && state.voice.cameraStream.getVideoTracks()[0] || null;
+    for (const pc of state.voice.peers.values()) {
+      const transceiver = pc.getTransceivers().find(item => item.receiver && item.receiver.track && item.receiver.track.kind === "video");
+      if (transceiver) transceiver.sender.replaceTrack(track).catch(() => {});
+    }
+  }
+
+  function stopCamera(announce) {
+    const stream = state.voice.cameraStream;
+    state.voice.cameraRequest += 1;
+    state.voice.cameraPending = false;
+    state.voice.cameraStream = null;
+    state.voice.cameraOn = false;
+    if (stream) for (const track of stream.getTracks()) track.stop();
+    applyLocalCameraTrack();
+    if (announce !== false && state.voice.on) send({ t: "camera", on: false });
+    renderVoiceCard();
+    renderVoiceStage();
+    updateMini();
+  }
+
+  async function toggleCamera() {
+    if (!state.voice.on) {
+      notify("Join the voice channel before turning on your camera.", false);
+      return;
+    }
+    if (state.voice.cameraOn) {
+      stopCamera(true);
+      return;
+    }
+    if (state.voice.cameraPending) return;
+    const live = await enableCamera();
+    if (!state.voice.on) return;
+    if (!live) {
+      notify("Camera unavailable — allow camera access in the browser, then try again.", true);
+      return;
+    }
+    send({ t: "camera", on: true });
+    renderVoiceCard();
+    renderVoiceStage();
+    updateMini();
   }
 
   async function joinVoice() {
@@ -2189,12 +2448,25 @@
     state.voice.on = false;
     state.voice.want = false;
     state.voice.muted = false;
-    // Stop the microphone even if the voice flag was already cleared (for
-    // example a late getUserMedia stream after a kick).
+    state.voice.cameraRequest += 1;
+    state.voice.cameraPending = false;
+    state.voice.cameraOn = false;
+    // Stop the microphone and camera even if the voice flag was already cleared
+    // (for example a late getUserMedia stream after a kick).
     if (state.voice.stream) {
       for (const track of state.voice.stream.getTracks()) track.stop();
       state.voice.stream = null;
     }
+    if (state.voice.cameraStream) {
+      for (const track of state.voice.cameraStream.getTracks()) track.stop();
+      state.voice.cameraStream = null;
+    }
+    for (const video of state.voice.videos.values()) {
+      video.srcObject = null;
+      video.remove();
+    }
+    state.voice.videos.clear();
+    state.voice.videoStreams.clear();
     dropPeers();
     state.voice.retried.clear();
     if (announce !== false && wasOn) {
@@ -2363,8 +2635,10 @@
   els.joinVoice.addEventListener("click", joinVoice);
   els.leaveVoice.addEventListener("click", () => leaveVoice(true));
   els.mic.addEventListener("click", toggleMic);
+  els.camera.addEventListener("click", toggleCamera);
   els.deafen.addEventListener("click", toggleDeafen);
   els.miniMic.addEventListener("click", toggleMic);
+  els.miniCamera.addEventListener("click", toggleCamera);
   els.miniLeave.addEventListener("click", () => {
     leaveVoice(true);
     notify("You left the voice channel.", false);
@@ -2445,6 +2719,7 @@
   // state and the no-select class.
   window.addEventListener("blur", () => { finishDrag(); finishResize(); });
   window.addEventListener("resize", () => {
+    syncPipAvailability();
     if (overlay.classList.contains("hidden") || floatingWindow) return;
     requestAnimationFrame(() => {
       if (phoneLayout()) {
@@ -2948,6 +3223,7 @@
     els.members.classList.toggle("calls-members-hidden", hide);
     overlay.querySelector(".calls-app").classList.toggle("calls-members-off", hide);
     els.membersToggle.setAttribute("aria-pressed", String(!hide));
+    syncPipAvailability();
   }
   applyMemberLayout();
   narrow.addEventListener("change", applyMemberLayout);

@@ -56,6 +56,7 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
     <div class="calls-voice-copy"><b>Voice connected</b><small id="callsVoiceMeta">1 in channel</small></div>
     <div class="calls-voice-actions">
      <button type="button" id="callsMic" class="calls-icon" aria-pressed="false" title="Mute microphone">🎙️</button>
+     <button type="button" id="callsCamera" class="calls-icon" aria-pressed="false" title="Turn on camera">📷</button>
      <button type="button" id="callsDeafen" class="calls-icon" aria-pressed="false" title="Deafen">🎧</button>
      <button type="button" id="callsLeaveVoice" class="calls-icon calls-danger" title="Leave voice">⏏</button>
     </div>
@@ -70,7 +71,7 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
    <header class="calls-head" id="callsHead">
     <div class="calls-head-title"><span id="callsViewIcon" aria-hidden="true">#</span><b id="callsViewTitle">global</b><small id="callsViewTopic">Global chat — everyone on Seuss Calls sees this.</small></div>
     <div class="calls-head-actions">
-     <button type="button" id="callsPopOut" class="calls-popout" aria-pressed="false" title="Pop out so Seuss Calls stays visible on other tabs"><span id="callsPopOutIcon" aria-hidden="true">⧉</span><span class="calls-popout-label" id="callsPopOutLabel">Pop out</span></button>
+     <button type="button" id="callsPopOut" class="calls-popout" aria-pressed="false" title="Toggle picture-in-picture so Seuss Calls stays visible on other tabs"><span id="callsPopOutIcon" aria-hidden="true">⧉</span><span class="calls-popout-label" id="callsPopOutLabel">PiP</span></button>
      <button type="button" id="callsMembersToggle" class="calls-icon" aria-pressed="true" title="Toggle member list">👥</button>
      <button type="button" id="callsMinimize" class="calls-icon" title="Minimize (stay on call)">—</button>
      <button type="button" id="callsClose" class="calls-icon" title="Close Seuss Calls">✕</button>
@@ -98,7 +99,7 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
     <div class="calls-stage" id="callsStage"></div>
     <div class="calls-voice-cta" id="callsVoiceCta">
      <h2>Voice channel</h2>
-     <p>Join to talk with everyone in the channel. Audio is peer-to-peer and never recorded by Seuss Calls.</p>
+     <p>Join to talk with everyone in the channel. Audio and optional camera video are peer-to-peer and never recorded by Seuss Calls.</p>
      <button type="button" class="calls-primary" id="callsJoinVoice">Join voice</button>
     </div>
    </section>
@@ -120,6 +121,7 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
   </button>
   <div class="calls-mini-actions">
    <button type="button" id="callsMiniMic" class="calls-icon" aria-pressed="false" title="Mute microphone">🎙️</button>
+   <button type="button" id="callsMiniCamera" class="calls-icon" aria-pressed="false" title="Turn on camera">📷</button>
    <button type="button" id="callsMiniLeave" class="calls-icon" title="Leave voice">⏏</button>
    <button type="button" id="callsMiniClose" class="calls-icon" title="Close Seuss Calls">✕</button>
   </div>

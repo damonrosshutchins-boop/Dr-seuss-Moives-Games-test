@@ -206,7 +206,7 @@ announcements and voice channels, plus a member list grouped into Admin and
 Online. The `—` button (or Escape) minimizes it to the bottom-right dock
 without dropping the WebSocket or the voice call; new messages count as unread
 until it is restored. The dock's ✕ closes the lobby; leaving voice is separate.
-The **Pop out** button uses Document Picture-in-Picture on Chrome/Edge desktop
+The **PiP** button toggles Document Picture-in-Picture on Chrome/Edge desktop
 builds that support it, which keeps Seuss Calls above other tabs. Electron is
 excluded because its advertised PiP API can throw and unload the opener; it and
 other browsers keep the same-origin popup. **Dock** moves the lobby back into the
@@ -303,9 +303,14 @@ way (80,000 iterations), and the server stores only the hashes.
   so a laptop behaves like the published site. Local runs keep the room in memory,
   so restarting `server.mjs` clears local accounts and bans; the Durable Object is
   the persistent copy.
-- Voice is audio-only WebRTC between the people in the channel (up to 8). The
-  browser asks for a microphone on join; if permission is refused you join muted
-  and can allow the microphone later. Seuss Calls does not record audio.
+- Voice is WebRTC between the people in the channel (up to 8), with microphone
+  audio plus an optional camera. The browser asks for a microphone on join; if
+  permission is refused you join muted and can allow the microphone later. The
+  camera is off until the camera button is pressed, so joining never asks for
+  camera access. On Chromebooks (ChromeOS) the camera request prefers the
+  front/selfie camera (`facingMode: "user"`) and falls back to any available
+  camera if the hardware does not report a facing mode. Seuss Calls does not
+  record audio or video.
 - The lobby is styled under its own `#callsOverlay` id, so the site's Arctic,
   Glass and Classic themes cannot restyle it, and hidden controls stay hidden.
 - Production needs the Worker deployed: the Pages workflow does it on push when
