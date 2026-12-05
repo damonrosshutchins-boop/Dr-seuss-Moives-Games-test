@@ -873,6 +873,7 @@ async function act(context, id, type, extra = {}) {
   context.outbox.length = 0;
   await context.room.handle("ada", JSON.stringify({ t: "edit", id: msg.id, channel: "global", text: "muted edit" }));
   assert.equal(context.outbox.filter(entry => entry.message.t === "messageEdit").length, 0, "a muted author cannot edit");
+  assert.match(context.outbox.find(entry => entry.id === "ada" && entry.message.t === "error").message.message, /muted/i);
   context.room.members.get("ada").timeoutUntil = 0;
 
   context.outbox.length = 0;

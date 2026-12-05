@@ -2283,6 +2283,10 @@
       notify("Reconnect to edit messages.", true);
       return;
     }
+    if (isTimedOut()) {
+      notify("You are muted; you cannot edit messages right now.", true);
+      return;
+    }
     if (message.deleted) {
       notify("That message was deleted.", true);
       return;
@@ -2330,6 +2334,10 @@
         notify("Reconnect to save your edit.", true);
         return;
       }
+      if (isTimedOut()) {
+        notify("You are muted; your edit was not saved.", true);
+        return;
+      }
       if (value !== message.text) send({ t: "edit", id: message.id, channel, text: value });
       closeMessageEditor(true);
     });
@@ -2367,7 +2375,9 @@
 
   function applyEditedMessage(message, channel) {
     if (!message) return;
-    if (messageEditor && messageEditor.id === message.id) closeMessageEditor();
+    if (messageEditor && messageEditor.id === message.id) {
+      notify("This message was edited in another session; your draft is still here.", false);
+    }
     if (channel !== state.view) return;
     const row = findMessageRow(message.id);
     if (!row) return;

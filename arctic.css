@@ -437,3 +437,32 @@ html[data-ui="arctic"] .clock{
 .clock{display:none}
 html[data-ui="arctic"] a{color:var(--a-blue-deep)}
 html[data-ui="arctic"] .steam-hero{display:none}
+
+/* The base theme reflows below 770px, but the Arctic grid is more specific.
+   Stack the rail and main column, and let the header wrap, so a phone does
+   not get a 236px rail plus a squeezed, horizontally scrolling content column. */
+@media(max-width:770px){
+  html[data-ui="arctic"] .shell{display:block;padding:12px}
+  html[data-ui="arctic"] aside{position:static;max-height:none;overflow:visible;padding:14px}
+  html[data-ui="arctic"] .brand{padding:4px 8px 13px}
+  html[data-ui="arctic"] .nav-title,
+  html[data-ui="arctic"] .foot{display:none}
+  html[data-ui="arctic"] nav{flex-direction:row;overflow:auto;gap:5px}
+  html[data-ui="arctic"] nav button,
+  html[data-ui="arctic"] .navlink{width:auto;white-space:nowrap}
+  html[data-ui="arctic"] main{padding:20px}
+  html[data-ui="arctic"] header{position:static;margin-bottom:16px}
+  html[data-ui="arctic"] .tools{flex-wrap:wrap}
+  html[data-ui="arctic"] .search{min-width:0}
+  html[data-ui="arctic"] .search input{width:130px}
+  html[data-ui="arctic"] .hero{padding:25px}
+  html[data-ui="arctic"] .hero h1{padding-right:0}
+  html[data-ui="arctic"] .clock{display:none}
+}
+
+@media(max-width:480px){
+  html[data-ui="arctic"] header{flex-direction:column;align-items:stretch}
+  html[data-ui="arctic"] .tools{width:100%}
+  html[data-ui="arctic"] .search{flex:1;min-width:0}
+  html[data-ui="arctic"] .search input{width:100%}
+}
