@@ -269,7 +269,8 @@ as a salted PBKDF2 hash, never as plaintext; set `SUPERADMIN_PASSWORD` as a
 Worker secret or local environment variable, and leave it unset to disable the
 option entirely. It is compared only on the server; per-server admin codes are
 stored the same way, and repeated wrong guesses are rate-limited. Changing
-`SUPERADMIN_PASSWORD` revokes superadmin sessions created with the old code on
+`SUPERADMIN_PASSWORD` revokes superadmin sessions created with the old code once
+the room picks up the new secret (a Durable Object update can be deferred), on
 their next join or reconnect; a socket that is already open keeps its grant
 until then.
 
@@ -279,7 +280,8 @@ A separate optional **Head Dev** code works the same way with its own
 controls in servers the account does not own, and protects it from moderation.
 The badge is cosmetic; the grant itself is stored and checked only on the
 server. Head Dev does not need `SUPERADMIN_PASSWORD`, has its own salted hash
-and epoch, and is revoked by changing `HEAD_DEV_CODE` on the account's next join
+and epoch, and is revoked by changing `HEAD_DEV_CODE` once the room picks up the
+new secret (a Durable Object update can be deferred), on the account's next join
 or reconnect; an already-open socket keeps its grant until then. Leave
 `HEAD_DEV_CODE` unset to disable it; there is no baked-in fallback.
 

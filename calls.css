@@ -2531,8 +2531,8 @@ body.calls-no-select {
   font-weight: 800;
 }
 
-/* Phones hide the server rail and the account copy, so give them a compact
-   switcher for every server they can enter and a persistent Head Dev chip. */
+/* Phones hide the server rail, so give them a compact picker for every server
+   they can enter and let channels take their own row. */
 #callsOverlay .calls-mobile-servers {
   display: none;
 }
@@ -2555,7 +2555,6 @@ body.calls-no-select {
     color: #dbdee1;
     font-size: 11px;
   }
-
 }
 
 

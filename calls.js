@@ -1615,8 +1615,7 @@
     els.meAvatar.textContent = state.name ? initials(state.name) : "?";
     els.meAvatar.style.setProperty("--avatar-hue", hueFor(state.name || "?"));
     els.meRole.hidden = !isAdmin() && !state.superadmin;
-    els.meRole.textContent = state.headDev ? "HEAD DEV" : isOwner() ? "OWNER" : state.superadmin ? "SUPER" : "ADMIN";
-    els.meRole.title = state.headDev ? "Head developer" : state.superadmin ? "Global superadmin" : "Admin";
+    applyRoleBadge(els.meRole, state.headDev ? "headdev" : isOwner() ? "owner" : state.superadmin ? "superadmin" : "admin");
     const activity = state.blocked || (isTimedOut() ? "Muted by admin" : state.connected ? "Online" : state.name || state.token ? (state.retry < 3 ? "Connecting…" : "Offline") : "Offline");
     els.meState.textContent = activity;
     els.meState.dataset.state = state.connected && !isTimedOut() ? "ok" : "off";
@@ -1851,8 +1850,7 @@
     return item;
   }
 
-  function roleBadge(role = "admin") {
-    const badge = document.createElement("span");
+  function applyRoleBadge(badge, role = "admin") {
     badge.className = "calls-role-badge";
     if (role === "headdev") {
       badge.classList.add("calls-role-headdev");
@@ -1870,6 +1868,11 @@
       badge.title = "Admin";
       badge.textContent = "ADMIN";
     }
+  }
+
+  function roleBadge(role = "admin") {
+    const badge = document.createElement("span");
+    applyRoleBadge(badge, role);
     return badge;
   }
 
