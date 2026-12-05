@@ -99,6 +99,21 @@ The curated player reaches a game through the path that works for each host:
   directly by the browser with CORS, because Cloudflare refuses the relay's own
   TCP tunnels to Cloudflare-fronted addresses.
 - **Anything else** uses the relay's libcurl transport as before.
+- **Cookie Clicker Mod Menu** plays the current file mirror at
+  `https://plasma4.github.io/cookieclicker/` because the official page's
+  Cloudflare challenge never completes through the relay. `sw.js` injects
+  `assets/cookie-clicker-mod-menu.js` into that proxied document; the loader
+  waits for `Game.ready`, installs the MIT-licensed Tatar Mod Menu from
+  `SomeRandomFella/cookie-clicker-mod-menu`, opens it on boot and reports the
+  result to the player. The proxy's ad-host block stays in force, and the
+  card's fallback link opens the official page in its own tab. The build hashes
+  the loader into the worker's query and the player client into the page's
+  import, and the player promotes a waiting service worker, so a returning
+  visitor picks up a changed build instead of a stale cached copy. On a fresh
+  save the proxied page sets Cookie Clicker's language key to English before the
+  game boots, so the language chooser does not cover the auto-opened menu; the
+  player can change language in the game's Options. The mirror is an unofficial
+  file host; Cookie Clicker is by Orteil and Playsaurus.
 
 Scramjet carries the Minecraft clients, UwU and every ordinary page in the
 catalogue. EmulatorJS (Plants vs. Zombies DS, Mario Kart 64, Zelda, Centipede),
@@ -115,13 +130,13 @@ the mirror, so its card is a link to the game's own page rather than an
 embedded frame; the catalogue has no unproxied third-party frame left.
 
 Live services cannot be copied, because their accounts, matchmaking and streams need
-their own backend, so the arcade mirrors them instead: six cards frame a route on
+their own backend, so the arcade mirrors them instead: four cards frame a route on
 the arcade's Cloudflare Worker, which fetches the page, its scripts and its API
-calls and rewrites them onto that origin. No card leaves the arcade for a Surge
-page or a new tab, and a service that sends `X-Frame-Options` cannot break out of
-the player.
+calls and rewrites them onto that origin. No live-service card's primary route
+leaves the arcade for a Surge page or a new tab, and a service that sends
+`X-Frame-Options` cannot break out of the player.
 
-- **SillyOS, Projection Studios, ShuttleTV, now.gg, Movy and YouShows:** each
+- **Projection Studios, ShuttleTV, Movy and YouShows:** each
   card points at `/approved-games/<slug>/` or `/movies/<slug>/` on the worker,
   which also answers the site's root-absolute assets and its client-router
   requests, so links inside the site stay inside the mirror.
@@ -135,9 +150,13 @@ the player.
 - **Fallback:** when a mirror does not answer, the player says so and offers a
   link to the service's own page in a new tab.
 
-now.gg is the one exception to in-frame play: its storefront and a game's page are
-mirrored, but the cloud session needs now.gg's own tab, so launching a game
-inside the player can fail; the card's fallback link opens the service itself.
+The Crazy Games card opens the `games-site.github.io` catalogue through
+Scramjet. Its index, tile grid and every game page share one GitHub Pages
+origin, so the player's direct CORS path carries them and a chosen game starts
+in the player without a relay round trip. Haha Games is gone because
+`hahagames.com` sits behind Cloudflare: the relay cannot open TCP tunnels to
+Cloudflare addresses, so that wrapper could only ever show its own empty
+shell. The player header's fallback link opens the catalogue in its own tab.
 
 Surge hosts the game pages. The pages Scramjet can carry are proxied, and the
 ones it cannot are embedded from the Surge arcade hub or the Surge mirror.
@@ -173,6 +192,72 @@ deploys the Worker too when a `CLOUDFLARE_API_TOKEN` secret is configured.
 server, but the published arcade no longer calls Render, and
 `scripts/check-arcade-routing.mjs` fails the build if a `*.onrender.com` URL
 returns.
+
+## Seuss Calls
+
+The **💬 Seuss Calls** button in the navigation opens a Discord-style lobby: a
+server rail, the `#global` text channel, a `📢 announcements` channel, one voice
+channel with the people in it nested underneath, and a member list grouped into
+Admin and Online. The `—` button (or Escape) minimizes it to the bottom-right dock
+without dropping the WebSocket or the voice call; new messages count as unread
+until it is restored. The dock's ✕ closes the lobby; leaving voice is separate.
+
+### Accounts
+
+Pick a username (2–24 characters) and, optionally, a password. A password claims
+the name: only that password (or the session token this browser keeps) can use it
+again. Leaving the password blank creates an unclaimed guest name; anyone can put
+a password on an unclaimed name later, which signs out the old guest session. Two
+guests can use the same unclaimed name at once; it only becomes exclusive when
+someone claims it. The room keeps up to 120 accounts and 50 people online; when
+they fill, new usernames are refused until old guest names are pruned. The power
+button in the user panel signs out and lets someone else pick a name.
+
+Announcements are restricted to admins. The account claimed with the admin
+password becomes an admin: it gets the badge, the gold name, the announcement
+composer and a `⋯` moderation menu on every other member. Changing the admin
+password demotes the old admin the next time that account joins.
+
+- **Mute** times an account out for 10 minutes. The mute follows the account
+  across reloads and tabs, and they cannot chat, join voice or post announcements
+  until an admin removes it.
+- **Kick** disconnects every tab of that account and browser; they can rejoin with
+  the same account.
+- **Ban** blocks the account and the random browser id kept in localStorage, so a
+  reload or picking another name in the same browser stays blocked. There are
+  deliberately **no IP or hardware bans**: a different browser with a new name is
+  a new person to this room. An admin cannot moderate their own account or
+  browser, so a second tab cannot lock the last admin out. The list holds 60 bans;
+  when it is full, a new ban is refused rather than silently orphaned. Admins can
+  unban from the member list.
+
+Set `ADMIN_PASSWORD` as a Worker secret (or an environment variable for
+`server.mjs`) to rotate the admin password. Without it the room checks a salted
+PBKDF2-SHA-256 hash baked into `calls-room.js`; set the Worker secret before
+opening the room, because the committed default is public. The plain password
+is never sent to the browser. Account passwords are salted and hashed the same
+way (80,000 iterations), and the server stores only the hashes.
+
+### Wiring
+
+- The room server is the same Cloudflare Worker. `/calls/ws` is a WebSocket route
+  backed by the `CallsRoomServer` Durable Object, which stores accounts, sessions,
+  bans, the last 50 chat messages and the last 30 announcements in Durable Object
+  storage. A reload or a Durable Object restart sees the same room.
+- `calls-room.js` is the room itself: validation, flood limits, account auth,
+  announcements, moderation, voice capacity and signal relay. The Worker's
+  Durable Object and the local `server.mjs` (`/calls/ws`) both drive that module,
+  so a laptop behaves like the published site. Local runs keep the room in memory,
+  so restarting `server.mjs` clears local accounts and bans; the Durable Object is
+  the persistent copy.
+- Voice is audio-only WebRTC between the people in the channel (up to 8). The
+  browser asks for a microphone on join; if permission is refused you join muted
+  and can allow the microphone later. Seuss Calls does not record audio.
+- The lobby is styled under its own `#callsOverlay` id, so the site's Arctic,
+  Glass and Classic themes cannot restyle it, and hidden controls stay hidden.
+- Production needs the Worker deployed: the Pages workflow does it on push when
+  `CLOUDFLARE_API_TOKEN` is set, and `npx wrangler deploy` in `cloudflare/arcade/`
+  adds the `/calls/ws` route and its v4 Durable Object migration.
 
 ## Compatibility
 
@@ -364,27 +449,20 @@ runtime reported a crash during engine start on the machine this was checked
 from, so its card is labelled experimental. PolyTrack, Gang Beasts, WorldBox
 and Meccha Chameleon were each seen rendering a frame in the player.
 
-## Cloudflare deploys
+## Cloudflare deploy
 
-GitHub Pages deploys on push, but the Cloudflare service does not, so
-`.github/workflows/pages.yml` ends with a `render-deploy` job that POSTs the
-service's deploy hook once the Pages build and its published-asset checks pass.
-Every push to `main` therefore ships the site and the proxy routes together, and
-the job is skipped on other branches.
+GitHub Pages deploys on push. The same workflow has a `cloudflare-deploy` job
+that runs `npx --yes wrangler@4 deploy` in `cloudflare/arcade/` after Pages
+succeeds, when the repository secret `CLOUDFLARE_API_TOKEN` is set. The token
+needs the **Edit Cloudflare Workers** permission. Every push to `main`
+therefore ships the Pages site and the Worker together; the job is skipped on
+other branches.
 
-It needs one repository secret:
-
-1. Cloudflare dashboard -> the `seuss-cinema-arcade` service -> **Settings** ->
-   **Deploy Hook** -> copy the URL.
-2. GitHub repository -> **Settings** -> **Secrets and variables** -> **Actions**
-   -> **New repository secret**.
-3. Name `RENDER_DEPLOY_HOOK_URL`, value = the copied hook URL, then save.
-
-Until that secret exists the job fails with an explicit
-`RENDER_DEPLOY_HOOK_URL is not set` error, on purpose: a green Pages deploy with
-an undeployed proxy route is the failure this job prevents. The hook only starts
-a Cloudflare build; `/approved-games/.../status` on the live service remains the way
-to confirm the new routes are actually serving.
+Without the secret the job prints a notice and the Worker is not updated. The
+new `/calls/ws` room then will not answer until `npx wrangler deploy` is run by
+hand in `cloudflare/arcade/`. `ADMIN_PASSWORD` is a separate Worker secret and
+must be set before opening the room; otherwise the committed default admin
+hash is used.
 
 ## Seuss Search v2
 

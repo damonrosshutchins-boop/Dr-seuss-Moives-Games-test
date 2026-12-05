@@ -1,3 +1,4 @@
+# Build output and local worktree
 node_modules/
 local-games/
 dist/
@@ -7,3 +8,17 @@ cloudflare/arcade/.wrangler/
 cloudflare/wisp-relay/.wrangler/
 surge-games/
 surge-mirror/
+
+# Local secrets and Supabase CLI state
+.env
+.env.*
+!.env.example
+.supabase-db-password
+.supabase-access-token
+.supabase-anon-key
+.supabase-project-ref
+.supabase-test-token
+.supabase-test-user
+.supabase-auth-test.json
+supabase/.temp/
+supabase/.branches/

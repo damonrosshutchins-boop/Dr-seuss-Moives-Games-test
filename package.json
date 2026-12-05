@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
+    "test:calls": "node scripts/test-calls-room.mjs",
     "build:pages": "node scripts/build-pages.mjs",
     "publish:centipede": "node scripts/publish-centipede.mjs",
     "check:centipede": "node scripts/publish-centipede.mjs --check",
@@ -22,6 +23,7 @@
     "@mercuryworkshop/scramjet-utils": "0.0.3",
     "@mercuryworkshop/libcurl-transport": "^2.0.5",
     "@mercuryworkshop/epoxy-transport": "^3.0.1",
-    "@mercuryworkshop/wisp-js": "0.5.3"
+    "@mercuryworkshop/wisp-js": "0.5.3",
+    "ws": "^8.23.0"
   }
 }

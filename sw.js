@@ -36,7 +36,7 @@
   // them. The routing prefix encodes the destination host in one path segment,
   // so the target is recovered from that and matched against ad networks only:
   // game and media hosts are never on this list.
-  const AD_HOSTS = /^(?:[a-z0-9-]+\.)*(?:doubleclick\.net|googlesyndication\.com|googleadservices\.com|googletagservices\.com|adservice\.google\.[a-z.]+|adnxs\.com|amazon-adsystem\.com|criteo\.(?:com|net)|taboola\.com|outbrain\.com|pubmatic\.com|rubiconproject\.com|openx\.net|moatads\.com|adsrvr\.org|casalemedia\.com|sharethrough\.com|teads\.tv|smartadserver\.com|yieldmo\.com|mgid\.com|zedo\.com|advertising\.com|adroll\.com|quantserve\.com|bluekai\.com|demdex\.net|everesttech\.net|bidswitch\.net|33across\.com|gumgum\.com|smaato\.net|inmobi\.com|applovin\.com|unityads\.unity3d\.com|vungle\.com|chartboost\.com|ironsrc\.com|adcolony\.com|fyber\.com|tapjoy\.com|scorecardresearch\.com|sitescout\.com|turn\.com)$/;
+  const AD_HOSTS = /^(?:[a-z0-9-]+\.)*(?:adsterra\.com|popads\.net|propellerads\.com|onclickads\.net|google-analytics\.com|googletagmanager\.com|doubleclick\.net|googlesyndication\.com|googleadservices\.com|googletagservices\.com|adservice\.google\.[a-z.]+|adnxs\.com|amazon-adsystem\.com|criteo\.(?:com|net)|taboola\.com|outbrain\.com|pubmatic\.com|rubiconproject\.com|openx\.net|moatads\.com|adsrvr\.org|casalemedia\.com|sharethrough\.com|teads\.tv|smartadserver\.com|yieldmo\.com|mgid\.com|zedo\.com|advertising\.com|adroll\.com|quantserve\.com|bluekai\.com|demdex\.net|everesttech\.net|bidswitch\.net|33across\.com|gumgum\.com|smaato\.net|inmobi\.com|applovin\.com|unityads\.unity3d\.com|vungle\.com|chartboost\.com|ironsrc\.com|adcolony\.com|fyber\.com|tapjoy\.com|scorecardresearch\.com|sitescout\.com|turn\.com)$/;
   // The routing prefix encodes the destination in one path segment, so both the
   // ad check and the base rewrite recover it the same way, from one place.
   function encodedTarget(url) {
@@ -92,12 +92,49 @@
     headers.delete("content-encoding");
     return new Response(patched, { status: response.status, statusText: response.statusText, headers });
   }
+  // Cookie Clicker runs in a cross-origin proxied frame, so the player page
+  // cannot reach it to inject the menu. Add the loader to the mirror's HTML
+  // instead; it runs inside the game and waits for Game.ready before opening.
+  const COOKIE_MIRROR_HOST = "plasma4.github.io";
+  async function injectCookieClickerMod(event, response) {
+    if (!response || !response.body) return response;
+    const target = encodedTarget(event.request.url);
+    if (!target || target.hostname !== COOKIE_MIRROR_HOST ||
+      (target.pathname !== "/cookieclicker/" && target.pathname !== "/cookieclicker/index.html"))
+      return response;
+    if (!/text\/html/i.test(response.headers.get("content-type") || "")) return response;
+    const html = await response.clone().text();
+    if (html.includes("data-seuss-cookie-mod")) return response;
+    // A fresh save asks for a language, and that modal would cover the menu we
+    // open on boot. Write the same key the game's language picker writes before
+    // window.onload reads it. A save that already chose a language is untouched.
+    const languageTag = '<script data-seuss-cookie-lang>(function(){try{var k="CookieClickerLang",p="' + COOKIE_MIRROR_HOST + '@",v=localStorage.getItem(k)||localStorage.getItem(p+k);if(!v||v==="undefined")localStorage.setItem(k,"EN");}catch(e){}})()</script>';
+    const withLanguage = /<head[^>]*>/i.test(html)
+      ? html.replace(/<head[^>]*>/i, match => match + languageTag)
+      : /<html[^>]*>/i.test(html)
+        ? html.replace(/<html[^>]*>/i, match => match + languageTag)
+        : languageTag + html;
+    const scriptUrl = new URL("assets/cookie-clicker-mod-menu.js?v=__COOKIE_MOD_VERSION__", self.location.href).href;
+    const tag = '<script src="' + scriptUrl + '" data-seuss-cookie-mod></script>';
+    const patched = /<\/body\s*>/i.test(withLanguage)
+      ? withLanguage.replace(/<\/body\s*>/i, tag + "</body>")
+      : withLanguage + tag;
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    headers.delete("content-encoding");
+    return new Response(patched, { status: response.status, statusText: response.statusText, headers });
+  }
   async function proxyResponse(event) {
-    const response = await self.$scramjetController.route(event);
+    let response = await self.$scramjetController.route(event);
     try {
-      return await rewriteBase(event, response);
+      response = await rewriteBase(event, response);
     } catch (error) {
       console.warn("[Seuss proxy] Base resolution skipped:", error);
+    }
+    try {
+      return await injectCookieClickerMod(event, response);
+    } catch (error) {
+      console.warn("[Seuss proxy] Cookie Clicker injection skipped:", error);
       return response;
     }
   }
@@ -121,4 +158,11 @@
   // browser may stop the worker mid-install and leave the old build controlling.
   self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
   self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+  // An updated worker can stay in "waiting" while another arcade tab is open.
+  // Let the player promote it on demand instead of making the visitor close
+  // every tab before a proxy fix can take effect.
+  self.addEventListener("message", (event) => {
+    if (event.data === "seuss-skip-waiting" && typeof self.skipWaiting === "function")
+      event.waitUntil(self.skipWaiting());
+  });
 })();

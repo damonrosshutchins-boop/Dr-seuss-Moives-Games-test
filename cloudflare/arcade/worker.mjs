@@ -7,6 +7,7 @@
 //
 // Deploy:  npx wrangler deploy      (from this folder)
 import { connect } from "cloudflare:sockets";
+import { CallsRoom } from "../../calls-room.js";
 
 /* ---------------------------------------------------------------- relay --- */
 
@@ -176,6 +177,72 @@ export class WispRelay {
     const [client, server] = Object.values(pair);
     server.accept();
     serve(server, this.env, this.state);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+}
+
+// Seuss Calls' single global room. Every visitor joins this one Durable Object,
+// which keeps the #global history, the username list and the voice presence used
+// for WebRTC signaling. CallsRoom is shared with the local dev server.
+export class CallsRoomServer {
+  constructor(state, env) {
+    this.state = state;
+    this.sockets = new Map();
+    this.room = new CallsRoom({
+      send: (id, message) => {
+        const socket = this.sockets.get(id);
+        if (!socket) return;
+        try {
+          socket.send(JSON.stringify(message));
+        } catch {
+          this.sockets.delete(id);
+        }
+      },
+      close: (id, reason) => {
+        const socket = this.sockets.get(id);
+        if (!socket) return;
+        this.sockets.delete(id);
+        try {
+          socket.close(4001, String(reason || "closed").slice(0, 100));
+        } catch {
+          // Already gone.
+        }
+      },
+      isOpen: id => this.sockets.has(id),
+      saveState: payload => this.state.storage.put("callsState", payload),
+      adminPassword: env.ADMIN_PASSWORD || ""
+    });
+    // Accounts, sessions and bans live in Durable Object storage, so a reload,
+    // a reconnect or a Durable Object restart sees the same room. The old
+    // pre-accounts build stored just the chat under "history"; carry it over.
+    this.ready = Promise.all([
+      this.state.storage.get("callsState"),
+      this.state.storage.get("history")
+    ]).then(([saved, legacy]) => {
+      if (saved && typeof saved === "object") this.room.restore(saved);
+      else if (Array.isArray(legacy)) this.room.restore({ history: legacy });
+    }, () => {});
+  }
+
+  async fetch(request) {
+    if ((request.headers.get("Upgrade") || "").toLowerCase() !== "websocket") {
+      return new Response("Expected a WebSocket upgrade\n", { status: 426 });
+    }
+    await this.ready;
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    server.accept();
+    const id = crypto.randomUUID();
+    this.sockets.set(id, server);
+    const leave = () => {
+      this.sockets.delete(id);
+      this.room.leave(id);
+    };
+    server.addEventListener("message", event => {
+      void Promise.resolve(this.room.handle(id, event.data)).catch(() => {});
+    });
+    server.addEventListener("close", leave);
+    server.addEventListener("error", leave);
     return new Response(null, { status: 101, webSocket: client });
   }
 }
@@ -1872,236 +1939,9 @@ async function serveTwoVTwo(request, url) {
   return new Response(twoVTwoRewrite(source), { status: upstream.status, headers: out });
 }
 
-/* ------------------------------------------------------------- now.gg --- */
-
-// now.gg is served from this origin so the arcade's own proxy carries it and
-// the page runs under a policy that refuses the ad and consent networks. Its
-// page addresses itself by root-relative path and its art by absolute URL, so
-// the page and its code are moved under the route while cdn.now.gg (the asset
-// host) stays absolute and is allowed explicitly.
-const NOWGG_COPY_HEADERS = ["content-type", "etag", "last-modified", "cache-control", "content-range", "accept-ranges"];
-const NOWGG_CSP = [
-  "default-src 'self' https://now.gg https://*.now.gg",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://now.gg https://*.now.gg",
-  "style-src 'self' 'unsafe-inline' https://now.gg https://*.now.gg https://fonts.googleapis.com",
-  "img-src 'self' data: blob: https://now.gg https://*.now.gg",
-  "font-src 'self' data: https://now.gg https://*.now.gg https://fonts.gstatic.com",
-  "media-src 'self' blob: https://now.gg https://*.now.gg",
-  // The play client opens its own sockets and talks to its account service, so
-  // connections stay open while scripts, frames and images (where the ads live)
-  // remain restricted.
-  "connect-src 'self' https: wss: ws: data: blob: https://now.gg wss://now.gg",
-  "frame-src 'self' blob: https://now.gg https://*.now.gg https://www.youtube.com",
-  "worker-src 'self' blob: https://now.gg https://*.now.gg",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "object-src 'none'"
-].join("; ");
-// Tags that only exist to load ads, consent walls or page metrics.
-const NOWGG_AD_TAG = /<script\b[^>]*src=["'][^"']*(?:googletagmanager|google-analytics|doubleclick|googlesyndication|cmp\.inmobi|requestmetrics)[^"']*["'][^>]*>\s*<\/script>/gi;
-
-// now.gg addresses itself by root-relative path and its art by absolute URL, so
-// the mirror is described by one of these records. The list is kept as a record
-// set because more than one now.gg page may be carried at once.
-const NOWGG_SITES = [
-  {
-    slug: "nowgg",
-    root: "/approved-games/nowgg",
-    origin: "https://now.gg",
-    entry: "/",
-    // Paths the page builds at runtime as absolute paths of its own origin. They
-    // arrive without the route in front, so the mirror answers them as well.
-    ownPaths: ["/oapi/", "/1/", "/_next/", "/api/", "/assets/", "/play/", "/games/", "/apps/", "/static/", "/nowgg-static/", "/7/", "/ncm/"],
-    // The site's asset CDN answers for nowgg-static (its icon font lives there,
-    // and cross-origin font loads are refused without CORS, so those go through
-    // the route too). Everything else the page asks for is on now.gg itself.
-    cdnOrigin: "https://cdn.now.gg",
-    cdnPath: "/nowgg-static/",
-    csp: NOWGG_CSP
-  }
-];
-for (const site of NOWGG_SITES) site.route = site.root + "/";
-
-function nowGgRewrite(source, site) {
-  let out = source.replace(NOWGG_AD_TAG, "");
-  // The play client starts the session only after its preroll ad reports back.
-  // The ad networks are refused here, so the page data is answered with the ads
-  // switched off and the client goes straight to the session.
-  out = out
-    .replace(/"enablePrerollAds":true/gi, '"enablePrerollAds":false')
-    .replace(/"enableMidrollAds":true/gi, '"enableMidrollAds":false')
-    .replace(/"enableDisplayAds":true/gi, '"enableDisplayAds":false')
-    .replace(/"enableRewardedAds":true/gi, '"enableRewardedAds":false');
-  if (site.cdnOrigin) out = out.replaceAll(site.cdnOrigin + site.cdnPath, site.route + site.cdnPath.slice(1));
-  out = out
-    .replaceAll(site.origin + "/", site.route)
-    .replaceAll('"' + site.origin, '"' + site.root);
-  // Root-relative attributes are the page's own files.
-  return out.replace(/((?:src|href|content|poster|action)\s*=\s*["'])\/(?!\/|approved-games\/)/g, "$1" + site.route);
-}
-
-// now.gg joins its own asset prefix with paths the page builds at runtime, so a
-// route segment can arrive in the middle of a path instead of in front of it.
-// Take the route out wherever it sits and keep the rest as the upstream path.
-function nowGgUpstreamPath(site, pathname) {
-  if (pathname === site.root || pathname === site.root + "/") return site.entry;
-  if (pathname.startsWith(site.route)) return "/" + pathname.slice(site.route.length);
-  const at = pathname.indexOf(site.route);
-  if (at > 0) {
-    const head = pathname.slice(0, at);
-    const tail = pathname.slice(at + site.route.length);
-    return (head.endsWith("/") ? head : head + "/") + tail;
-  }
-  return pathname.startsWith("/") ? pathname : "/" + pathname;
-}
-
-// The route prefix wins; a bare own path belongs to the site that claims it.
-function nowGgSiteFor(pathname) {
-  for (const site of NOWGG_SITES) {
-    if (pathname === site.root || pathname.includes(site.route)) return site;
-  }
-  for (const site of NOWGG_SITES) {
-    if (site.ownPaths.some(prefix => pathname.startsWith(prefix))) return site;
-  }
-  return null;
-}
-
-// The play client builds some URLs from its configured play domain instead of
-// the page's own location, so a guest-login call goes straight to now.gg from
-// this origin and the browser refuses it (no CORS). This maps those absolute
-// URLs back inside the route before any request leaves the page.
-function nowGgShim(site) {
-  const hosts = [site.origin + "/"];
-  if (site.cdnOrigin) hosts.push(site.cdnOrigin + site.cdnPath);
-  const mapped = [site.route];
-  if (site.cdnOrigin) mapped.push(site.route + site.cdnPath.slice(1));
-  return "<script>(function(){" +
-    "var H=" + JSON.stringify(hosts) + ",M=" + JSON.stringify(mapped) + ";" +
-    "function t(u){if(typeof u!=='string'||!u)return u;" +
-    "for(var i=0;i<H.length;i++){if(u.indexOf(H[i])===0)return M[i]+u.slice(H[i].length);}" +
-    "return u;}" +
-    "var f=window.fetch;if(f)window.fetch=function(a,b){try{if(typeof a==='string')a=t(a);" +
-    "else if(a&&a.url){var m=t(a.url);if(m!==a.url)a=new Request(m,a);}}catch(e){}return f.call(this,a,b);};" +
-    "var x=window.XMLHttpRequest&&XMLHttpRequest.prototype.open;" +
-    "if(x)XMLHttpRequest.prototype.open=function(m,u){try{arguments[1]=t(u);}catch(e){}return x.apply(this,arguments);};" +
-    "var W=window.WebSocket;if(W){var N=function(u,p){return p===undefined?new W(t(u)):new W(t(u),p);};" +
-    "N.prototype=W.prototype;window.WebSocket=N;}" +
-    "var B=navigator.sendBeacon;if(B)navigator.sendBeacon=function(u,d){return B.call(navigator,t(u),d);};" +
-    // A storefront tile is a plain anchor to the real host, which sends
-    // X-Frame-Options and would leave the player with a refused frame. Send the
-    // click to the same page through this route instead.
-    "document.addEventListener('click',function(e){" +
-    "if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;" +
-    "var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;" +
-    "if(!a||a.target||a.hasAttribute('download'))return;var m;try{m=t(a.href);}catch(x){return;}" +
-    "if(m&&m!==a.href&&m.charAt(0)==='/'){e.preventDefault();location.assign(m);}},true);" +
-    "})();</script>";
-}
-
-let nowGgGuest = null;
-async function nowGgGuestIdentity() {
-  if (nowGgGuest && Date.now() < nowGgGuest.until) return nowGgGuest;
-  try {
-    const response = await fetch("https://now.gg/accounts/auth/v2/access-token?implicitGuestLogin=true", {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: "{}",
-      signal: AbortSignal.timeout(15000)
-    });
-    const raw = (response.headers.get("set-cookie") || "").split(";")[0];
-    const data = await response.json().catch(() => null);
-    if (!data || !data.access_token || !raw.startsWith("_NSID=")) return null;
-    const expiry = Date.parse(data.access_token_expiry || "");
-    nowGgGuest = {
-      cookie: raw,
-      token: data.access_token,
-      expiry: data.access_token_expiry || "",
-      until: Math.min(Number.isFinite(expiry) ? expiry : Date.now() + 1800000, Date.now() + 1800000)
-    };
-    return nowGgGuest;
-  } catch (error) {
-    return null;
-  }
-}
-
-async function serveNowgg(request, url, site) {
-  if (request.method === "OPTIONS") return preflight(request);
-  const upstreamPath = nowGgUpstreamPath(site, url.pathname);
-  const origin = site.cdnOrigin && upstreamPath.startsWith(site.cdnPath) ? site.cdnOrigin : site.origin;
-  const target = origin + upstreamPath + url.search;
-  // Everything the page sends goes upstream, minus the headers that describe
-  // this hop. now.gg identifies a player by its own cookies and request headers,
-  // so dropping them turned authenticated calls into anonymous ones (a 409 from
-  // the play API) and no session could ever start.
-  const headers = new Headers();
-  request.headers.forEach((value, name) => {
-    if (!SITE_MIRROR_SKIP.has(name.toLowerCase())) headers.set(name, value);
-  });
-  const init = { method: request.method, headers, redirect: "follow", signal: AbortSignal.timeout(45000) };
-  if (request.method !== "GET" && request.method !== "HEAD") init.body = request.body;
-  let upstream;
-  try {
-    upstream = await fetch(target, init);
-  } catch (error) {
-    console.warn("now.gg mirror failed", url.pathname, String(error));
-    return textError(502, "now.gg could not be reached");
-  }
-  const out = new Headers();
-  for (const name of NOWGG_COPY_HEADERS) {
-    const value = upstream.headers.get(name);
-    if (value) out.set(name, value);
-  }
-  // The player's own cookies have to reach the browser under this origin, so the
-  // upstream domain is dropped from each one.
-  const secure = url.protocol === "https:";
-  for (const cookie of upstream.headers.getSetCookie()) {
-    let value = cookie.replace(/;\s*domain=[^;]+/gi, "");
-    if (!secure) value = value.replace(/;\s*secure/gi, "");
-    out.append("set-cookie", value);
-  }
-  const type = (out.get("content-type") || "").toLowerCase();
-  const encoded = /[.](br|gz|wasm|woff2?|png|jpe?g|webp|avif|gif|svg|mp4|webm|zip)$/i.test(url.pathname) || !!upstream.headers.get("content-encoding");
-  const html = type.includes("text/html") && !encoded;
-  const textual = !encoded && (html || type.includes("javascript") || type.includes("text/css"));
-  if (encoded) {
-    const encoding = upstream.headers.get("content-encoding");
-    if (encoding) out.set("content-encoding", encoding);
-  }
-  out.set("cache-control", html ? "no-cache, must-revalidate" : "public, max-age=3600");
-  out.set("x-content-type-options", "nosniff");
-  if (html) {
-    out.set("content-security-policy", site.csp);
-    out.set("referrer-policy", "no-referrer");
-  }
-  if (request.method === "HEAD") return new Response(null, { status: upstream.status, headers: out });
-  if (!textual) return new Response(upstream.body, { status: upstream.status, headers: out });
-  let source;
-  try {
-    source = await upstream.text();
-  } catch (error) {
-    console.warn("now.gg mirror read failed", url.pathname, String(error));
-    return textError(502, "now.gg returned an unreadable file");
-  }
-  let body = nowGgRewrite(source, site);
-  if (html) {
-    const hasToken = /(?:^|;\s*)_NSID=/.test(request.headers.get("cookie") || "");
-    const guest = hasToken ? null : await nowGgGuestIdentity();
-    if (guest) {
-      out.append("set-cookie", guest.cookie + "; Path=/; SameSite=Lax" + (secure ? "; Secure" : ""));
-      // The page reads the play token from its own storage as well, so the same
-      // identity is written where the client looks when the cookie is not enough.
-      body = body.replace(/window\.nggParams = \{\};/, m =>
-        m + "window.nggParams[\"ng_token_v2\"]=" + JSON.stringify(guest.token) +
-        ";window.nggParams[\"ng_token_expiry_v2\"]=" + JSON.stringify(guest.expiry) + ";");
-    }
-    body = body.replace(/<head(\s[^>]*)?>/i, m => m + nowGgShim(site));
-  }
-  return new Response(body, { status: upstream.status, headers: out });
-}
-
 /* --------------------------------------------------------- site mirrors --- */
 
-// Each mirrored site is served from this origin the way now.gg is: the page,
+// Each mirrored site is served from this origin the same way: the page,
 // its own files and its asset hosts are fetched and rewritten by the Worker.
 // Each mirror answers with a policy that names the hosts the page needs and
 // refuses the ad, consent and page-metric networks by omission.
@@ -2195,42 +2035,6 @@ const SITE_MIRRORS = {
       "object-src 'none'"
     ].join("; "),
     ads: /(?:googletagmanager|googlesyndication|doubleclick|google-analytics|cloudflareinsights|adservice|cookieyes|popads|propellerads|onclickads)/i
-  },
-  // SillyOS is a whole desktop in one page: its shell, apps, games, themes and
-  // chat come from its own Cloudflare-hosted origin, which the relay's sockets
-  // cannot reach. Serving it from this route keeps the browser on this mirror.
-  // The UV bundle, bare-mux and libcurl transport it loads from the origin root
-  // are aliased so its proxy stack can start, and the app, game and theme paths
-  // it builds at runtime are sent back inside the route.
-  sillyos: {
-    root: "/approved-games/sillyos",
-    origin: "https://os.sillyprootsoda.com",
-    entry: "/",
-    navPaths: ["/app/", "/games/", "/themes/"],
-    // /games/ and /api/ are also on now.gg's root-path list; naming them here
-    // makes this page's referer win the claim, so its games and avatar URLs
-    // come back here instead of reaching now.gg.
-    aliases: ["/uv/", "/baremux/", "/libcurl/", "/games/", "/api/", "/blocklist.js"],
-    hosts: [],
-    // A desktop loads more than one page: themes from Google Fonts, pictures
-    // and media from user-chosen hosts, and its own Wisp endpoints for the
-    // built-in browser. The policy names those by scheme so the desktop works;
-    // it is a mirror, not an ad network, so nothing here is stripped.
-    policy: [
-      "default-src 'self' data: blob: https:",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https:",
-      "style-src 'self' 'unsafe-inline' https:",
-      "img-src 'self' data: blob: https:",
-      "font-src 'self' data: https:",
-      "media-src 'self' data: blob: https:",
-      "connect-src 'self' data: blob: https: ws: wss:",
-      "frame-src 'self' blob: https:",
-      "worker-src 'self' blob:",
-      "base-uri 'self'",
-      "form-action 'self' https:",
-      "object-src 'none'"
-    ].join("; "),
-    ads: /$^/
   },
   // YouShows is a Next.js film and TV catalogue. Its page, its chunks and its own
   // catalogue API come back through this origin; the TMDB art it renders and the
@@ -2605,6 +2409,16 @@ export default {
       if (denied) return denied;
       return env.WISP_RELAY.get(env.WISP_RELAY.idFromName("seuss")).fetch(request);
     }
+    if (pathname === "/calls/ws") {
+      if ((request.headers.get("Upgrade") || "").toLowerCase() !== "websocket") {
+        return new Response("Expected a websocket upgrade\n", { status: 426 });
+      }
+      // One room named "global" is the whole feature: global chat plus the
+      // voice channel everyone joins.
+      const denied = denyOrigin(request, env);
+      if (denied) return denied;
+      return env.CALLS.get(env.CALLS.idFromName("global")).fetch(request);
+    }
     if (pathname.startsWith(FIREBASE_ROUTE)) {
       const denied = denyOrigin(request, env);
       if (denied) return denied;
@@ -2661,17 +2475,6 @@ export default {
         } catch (error) {
           console.error("site mirror referer route failed", refererSite.root, pathname, String(error));
         }
-      }
-    }
-
-    const refererOwns = !!refererSite && (refererSite.aliases || []).some((prefix) => pathname.startsWith(prefix));
-    const nowggSite = refererOwns ? null : nowGgSiteFor(pathname);
-    if (nowggSite) {
-      try {
-        return withCors(request, await serveNowgg(request, url, nowggSite));
-      } catch (error) {
-        console.error("now.gg route failed", nowggSite.slug, pathname, String(error));
-        return withCors(request, textError(502, "The " + nowggSite.slug + " route failed"));
       }
     }
 

@@ -38,13 +38,74 @@ async function copyRuntime(name,root,entry){
 }
 await fs.rm(out,{recursive:true,force:true});
 await fs.mkdir(out,{recursive:true});
-for(const file of ["index.html","library.js","gate.js","proxy-client.js","proxy-headers.js","proxy-politeness.js","proxy-fallback.js","sw.js","calls.js","calls.css","glass.css","arctic-tokens.css","arctic.css","cloak.js","seuss-search.html","search-client.js","ares.html","blob-cloak.js"])
+for(const file of ["index.html","library.js","gate.js","proxy-client.js","proxy-headers.js","proxy-politeness.js","proxy-fallback.js","sw.js","glass.css","arctic-tokens.css","arctic.css","cloak.js","seuss-search.html","search-client.js","ares.html","blob-cloak.js"])
  await fs.copyFile(file,path.join(out,file));
 // Disguise artwork is Google's own product icon set, kept local so the tab icon
 // and the pickers work offline and from any page depth.
 await fs.cp("assets/cloak",path.join(out,"assets","cloak"),{recursive:true});
 // The photo that covers the page while the window is unfocused.
 await fs.copyFile("assets/tab-away.png",path.join(out,"assets","tab-away.png"));
+// The Cookie Clicker mod loader is injected into the proxied game document by
+// sw.js, so it must ship beside the player on the same origin. It carries the
+// upstream MIT notice in its header and is not a gated game page.
+for(const file of ["cookie-clicker-mod-menu.js"]){
+  const source=path.join("assets",file);
+  const destination=path.join(out,"assets",file);
+  await fs.copyFile(source,destination);
+  const contents=await fs.readFile(destination,"utf8");
+  if(!contents.includes("MIT License")||!contents.includes("window.injectMenu"))
+    throw new Error("Cookie Clicker mod loader is missing its license or boot hook: "+file);
+}
+// The service worker injects this loader from the arcade origin. Hash the asset
+// into the built worker's query so a returning visitor cannot keep an older
+// cached copy after the file changes. The source sw.js keeps the placeholder
+// for the local dev server, where the asset is served with revalidation.
+const { createHash } = await import("node:crypto");
+const modVersion = createHash("sha256")
+  .update(await fs.readFile("assets/cookie-clicker-mod-menu.js"))
+  .digest("hex").slice(0,12);
+const builtWorkerPath = path.join(out,"sw.js");
+let builtWorker = await fs.readFile(builtWorkerPath,"utf8");
+if(!builtWorker.includes("__COOKIE_MOD_VERSION__"))
+  throw new Error("Built sw.js is missing the Cookie Clicker loader version placeholder");
+await fs.writeFile(builtWorkerPath,builtWorker.replaceAll("__COOKIE_MOD_VERSION__",modVersion));
+console.log("Stamped Cookie Clicker mod loader v"+modVersion);
+// The player client is imported from index.html, so give that URL the same
+// content-hash treatment. A changed client then gets a new query instead of
+// relying on someone remembering to bump a hand-written version number.
+const clientVersion = createHash("sha256")
+  .update(await fs.readFile("proxy-client.js"))
+  .digest("hex").slice(0,12);
+// The old remote chat used the same calls.js/calls.css URLs, so a returning
+// visitor's old service worker or HTTP cache could keep serving the Supabase
+// client. A query string does not defeat that; the built page must request new
+// file names. Copy both calls assets under their content hash and point the
+// built index at those names. The source index keeps the plain names for the
+// local launcher, which is not behind the deployed service worker.
+const callsVersion = createHash("sha256")
+  .update(await fs.readFile("calls.js"))
+  .digest("hex").slice(0,12);
+const callsCssVersion = createHash("sha256")
+  .update(await fs.readFile("calls.css"))
+  .digest("hex").slice(0,12);
+const callsClientName = `calls.${callsVersion}.js`;
+const callsCssName = `calls.${callsCssVersion}.css`;
+await fs.copyFile("calls.js", path.join(out, callsClientName));
+await fs.copyFile("calls.css", path.join(out, callsCssName));
+const builtIndexPath = path.join(out,"index.html");
+const builtIndex = await fs.readFile(builtIndexPath,"utf8");
+if(!builtIndex.includes("__PROXY_CLIENT_VERSION__"))
+  throw new Error("Built index.html is missing the player client version placeholder");
+if(!builtIndex.includes('src="./calls.js"') || !builtIndex.includes('href="./calls.css"'))
+  throw new Error("Built index.html is missing the plain calls asset URLs");
+const stampedIndex = builtIndex
+  .replaceAll("__PROXY_CLIENT_VERSION__",clientVersion)
+  .replaceAll('src="./calls.js"', `src="./${callsClientName}"`)
+  .replaceAll('href="./calls.css"', `href="./${callsCssName}"`);
+if(stampedIndex.includes('src="./calls.js"') || stampedIndex.includes('href="./calls.css"'))
+  throw new Error("Built index.html still points at the unchanging calls asset URLs");
+await fs.writeFile(builtIndexPath,stampedIndex);
+console.log("Stamped proxy client v"+clientVersion+", calls client "+callsClientName+", calls css "+callsCssName);
 // Ghost of Sparta is published from this site: its recompiled build is about
 // 14 MB of gzipped wasm and data, and it opens in its own tab so its service
 // worker can make the page cross-origin isolated without any relay in the URL.

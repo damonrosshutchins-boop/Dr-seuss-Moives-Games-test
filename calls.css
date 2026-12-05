@@ -1,30 +1,1447 @@
-.calls-overlay{position:fixed;inset:0;z-index:60;background:#0e0e0ee8;display:grid;place-items:center;padding:16px;overflow:auto}
-.calls-modal{background:#232323;border:1px solid #6d6d6d;border-radius:18px;width:min(980px,100%);max-height:96vh;overflow:auto;color:#fbfbfb;box-shadow:0 26px 90px #00000099}
-.calls-modal header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 22px;background:#323232;border-bottom:1px solid #5a5a5a;margin:0}
-.calls-modal header h2{margin:0;font-size:22px}
-.calls-modal header p{margin:4px 0 0;color:#cacaca;font-size:12px}
-.calls-content{padding:21px;display:grid;gap:16px}
-.calls-modal [hidden]{display:none!important}
-.calls-modal button{border:1px solid #7c7c7c;border-radius:9px;background:#484848;color:white;padding:10px 13px;font-weight:700}
-.calls-modal button:hover:not(:disabled){background:#6d6d6d}
-.calls-modal button:disabled{opacity:.48;cursor:not-allowed}
-.calls-modal button:focus-visible,.calls-modal input:focus-visible,.calls-modal select:focus-visible{outline:2px solid #ffffff;outline-offset:2px}
-.calls-modal input,.calls-modal select{background:#181818;border:1px solid #606060;color:white;border-radius:9px;padding:11px;width:100%;min-width:0}
-.calls-modal label{display:block;font-weight:700;font-size:13px;margin-bottom:7px;color:#eeeeee}
-.calls-panel{border:1px solid #505050;border-radius:12px;background:#2e2e2e;padding:16px}
-.calls-panel p{color:#d1d1d1;line-height:1.5;font-size:13px;margin:8px 0}
-.calls-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
-.calls-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:13px}
-.calls-tile{min-height:190px;border:1px solid #646464;background:#141414;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;justify-content:center;position:relative}
-.calls-tile video{width:100%;height:220px;max-height:35vh;object-fit:contain;background:#141414}
-.calls-tile small{position:absolute;bottom:6px;left:9px;color:#ffffff;background:#000000aa;padding:4px 7px;border-radius:5px}
-.calls-tile p{padding:12px}
-.calls-help{font-size:12px;color:#cccccc;line-height:1.5}
-#callsStatus{border-radius:8px;background:#3c3c3c;padding:11px;font-size:13px;line-height:1.5}
-#callsStatus.calls-error{background:#2a2a2a;color:#ffffff}
-#callsDevice{max-width:400px}
-#callsInvite{font-family:ui-monospace,monospace;font-size:12px}
-#callsLocalCard{min-width:0}
-#callsSelfVideo[hidden]{display:none}
-@media(max-width:520px){.calls-content{padding:12px}.calls-modal header{padding:12px}.calls-tile video{height:170px}}
-.calls-help a,.calls-modal a{color:#dadada;text-underline-offset:2px}
+/* The arcade's Arctic and Glass themes style bare elements (aside, header,
+   nav, button). Everything inside the lobby is scoped to #callsOverlay so those
+   theme selectors cannot restyle it, and `all: revert` gives each element a
+   clean base before the lobby's own classes apply. */
+#callsOverlay * {
+  all: revert;
+}
+
+#callsOverlay [hidden] {
+  display: none !important;
+}
+
+/* Seuss Calls — a Discord-style lobby: channels on the left, #global chat in the
+   middle, members on the right, and a dock that keeps the call alive while the
+   window is minimized. Every rule is scoped under #callsOverlay so the arcade's
+   Arctic, Glass and Classic themes cannot restyle it. */
+
+#callsOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 6, 10, 0.62);
+  backdrop-filter: blur(6px);
+  color: #f2f3f5;
+  font-family: "gg sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+#callsOverlay.hidden,
+#callsOverlay .hidden {
+  display: none !important;
+}
+
+#callsOverlay.calls-minimized {
+  padding: 0;
+  background: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+
+#callsOverlay.calls-minimized .calls-app {
+  display: none;
+}
+
+#callsOverlay #callsAudio {
+  display: none;
+}
+
+#callsOverlay .calls-app {
+  position: relative;
+  display: grid;
+  grid-template-columns: 72px 232px minmax(0, 1fr) 220px;
+  width: min(1180px, 100%);
+  height: min(760px, 92vh);
+  overflow: hidden;
+  border: 1px solid #1e1f22;
+  border-radius: 14px;
+  background: #313338;
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.58);
+  text-align: left;
+  line-height: 1.35;
+}
+
+#callsOverlay .calls-app *,
+#callsOverlay .calls-mini *,
+#callsOverlay .calls-gate * {
+  box-sizing: border-box;
+}
+
+#callsOverlay .calls-app button,
+#callsOverlay .calls-mini button,
+#callsOverlay .calls-gate button,
+#callsOverlay .calls-app input,
+#callsOverlay .calls-app textarea,
+#callsOverlay .calls-gate input {
+  font: inherit;
+  color: inherit;
+}
+
+/* ------------------------------------------------------------------ rail */
+#callsOverlay .calls-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 0;
+  background: #1e1f22;
+}
+
+#callsOverlay .calls-rail-logo {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 4px;
+  border-radius: 14px;
+  background: linear-gradient(140deg, #5865f2, #7c3aed);
+  color: #fff;
+  font-size: 20px;
+}
+
+#callsOverlay .calls-rail-home {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 14px;
+  background: #313338;
+  color: #dbdee1;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-rail-home::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  width: 4px;
+  height: 22px;
+  border-radius: 0 4px 4px 0;
+  background: #fff;
+}
+
+#callsOverlay .calls-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: #2b2d31;
+}
+
+#callsOverlay .calls-guild {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid #232428;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.18);
+}
+
+#callsOverlay .calls-guild b {
+  font-size: 15px;
+  letter-spacing: 0.01em;
+}
+
+#callsOverlay .calls-guild small {
+  color: #949ba4;
+  font-size: 11px;
+}
+
+#callsOverlay .calls-guild small[data-state="ok"]::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #23a55a;
+  vertical-align: 1px;
+}
+
+#callsOverlay .calls-guild small[data-state="busy"]::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #f0b232;
+  vertical-align: 1px;
+}
+
+#callsOverlay .calls-channels {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 8px;
+  overflow-y: auto;
+}
+
+#callsOverlay .calls-group {
+  margin: 10px 8px 4px;
+  color: #949ba4;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+#callsOverlay .calls-group:first-child {
+  margin-top: 0;
+}
+
+#callsOverlay .calls-channel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #949ba4;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-channel > span {
+  width: 18px;
+  color: #80848e;
+  font-size: 15px;
+  text-align: center;
+}
+
+#callsOverlay .calls-channel:hover {
+  background: #35373c;
+  color: #dbdee1;
+}
+
+#callsOverlay .calls-channel.active {
+  background: #404249;
+  color: #fff;
+}
+
+#callsOverlay .calls-pill {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #1e1f22;
+  color: #dbdee1;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+#callsOverlay .calls-voice-card {
+  margin: 0 8px 8px;
+  padding: 9px 10px;
+  border: 1px solid #232428;
+  border-radius: 8px;
+  background: #232428;
+}
+
+#callsOverlay .calls-voice-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: 8px;
+}
+
+#callsOverlay .calls-voice-copy b {
+  color: #23a55a;
+  font-size: 12px;
+}
+
+#callsOverlay .calls-voice-copy small {
+  color: #b5bac1;
+  font-size: 11px;
+}
+
+#callsOverlay .calls-voice-actions {
+  display: flex;
+  gap: 4px;
+}
+
+#callsOverlay .calls-me {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #232428;
+  border-top: 1px solid #1e1f22;
+}
+
+#callsOverlay .calls-me-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+#callsOverlay .calls-me-copy b {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#callsOverlay .calls-me-copy small {
+  color: #949ba4;
+  font-size: 11px;
+}
+
+#callsOverlay .calls-me-copy small[data-state="ok"] {
+  color: #23a55a;
+}
+
+/* --------------------------------------------------------------- main pane */
+#callsOverlay .calls-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: #313338;
+}
+
+#callsOverlay .calls-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px;
+  border-bottom: 1px solid #26272b;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2);
+}
+
+#callsOverlay .calls-head-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+#callsOverlay .calls-head-title > span {
+  color: #80848e;
+  font-size: 20px;
+}
+
+#callsOverlay .calls-head-title b {
+  font-size: 15px;
+}
+
+#callsOverlay .calls-head-title small {
+  overflow: hidden;
+  color: #949ba4;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#callsOverlay .calls-head-actions {
+  display: flex;
+  gap: 4px;
+}
+
+#callsOverlay .calls-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #b5bac1;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-icon:hover {
+  background: #404249;
+  color: #fff;
+}
+
+#callsOverlay .calls-icon.active {
+  color: #f2f3f5;
+}
+
+#callsOverlay .calls-icon.calls-danger:hover {
+  background: #da373c;
+  color: #fff;
+}
+
+#callsOverlay .calls-icon:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+#callsOverlay .calls-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 10px 16px 0;
+  padding: 8px 12px;
+  border: 1px solid #2f6f44;
+  border-radius: 6px;
+  background: #1f3d2b;
+  color: #b9f3cd;
+  font-size: 12px;
+}
+
+#callsOverlay .calls-notice-error {
+  border-color: #7a3033;
+  background: #40252a;
+  color: #ffc9cb;
+}
+
+#callsOverlay .calls-notice-retry {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-notice-retry:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+#callsOverlay .calls-chat,
+#callsOverlay .calls-voice {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#callsOverlay .calls-chat[hidden],
+#callsOverlay .calls-voice[hidden],
+#callsOverlay .calls-voice-card[hidden] {
+  display: none;
+}
+
+#callsOverlay .calls-messages {
+  flex: 1;
+  padding: 16px 0 8px;
+  overflow-y: auto;
+  scrollbar-color: #1a1b1e transparent;
+}
+
+#callsOverlay .calls-msg {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  column-gap: 12px;
+  padding: 5px 16px;
+}
+
+#callsOverlay .calls-msg:hover {
+  background: rgba(4, 4, 5, 0.07);
+}
+
+#callsOverlay .calls-msg-avatar {
+  grid-row: 1 / span 2;
+  margin-top: 2px;
+}
+
+#callsOverlay .calls-msg header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  grid-column: 2;
+}
+
+#callsOverlay .calls-msg header b {
+  color: hsl(var(--msg-hue, 235) 70% 78%);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#callsOverlay .calls-msg header time {
+  color: #949ba4;
+  font-size: 11px;
+}
+
+#callsOverlay .calls-msg p {
+  grid-column: 2;
+  margin: 1px 0 0;
+  color: #dbdee1;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+#callsOverlay .calls-msg-compact {
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+#callsOverlay .calls-msg-compact p {
+  margin-top: 0;
+}
+
+#callsOverlay .calls-msg-hover-time {
+  position: absolute;
+  top: 4px;
+  left: 16px;
+  color: #949ba4;
+  font-size: 10px;
+  opacity: 0;
+}
+
+#callsOverlay .calls-msg-compact:hover .calls-msg-hover-time {
+  opacity: 1;
+}
+
+#callsOverlay .calls-composer {
+  margin: 0 16px 16px;
+  padding: 9px 12px 8px;
+  border-radius: 8px;
+  background: #383a40;
+}
+
+#callsOverlay .calls-composer textarea {
+  display: block;
+  width: 100%;
+  max-height: 140px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: #dbdee1;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+#callsOverlay .calls-composer textarea::placeholder {
+  color: #6d6f78;
+}
+
+#callsOverlay .calls-composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+#callsOverlay .calls-composer-bar span {
+  color: #6d6f78;
+  font-size: 10px;
+}
+
+#callsOverlay .calls-send {
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 5px;
+  background: #5865f2;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-send:hover {
+  background: #4752c4;
+}
+
+#callsOverlay .calls-send:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ------------------------------------------------------------- voice stage */
+#callsOverlay .calls-stage {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-content: center;
+  gap: 12px;
+  flex: 1;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+#callsOverlay .calls-stage-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #949ba4;
+  font-size: 13px;
+  text-align: center;
+}
+
+#callsOverlay .calls-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 22px 12px;
+  border: 1px solid #232428;
+  border-radius: 10px;
+  background: #2b2d31;
+  text-align: center;
+}
+
+#callsOverlay .calls-tile-self {
+  border-color: #3c4270;
+  background: #2f3350;
+}
+
+#callsOverlay .calls-tile b {
+  font-size: 13px;
+}
+
+#callsOverlay .calls-tile small {
+  color: #b5bac1;
+  font-size: 11px;
+}
+
+#callsOverlay .calls-voice-cta {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 30px;
+  text-align: center;
+}
+
+#callsOverlay .calls-voice-cta h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+#callsOverlay .calls-voice-cta p {
+  max-width: 380px;
+  margin: 0;
+  color: #b5bac1;
+  font-size: 13px;
+}
+
+#callsOverlay .calls-primary {
+  margin-top: 8px;
+  padding: 9px 20px;
+  border: 0;
+  border-radius: 6px;
+  background: #23a55a;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-primary:hover {
+  background: #1f8f4e;
+}
+
+/* ----------------------------------------------------------- members panel */
+#callsOverlay .calls-members {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 14px 8px;
+  overflow-y: auto;
+  background: #2b2d31;
+  border-left: 1px solid #232428;
+}
+
+#callsOverlay .calls-members.calls-members-hidden {
+  display: none;
+}
+
+#callsOverlay .calls-member-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#callsOverlay .calls-member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+#callsOverlay .calls-member:hover {
+  background: #35373c;
+}
+
+#callsOverlay .calls-member[data-voice="true"] {
+  background: rgba(35, 165, 90, 0.08);
+}
+
+#callsOverlay .calls-member-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+#callsOverlay .calls-member-copy b {
+  overflow: hidden;
+  color: #dbdee1;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#callsOverlay .calls-member-copy small {
+  color: #949ba4;
+  font-size: 10px;
+}
+
+#callsOverlay .calls-member-badges {
+  display: flex;
+  gap: 2px;
+  font-size: 11px;
+}
+
+#callsOverlay .calls-member-empty {
+  padding: 6px 8px;
+  color: #949ba4;
+  font-size: 12px;
+}
+
+/* ---------------------------------------------------------------- avatars */
+#callsOverlay .calls-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: hsl(var(--avatar-hue, 235) 55% 45%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+#callsOverlay .calls-avatar-sm {
+  width: 32px;
+  height: 32px;
+  font-size: 11px;
+}
+
+#callsOverlay .calls-avatar-lg {
+  width: 64px;
+  height: 64px;
+  font-size: 22px;
+}
+
+/* -------------------------------------------------------------- mini dock */
+#callsOverlay .calls-mini {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(340px, calc(100vw - 24px));
+  padding: 8px 10px;
+  border: 1px solid #1e1f22;
+  border-radius: 12px;
+  background: #232428;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+}
+
+#callsOverlay .calls-mini.hidden {
+  display: none;
+}
+
+#callsOverlay .calls-mini-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-mini-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f0b232;
+}
+
+#callsOverlay .calls-mini-dot[data-state="ok"] {
+  background: #23a55a;
+}
+
+#callsOverlay .calls-mini-dot[data-state="voice"] {
+  background: #23a55a;
+  box-shadow: 0 0 0 3px rgba(35, 165, 90, 0.22);
+}
+
+#callsOverlay .calls-mini-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+#callsOverlay .calls-mini-copy b {
+  overflow: hidden;
+  color: #f2f3f5;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#callsOverlay .calls-mini-copy small {
+  overflow: hidden;
+  color: #949ba4;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#callsOverlay .calls-mini-badge {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #da373c;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+#callsOverlay .calls-mini-actions {
+  display: flex;
+  gap: 2px;
+}
+
+/* ------------------------------------------------------------- name gate */
+#callsOverlay .calls-gate {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(10, 11, 16, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+#callsOverlay .calls-gate-card {
+  width: min(380px, 100%);
+  padding: 24px;
+  border: 1px solid #232428;
+  border-radius: 12px;
+  background: #313338;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  text-align: left;
+}
+
+#callsOverlay .calls-gate-card h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+}
+
+#callsOverlay .calls-gate-card p {
+  margin: 0 0 14px;
+  color: #b5bac1;
+  font-size: 13px;
+}
+
+#callsOverlay .calls-gate-card label {
+  display: block;
+  margin-bottom: 6px;
+  color: #dbdee1;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+#callsOverlay .calls-gate-card input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #1e1f22;
+  border-radius: 6px;
+  outline: 0;
+  background: #1e1f22;
+  color: #f2f3f5;
+  font-size: 14px;
+}
+
+#callsOverlay .calls-gate-card input:focus {
+  border-color: #5865f2;
+}
+
+#callsOverlay .calls-gate-card .calls-primary {
+  width: 100%;
+  margin-top: 4px;
+  background: #5865f2;
+}
+
+#callsOverlay .calls-gate-card .calls-primary:hover {
+  background: #4752c4;
+}
+
+#callsOverlay .calls-gate-hint {
+  margin: 8px 0 12px !important;
+  color: #949ba4 !important;
+  font-size: 11px !important;
+}
+
+#callsOverlay .calls-gate-hint.calls-error-text {
+  color: #ff9a9c !important;
+}
+
+#callsOverlay .calls-gate-cancel {
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #b5bac1;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-gate-cancel:hover {
+  color: #f2f3f5;
+  text-decoration: underline;
+}
+
+#callsOverlay .calls-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------- responsive */
+@media (max-width: 1000px) {
+  #callsOverlay .calls-app {
+    grid-template-columns: 64px 208px minmax(0, 1fr) 190px;
+  }
+}
+
+@media (min-width: 861px) {
+  #callsOverlay .calls-app.calls-members-off {
+    grid-template-columns: 72px 232px minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 861px) and (max-width: 1000px) {
+  #callsOverlay .calls-app.calls-members-off {
+    grid-template-columns: 64px 208px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) {
+  #callsOverlay .calls-app {
+    grid-template-columns: 208px minmax(0, 1fr);
+  }
+
+  #callsOverlay .calls-rail {
+    display: none;
+  }
+
+  #callsOverlay .calls-members {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    width: 220px;
+    box-shadow: -14px 0 40px rgba(0, 0, 0, 0.45);
+  }
+}
+
+@media (max-width: 640px) {
+  #callsOverlay {
+    padding: 0;
+  }
+
+  #callsOverlay .calls-app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    border-radius: 0;
+  }
+
+  #callsOverlay .calls-sidebar {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    overflow-x: auto;
+    border-bottom: 1px solid #1e1f22;
+  }
+
+  #callsOverlay .calls-guild,
+  #callsOverlay .calls-group {
+    display: none;
+  }
+
+  /* The voice card is the only place with mute/deafen/leave on a phone, so it
+     stays in the compact sidebar as a row of buttons. */
+  #callsOverlay .calls-voice-card {
+    display: flex;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  #callsOverlay .calls-voice-copy {
+    display: none;
+  }
+
+  #callsOverlay .calls-channels {
+    flex-direction: row;
+    gap: 4px;
+    padding: 0;
+    overflow: visible;
+  }
+
+  #callsOverlay .calls-channel {
+    width: auto;
+    white-space: nowrap;
+  }
+
+  #callsOverlay .calls-me {
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  #callsOverlay .calls-me-copy {
+    display: none;
+  }
+
+  #callsOverlay .calls-head {
+    padding: 8px 10px;
+  }
+
+  #callsOverlay .calls-head-title small {
+    display: none;
+  }
+
+  #callsOverlay .calls-composer {
+    margin: 0 10px 10px;
+  }
+
+  #callsOverlay .calls-messages {
+    padding-top: 10px;
+  }
+
+  #callsOverlay .calls-msg {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  #callsOverlay .calls-mini {
+    right: 10px;
+    bottom: 10px;
+  }
+}
+/* ------------------------------------------------------- accounts + roles */
+#callsOverlay .calls-role-badge {
+  display: inline-block;
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f0b232;
+  color: #1e1f22;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 13px;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
+#callsOverlay .calls-me-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+#callsOverlay .calls-me-line b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#callsOverlay .calls-dot {
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: #da373c;
+}
+
+#callsOverlay .calls-voice-users {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 1px 0 4px 8px;
+}
+
+#callsOverlay .calls-voice-user {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #b5bac1;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-voice-user:hover {
+  background: #35373c;
+  color: #fff;
+}
+
+#callsOverlay .calls-voice-user-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: hsl(var(--avatar-hue, 235) 55% 45%);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+#callsOverlay .calls-voice-user > span:nth-child(2) {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#callsOverlay .calls-voice-user-flag {
+  font-size: 10px;
+}
+
+#callsOverlay .calls-msg[data-role="admin"] header b,
+#callsOverlay .calls-member[data-role="admin"] .calls-member-copy b {
+  color: #f0b232;
+}
+
+#callsOverlay .calls-member-group {
+  margin: 10px 8px 3px;
+  color: #949ba4;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+#callsOverlay .calls-member-group:first-child {
+  margin-top: 0;
+}
+
+#callsOverlay .calls-member-menu {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #949ba4;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-member-menu:hover {
+  background: #4e5058;
+  color: #fff;
+}
+
+/* ------------------------------------------------------- announcements */
+#callsOverlay .calls-announce-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#callsOverlay .calls-announcements {
+  flex: 1;
+  padding: 18px 16px 12px;
+  overflow-y: auto;
+  scrollbar-color: #1a1b1e transparent;
+}
+
+#callsOverlay .calls-announcement {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0 0 12px;
+  padding: 14px 16px;
+  border-left: 3px solid #f0b232;
+  border-radius: 0 8px 8px 0;
+  background: #2b2d31;
+}
+
+#callsOverlay .calls-announcement header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+#callsOverlay .calls-announcement-icon {
+  font-size: 14px;
+}
+
+#callsOverlay .calls-announcement header b {
+  color: #f0b232;
+  font-size: 13px;
+}
+
+#callsOverlay .calls-announcement header time {
+  margin-left: auto;
+  color: #949ba4;
+  font-size: 10px;
+}
+
+#callsOverlay .calls-announcement p {
+  margin: 0;
+  color: #dbdee1;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+#callsOverlay .calls-announce-lock {
+  margin: 0 16px 16px;
+  padding: 10px 12px;
+  border: 1px dashed #4a4d55;
+  border-radius: 8px;
+  color: #949ba4;
+  font-size: 12px;
+  text-align: center;
+}
+
+#callsOverlay .calls-announce-send {
+  background: #f0b232;
+  color: #1e1f22;
+}
+
+#callsOverlay .calls-announce-send:hover {
+  background: #d99e28;
+}
+
+/* ------------------------------------------------------------ bans + menu */
+#callsOverlay .calls-bans {
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px solid #232428;
+}
+
+#callsOverlay .calls-ban-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#callsOverlay .calls-ban {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: #2a2427;
+}
+
+#callsOverlay .calls-ban-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+#callsOverlay .calls-ban-copy b {
+  overflow: hidden;
+  color: #ffc9cb;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#callsOverlay .calls-ban-copy small {
+  color: #949ba4;
+  font-size: 9px;
+}
+
+#callsOverlay .calls-unban {
+  padding: 2px 6px;
+  border: 1px solid #7a3033;
+  border-radius: 4px;
+  background: transparent;
+  color: #ffc9cb;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-unban:hover {
+  background: #da373c;
+  color: #fff;
+}
+
+#callsOverlay .calls-mod-menu {
+  position: fixed;
+  z-index: 30;
+  width: 190px;
+  padding: 5px;
+  border: 1px solid #1e1f22;
+  border-radius: 8px;
+  background: #111214;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+
+#callsOverlay .calls-mod-title {
+  margin: 2px 6px 6px;
+  overflow: hidden;
+  color: #949ba4;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+#callsOverlay .calls-mod-item {
+  display: block;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #dbdee1;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-mod-item:hover {
+  background: #35373c;
+}
+
+#callsOverlay .calls-mod-danger {
+  color: #ff9a9c;
+}
+
+#callsOverlay .calls-mod-danger:hover {
+  background: #da373c;
+  color: #fff;
+}
+
+/* ------------------------------------------------------ gate, notice cards */
+#callsOverlay .calls-password-label {
+  margin-top: 12px;
+}
+
+#callsOverlay .calls-password-label span {
+  color: #949ba4;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+#callsOverlay .calls-gate-error {
+  margin: -4px 0 10px !important;
+  color: #ff9a9c !important;
+  font-size: 12px !important;
+}
+
+#callsOverlay .calls-screen {
+  z-index: 6;
+}
+
+#callsOverlay .calls-composer textarea:disabled {
+  color: #6d6f78;
+  cursor: not-allowed;
+}
+
+#callsOverlay .calls-primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (max-width: 640px) {
+  #callsOverlay .calls-voice-users {
+    display: none;
+  }
+
+  #callsOverlay .calls-announcements {
+    padding: 10px;
+  }
+
+  #callsOverlay .calls-announce-lock {
+    margin: 0 10px 10px;
+  }
+
+  #callsOverlay .calls-me-copy .calls-role-badge {
+    display: none;
+  }
+
+  #callsOverlay .calls-bans {
+    margin-top: 10px;
+  }
+}
+
+#callsOverlay .calls-app,
+#callsOverlay .calls-mini,
+#callsOverlay .calls-gate,
+#callsOverlay .calls-mod-menu {
+  box-sizing: border-box;
+}

@@ -1,0 +1,3 @@
+-- Intentionally empty. Seed data is not needed: the first profile is created by
+-- the auth trigger when the first anonymous user signs in, and the first admin
+-- is promoted from the SQL editor after that sign-in.

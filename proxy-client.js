@@ -12,24 +12,59 @@ const asset = path => base + path;
 // returning visitor fetch the matching Scramjet build instead of a cached one.
 const RUNTIME_VERSION = "2.1.0";
 const runtime = path => asset(path) + "?v=" + RUNTIME_VERSION;
-// A freshly updated worker has no frame routes until this page reloads. Bind
-// the page to the worker build it is actually running, once per version.
+let reloading = false;
+function reloadOnce() {
+  if (reloading) return;
+  reloading = true;
+  location.reload();
+}
+// A freshly updated worker has no frame routes until this page reloads. When a
+// new worker takes control of an already-controlled page, reload once so both
+// the proxy and the Cookie Clicker injection come from the same build.
 function reloadOnWorkerUpdate() {
   if (!("serviceWorker" in navigator) || !navigator.serviceWorker.controller) return;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    try {
-      if (sessionStorage.getItem("seuss-worker-runtime") === RUNTIME_VERSION) return;
-      sessionStorage.setItem("seuss-worker-runtime", RUNTIME_VERSION);
-    } catch { return; }
-    location.reload();
-  }, { once: true });
+  navigator.serviceWorker.addEventListener("controllerchange", () => reloadOnce(), { once: true });
 }
 reloadOnWorkerUpdate();
-// Every host a catalogue card may name: the relay's TCP allowlist, and the
-// registry the routing audit checks framed and full-tab cards against.
-const allowed = new Set(["cdn.jsdelivr.net", "game.azgame.io", "nostaligafun.pages.dev", "wasm.rip", "shuttletv.pk", "youshows.org", "www.movy.sx", "os.sillyprootsoda.com", "now.gg", "raw.githack.com", "ripjaw1219.github.io", "c00lkiddtech.github.io", "mollomm1.github.io", "sagaofowlz.github.io", "stg420.github.io", "projection-studios.dogeeats531.workers.dev", "2v2.io", "toby.booksforschool.online", "ftn.zaddy.space", "mclegacy.pages.dev", "gd-webport.pages.dev", "seuss-arcade-games.surge.sh", "seuss-arcade-hub.surge.sh", "seuss-arcade-mirror.surge.sh", "seuss-centipede.surge.sh", "seuss-games-a1.surge.sh", "seuss-games-a2.surge.sh", "seuss-games-a3.surge.sh", "seuss-games-a5.surge.sh", "seuss-bergentruck.surge.sh", "seuss-games-a6.surge.sh", "damonrosshutchins-boop.github.io", "seuss-arcade-relay.damonrosshutchins.workers.dev", "seuss-pvz-fusion.surge.sh", "seuss-pvz-data-b.surge.sh", "seuss-pvz-data-a.surge.sh", "seuss-gorilla-tag.surge.sh", "seuss-vice-city.surge.sh", "teaserlua.github.io", "m1stermo.github.io"]);
+// An updated worker can stay in "waiting" while another arcade tab is open.
+// Promote it once it has installed; the controllerchange listener above then
+// reloads this page onto the new worker and its game injection.
+function promoteWaitingWorker(reg) {
+  if (!reg) return;
+  let fallback = 0;
+  const promote = worker => {
+    if (!worker) return;
+    const skip = () => {
+      if (worker.state !== "installed") return;
+      worker.postMessage("seuss-skip-waiting");
+      if (fallback) return;
+      // A worker from a build that predates the promotion message can stay
+      // waiting forever. If it has not taken over shortly after the message,
+      // unregister and reload so the next load installs the current worker
+      // cleanly instead of pinning the visitor to an old proxy.
+      fallback = setTimeout(async () => {
+        if (!reg.waiting) return;
+        let last = 0;
+        try { last = Number(sessionStorage.getItem("seuss-worker-reload") || 0); } catch (error) {}
+        if (Date.now() - last < 10000) return;
+        try { sessionStorage.setItem("seuss-worker-reload", String(Date.now())); } catch (error) {}
+        console.info("[Seuss player] Waiting worker did not take over; re-registering.");
+        try { await reg.unregister(); } catch (error) {}
+        reloadOnce();
+      }, 2500);
+    };
+    if (worker.state === "installed") skip();
+    else worker.addEventListener("statechange", skip);
+  };
+  if (reg.installing) promote(reg.installing);
+  if (reg.waiting) promote(reg.waiting);
+  reg.addEventListener("updatefound", () => promote(reg.installing));
+}
+// Every host a catalogue card may name: proxied destinations, plus the
+// full-tab and fallback links the routing audit checks.
+const allowed = new Set(["plasma4.github.io", "orteil.dashnet.org", "games-site.github.io", "cdn.jsdelivr.net", "game.azgame.io", "nostaligafun.pages.dev", "wasm.rip", "shuttletv.pk", "youshows.org", "www.movy.sx", "raw.githack.com", "ripjaw1219.github.io", "c00lkiddtech.github.io", "mollomm1.github.io", "sagaofowlz.github.io", "stg420.github.io", "projection-studios.dogeeats531.workers.dev", "2v2.io", "toby.booksforschool.online", "ftn.zaddy.space", "mclegacy.pages.dev", "gd-webport.pages.dev", "seuss-arcade-games.surge.sh", "seuss-arcade-hub.surge.sh", "seuss-arcade-mirror.surge.sh", "seuss-centipede.surge.sh", "seuss-games-a1.surge.sh", "seuss-games-a2.surge.sh", "seuss-games-a3.surge.sh", "seuss-games-a5.surge.sh", "seuss-bergentruck.surge.sh", "seuss-games-a6.surge.sh", "damonrosshutchins-boop.github.io", "seuss-arcade-relay.damonrosshutchins.workers.dev", "seuss-pvz-fusion.surge.sh", "seuss-pvz-data-b.surge.sh", "seuss-pvz-data-a.surge.sh", "seuss-gorilla-tag.surge.sh", "seuss-vice-city.surge.sh", "teaserlua.github.io", "m1stermo.github.io"]);
 // Exact entry points on shared hosting domains prevent arbitrary navigation.
-const gameEntries = new Set(["https://seuss-arcade-hub.surge.sh/1v1-lol/index.html","https://seuss-arcade-hub.surge.sh/centipede-arcade/index.html","https://seuss-arcade-hub.surge.sh/dispatch/index.html","https://seuss-arcade-hub.surge.sh/happywheels/index.html","https://seuss-arcade-hub.surge.sh/mario-kart-64/index.html","https://seuss-arcade-hub.surge.sh/minecraft-18-mods/index.html","https://seuss-arcade-hub.surge.sh/minecraft-18-wrust/index.html","https://seuss-arcade-hub.surge.sh/plants-vs-zombies-ds/index.html","https://seuss-arcade-hub.surge.sh/uwu-client/index.html","https://seuss-arcade-hub.surge.sh/zelda-oot/index.html","https://seuss-arcade-hub.surge.sh/balatro/index.html","https://seuss-arcade-hub.surge.sh/btd6/index.html","https://seuss-arcade-hub.surge.sh/buckshot/index.html","https://seuss-arcade-hub.surge.sh/fnae/index.html","https://seuss-arcade-hub.surge.sh/garten-of-banban/index.html","https://seuss-arcade-hub.surge.sh/lobcorp/index.html","https://seuss-arcade-hub.surge.sh/peak/index.html","https://seuss-arcade-hub.surge.sh/plague-inc/index.html","https://seuss-arcade-hub.surge.sh/pvz-portable/index.html","https://seuss-arcade-hub.surge.sh/repo-halloween/index.html","https://seuss-arcade-hub.surge.sh/run-2/index.html","https://seuss-arcade-hub.surge.sh/slimeranch/index.html","https://seuss-arcade-hub.surge.sh/snow-rider-3d/index.html","https://seuss-arcade-hub.surge.sh/tabs/index.html","https://seuss-arcade-hub.surge.sh/tomb-of-the-mask/index.html","https://seuss-arcade-hub.surge.sh/toby/index.html","https://seuss-arcade-mirror.surge.sh/karlson/index.html","https://seuss-arcade-mirror.surge.sh/happy-sheepies/index.html","https://seuss-arcade-mirror.surge.sh/sonic-exe/index.html","https://seuss-arcade-mirror.surge.sh/slender/index.html","https://seuss-arcade-mirror.surge.sh/tattletail/index.html","https://seuss-arcade-mirror.surge.sh/jelly-drift/index.html","https://seuss-arcade-mirror.surge.sh/deltatraveler/index.html","https://seuss-arcade-mirror.surge.sh/thats-not-my-neighbor/index.html","https://seuss-arcade-mirror.surge.sh/donottakethiscathome/index.html","https://seuss-arcade-mirror.surge.sh/dead-plate/index.html","https://seuss-arcade-mirror.surge.sh/undertale-yellow/index.html","https://seuss-arcade-mirror.surge.sh/gta2/index.html","https://seuss-arcade-mirror.surge.sh/dispatch/index.html","https://seuss-arcade-mirror.surge.sh/paper-mario-ttyd/index.html","https://seuss-arcade-hub.surge.sh/sillyos/index.html","https://seuss-arcade-hub.surge.sh/nowgg/index.html","https://seuss-arcade-hub.surge.sh/projection/index.html","https://seuss-arcade-hub.surge.sh/movy/index.html","https://seuss-arcade-hub.surge.sh/youshows/index.html","https://seuss-arcade-hub.surge.sh/shuttle/index.html","https://seuss-arcade-hub.surge.sh/old-minecraft/index.html","https://seuss-games-a1.surge.sh/milkman-karlson/index.html","https://seuss-games-a1.surge.sh/minesweeperplus/index.html","https://seuss-games-a2.surge.sh/baldi-remaster/index.html","https://seuss-games-a3.surge.sh/speed-stars/index.html","https://seuss-games-a5.surge.sh/the-man-in-the-window/index.html","https://seuss-bergentruck.surge.sh/index.html","https://cdn.jsdelivr.net/gh/3cfl/balatro-webport@7255b72aaae4b572d171a8ff24ace071aa02f3f7/balatro.html", "https://game.azgame.io/wacky-flip/", "https://nostaligafun.pages.dev/games/games-accualy/GC/PaperMarioTheThousandYearDoor_Data/index.html", "https://gd-webport.pages.dev/","https://ripjaw1219.github.io/super-mario-64-javascript/start.html","https://c00lkiddtech.github.io/md-/","https://mollomm1.github.io/test/","https://sagaofowlz.github.io/hmm/","https://stg420.github.io/ultrakill/","https://raw.githack.com/web-ports/fish/main/index.html", "https://seuss-pvz-fusion.surge.sh/", "https://seuss-gorilla-tag.surge.sh/", "https://seuss-vice-city.surge.sh/", "https://teaserlua.github.io/GangBeast-WebPort/index.html","https://m1stermo.github.io/gta2/",      "https://seuss-arcade-games.surge.sh/cheese/index.html", "https://seuss-arcade-games.surge.sh/run2/index.html", "https://seuss-arcade-games.surge.sh/balatro/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/centipede/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/karlson/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/happy-sheepies/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/sonic-exe/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/slender/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/tattletail/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/jelly-drift/index.html", "https://damonrosshutchins-boop.github.io/deltatraveler-mirror/index.html", "https://damonrosshutchins-boop.github.io/undertale-yellow-mirror/index.html", "https://damonrosshutchins-boop.github.io/thats-not-my-neighbor-mirror/index.html", "https://damonrosshutchins-boop.github.io/donottakethiscathome-mirror/index.html", "https://damonrosshutchins-boop.github.io/dead-plate-mirror/index.html", "https://seuss-arcade-games.surge.sh/centipede/index.html","https://seuss-centipede.surge.sh/index.html","https://seuss-centipede.surge.sh/index.html?autostart=1", "https://damonrosshutchins-boop.github.io/Geometry-Dash-webport/"]);
+const gameEntries = new Set(["https://plasma4.github.io/cookieclicker/","https://games-site.github.io/","https://seuss-arcade-hub.surge.sh/1v1-lol/index.html","https://seuss-arcade-hub.surge.sh/centipede-arcade/index.html","https://seuss-arcade-hub.surge.sh/dispatch/index.html","https://seuss-arcade-hub.surge.sh/happywheels/index.html","https://seuss-arcade-hub.surge.sh/mario-kart-64/index.html","https://seuss-arcade-hub.surge.sh/minecraft-18-mods/index.html","https://seuss-arcade-hub.surge.sh/minecraft-18-wrust/index.html","https://seuss-arcade-hub.surge.sh/plants-vs-zombies-ds/index.html","https://seuss-arcade-hub.surge.sh/uwu-client/index.html","https://seuss-arcade-hub.surge.sh/zelda-oot/index.html","https://seuss-arcade-hub.surge.sh/balatro/index.html","https://seuss-arcade-hub.surge.sh/btd6/index.html","https://seuss-arcade-hub.surge.sh/buckshot/index.html","https://seuss-arcade-hub.surge.sh/fnae/index.html","https://seuss-arcade-hub.surge.sh/garten-of-banban/index.html","https://seuss-arcade-hub.surge.sh/lobcorp/index.html","https://seuss-arcade-hub.surge.sh/peak/index.html","https://seuss-arcade-hub.surge.sh/plague-inc/index.html","https://seuss-arcade-hub.surge.sh/pvz-portable/index.html","https://seuss-arcade-hub.surge.sh/repo-halloween/index.html","https://seuss-arcade-hub.surge.sh/run-2/index.html","https://seuss-arcade-hub.surge.sh/slimeranch/index.html","https://seuss-arcade-hub.surge.sh/snow-rider-3d/index.html","https://seuss-arcade-hub.surge.sh/tabs/index.html","https://seuss-arcade-hub.surge.sh/tomb-of-the-mask/index.html","https://seuss-arcade-hub.surge.sh/toby/index.html","https://seuss-arcade-mirror.surge.sh/karlson/index.html","https://seuss-arcade-mirror.surge.sh/happy-sheepies/index.html","https://seuss-arcade-mirror.surge.sh/sonic-exe/index.html","https://seuss-arcade-mirror.surge.sh/slender/index.html","https://seuss-arcade-mirror.surge.sh/tattletail/index.html","https://seuss-arcade-mirror.surge.sh/jelly-drift/index.html","https://seuss-arcade-mirror.surge.sh/deltatraveler/index.html","https://seuss-arcade-mirror.surge.sh/thats-not-my-neighbor/index.html","https://seuss-arcade-mirror.surge.sh/donottakethiscathome/index.html","https://seuss-arcade-mirror.surge.sh/dead-plate/index.html","https://seuss-arcade-mirror.surge.sh/undertale-yellow/index.html","https://seuss-arcade-mirror.surge.sh/gta2/index.html","https://seuss-arcade-mirror.surge.sh/dispatch/index.html","https://seuss-arcade-mirror.surge.sh/paper-mario-ttyd/index.html","https://seuss-arcade-hub.surge.sh/projection/index.html","https://seuss-arcade-hub.surge.sh/movy/index.html","https://seuss-arcade-hub.surge.sh/youshows/index.html","https://seuss-arcade-hub.surge.sh/shuttle/index.html","https://seuss-arcade-hub.surge.sh/old-minecraft/index.html","https://seuss-games-a1.surge.sh/milkman-karlson/index.html","https://seuss-games-a1.surge.sh/minesweeperplus/index.html","https://seuss-games-a2.surge.sh/baldi-remaster/index.html","https://seuss-games-a3.surge.sh/speed-stars/index.html","https://seuss-games-a5.surge.sh/the-man-in-the-window/index.html","https://seuss-bergentruck.surge.sh/index.html","https://cdn.jsdelivr.net/gh/3cfl/balatro-webport@7255b72aaae4b572d171a8ff24ace071aa02f3f7/balatro.html", "https://game.azgame.io/wacky-flip/", "https://nostaligafun.pages.dev/games/games-accualy/GC/PaperMarioTheThousandYearDoor_Data/index.html", "https://gd-webport.pages.dev/","https://ripjaw1219.github.io/super-mario-64-javascript/start.html","https://c00lkiddtech.github.io/md-/","https://mollomm1.github.io/test/","https://sagaofowlz.github.io/hmm/","https://stg420.github.io/ultrakill/","https://raw.githack.com/web-ports/fish/main/index.html", "https://seuss-pvz-fusion.surge.sh/", "https://seuss-gorilla-tag.surge.sh/", "https://seuss-vice-city.surge.sh/", "https://teaserlua.github.io/GangBeast-WebPort/index.html","https://m1stermo.github.io/gta2/",      "https://seuss-arcade-games.surge.sh/cheese/index.html", "https://seuss-arcade-games.surge.sh/run2/index.html", "https://seuss-arcade-games.surge.sh/balatro/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/centipede/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/karlson/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/happy-sheepies/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/sonic-exe/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/slender/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/tattletail/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/jelly-drift/index.html", "https://damonrosshutchins-boop.github.io/deltatraveler-mirror/index.html", "https://damonrosshutchins-boop.github.io/undertale-yellow-mirror/index.html", "https://damonrosshutchins-boop.github.io/thats-not-my-neighbor-mirror/index.html", "https://damonrosshutchins-boop.github.io/donottakethiscathome-mirror/index.html", "https://damonrosshutchins-boop.github.io/dead-plate-mirror/index.html", "https://seuss-arcade-games.surge.sh/centipede/index.html","https://seuss-centipede.surge.sh/index.html","https://seuss-centipede.surge.sh/index.html?autostart=1", "https://damonrosshutchins-boop.github.io/Geometry-Dash-webport/"]);
 const endpoint = "wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/";
 const MAX_STARTUP_MS = 15000;
 const KEEPALIVE_MS = 15000;
@@ -143,6 +178,13 @@ async function frameState(iframe) {
     return "loading";
   }
 }
+// The one test for "this frame is showing the destination". openProxied uses it
+// before it reports success, and the page's load listener uses it before it
+// dismisses the loading banner, so a blank document cannot be announced as an
+// opened item.
+export async function frameIsLoaded(iframe) {
+  return (await frameState(iframe)) === "loaded";
+}
 // Epoxy's Rust/WASM TLS stack reaches hosts that libcurl's older TLS cannot
 // handshake with. Surge is one: every player request for a Surge page failed
 // with SSL error 35 or "could not connect" on libcurl, while Epoxy loads the
@@ -253,6 +295,7 @@ async function createController(onProgress) {
     navigator.serviceWorker.register(asset("sw.js"), {scope: base, updateViaCache: "none"}),
     "Service-worker registration"
   );
+  promoteWaitingWorker(registration);
   report("Activating service worker…", onProgress);
   // Do not await controllerchange: clients.claim() may not immediately attach
   // to this already-open document. A live registration.active worker suffices.
@@ -374,7 +417,7 @@ export async function openProxied(iframe, url, onProgress) {
   const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
     const state = await frameState(iframe);
-    if (state === "loaded") return;
+    if (state === "loaded") return true;
     if (state === "failed") {
       report("Proxy route was lost · retrying", onProgress);
       if (!await ensureRouting(controller, prefix, onProgress)) {
@@ -386,7 +429,7 @@ export async function openProxied(iframe, url, onProgress) {
       const retryDeadline = Date.now() + 6000;
       while (Date.now() < retryDeadline) {
         const next = await frameState(iframe);
-        if (next === "loaded") return;
+        if (next === "loaded") return true;
         if (next === "failed") break;
         await new Promise(resolve => setTimeout(resolve, 200));
       }
@@ -394,4 +437,7 @@ export async function openProxied(iframe, url, onProgress) {
     }
     await new Promise(resolve => setTimeout(resolve, 200));
   }
+  // The deadline passed while the destination was still loading. Callers keep
+  // their own progress UI up instead of announcing a page that never arrived.
+  return false;
 }

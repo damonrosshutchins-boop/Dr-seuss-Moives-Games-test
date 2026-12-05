@@ -7,7 +7,7 @@ import { MIRROR_ORIGIN, HUB_ORIGIN, SURGE_MIRRORS, mirrorPageUrl } from "./surge
 // bypass the restricted proxy, that local launchers were actually built, and
 // that nothing still points at the retired Render service.
 // This is not a browser gameplay test or a remote-server availability test.
-const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, politeness, cloak, aresPage, blobModule, gate, surgeMirrors, mirrorBuilder] = await Promise.all([
+const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, politeness, cloak, aresPage, blobModule, gate, surgeMirrors, mirrorBuilder, readme, callsJs, callsRoom, callsCss, devServer, wranglerConfig, glassCss] = await Promise.all([
   fs.readFile("index.html","utf8"),
   fs.readFile("library.js","utf8"),
   fs.readFile("proxy-client.js","utf8"),
@@ -18,7 +18,14 @@ const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, politene
   fs.readFile("cloak.js","utf8"),fs.readFile("ares.html","utf8"),fs.readFile("blob-cloak.js","utf8"),
     fs.readFile("gate.js", "utf8"),
   fs.readFile("scripts/surge-mirrors.mjs", "utf8"),
-  fs.readFile("scripts/build-surge-mirror.mjs", "utf8")
+  fs.readFile("scripts/build-surge-mirror.mjs", "utf8"),
+  fs.readFile("README.md", "utf8"),
+  fs.readFile("calls.js", "utf8"),
+  fs.readFile("calls-room.js", "utf8"),
+  fs.readFile("calls.css", "utf8"),
+  fs.readFile("server.mjs", "utf8"),
+  fs.readFile("cloudflare/arcade/wrangler.jsonc", "utf8"),
+  fs.readFile("glass.css", "utf8")
 ]);
 const site="https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/";
 const base="/Dr-seuss-Moives-Games-test/";
@@ -50,11 +57,12 @@ const relayHost="seuss-arcade-relay.damonrosshutchins.workers.dev";
 // The Worker's /mirror/* page routes are gone. Every former mirror card now
 // names one fixed Surge page, and scripts/surge-mirrors.mjs is the single map
 // that the builder, the catalogue and this audit share.
-const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/sillyos/","/approved-games/nowgg/","/approved-games/2v2/","/approved-games/needle/"]);
+const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/2v2/","/approved-games/needle/"]);
 const entries=rows.map(line=>({
   id:line.match(/^\{id:'([^']+)'/)?.[1],
   url:line.match(/url:'([^']+)'/)?.[1],
   openInTab:line.match(/openInTab:'([^']+)'/)?.[1],
+  section:line.match(/section:'([^']+)'/)?.[1],
   local:line.includes("local:true"),
   direct:line.includes("direct:true"),
   newTab:line.includes("newTab:true"),
@@ -134,6 +142,69 @@ for(const entry of entries){
       errors.push(entry.id+": fallback tab is not https on a known host");
   }
 }
+// Cookie Clicker is the one proxied card whose game-side behaviour lives in
+// the worker: the official page is Cloudflare-challenged, so the card plays the
+// current file mirror and sw.js injects the MIT Tatar menu into that document.
+const cookieEntry=entries.find(entry=>entry.id==="cookie-clicker-mod-menu");
+if(!cookieEntry)errors.push("Cookie Clicker Mod Menu card is missing");
+else{
+  if(cookieEntry.url!=="https://plasma4.github.io/cookieclicker/")
+    errors.push("Cookie Clicker Mod Menu must use the current file mirror");
+  if(cookieEntry.openInTab!=="https://orteil.dashnet.org/cookieclicker/")
+    errors.push("Cookie Clicker Mod Menu must keep the official page fallback");
+  if(cookieEntry.direct||cookieEntry.local||cookieEntry.newTab)
+    errors.push("Cookie Clicker Mod Menu must stay in the proxy player");
+}
+try{
+  const serviceWorker=await fs.readFile("sw.js","utf8");
+  const builtWorker=await fs.readFile("dist/sw.js","utf8");
+  const modLoader=await fs.readFile("dist/assets/cookie-clicker-mod-menu.js","utf8");
+  if(!serviceWorker.includes("injectCookieClickerMod")||!serviceWorker.includes("plasma4.github.io"))
+    errors.push("sw.js does not inject the Cookie Clicker mod loader");
+  if(cookieEntry&&!serviceWorker.includes('COOKIE_MIRROR_HOST = "'+new URL(cookieEntry.url).hostname+'"'))
+    errors.push("sw.js Cookie mirror host does not match the card");
+  if(!serviceWorker.includes("assets/cookie-clicker-mod-menu.js"))
+    errors.push("sw.js does not name the Cookie Clicker mod loader asset");
+  if(builtWorker.includes("__COOKIE_MOD_VERSION__"))
+    errors.push("Built sw.js still has the Cookie Clicker loader placeholder");
+  if(!/cookie-clicker-mod-menu\.js\?v=[a-f0-9]{8,}/.test(builtWorker))
+    errors.push("Built sw.js does not hash-version the Cookie Clicker mod loader");
+  if(!modLoader.includes("MIT License")||!modLoader.includes("window.injectMenu"))
+    errors.push("Cookie Clicker mod loader is missing its license or boot hook");
+  const builtIndex=await fs.readFile("dist/index.html","utf8");
+  if(builtIndex.includes("__PROXY_CLIENT_VERSION__"))
+    errors.push("Built index.html still has the player client placeholder");
+  if(!/proxy-client\.js\?v=[a-f0-9]{8,}/.test(builtIndex))
+    errors.push("Built index.html does not hash-version the player client");
+}catch(error){
+  errors.push("Cookie Clicker mod loader is not built: "+error.message);
+}
+const crazy = entries.find(entry => entry.id === "crazy-games");
+const crazyCards = entries.filter(entry => entry.section === "crazy");
+if (!crazy) errors.push("Crazy Games card is missing");
+else {
+  // The pinned URL is a GitHub Pages host on purpose: the relay cannot tunnel
+  // to Cloudflare-fronted sites, and that is what left the old wrapper empty.
+  if (crazy.url !== "https://games-site.github.io/")
+    errors.push("Crazy Games card must use the games-site catalogue URL");
+  if (crazy.direct || crazy.newTab || crazy.external)
+    errors.push("Crazy Games card must open through the proxy");
+  if (crazy.section !== "crazy")
+    errors.push("Crazy Games card must belong to the Crazy Games section");
+  if (crazy.openInTab !== "https://games-site.github.io/")
+    errors.push("Crazy Games card must keep the catalogue fallback link");
+}
+if (crazyCards.length !== 1)
+  errors.push("Crazy Games section must contain exactly one card");
+if (/now\.gg|nowgg/i.test([libraryJs, html, arcadeWorker, client, searchPage, readme].join("\n")))
+  errors.push("now.gg section or mirror is still present");
+// The Haha Games wrapper is retired: it only framed a host the relay cannot
+// reach, so no page or player may point readers back at it. The README is left
+// out on purpose, because it records why the wrapper was dropped.
+if (/hahagames/i.test([libraryJs, html, arcadeWorker, client, searchPage].join("\n")))
+  errors.push("Retired Haha Games wrapper is still referenced");
+if (/data-filter="web"|kind:'web'/.test([html, libraryJs, searchPage].join("\n")))
+  errors.push("Web section or cards are still present");
 for(const [label,source,required] of [
   ["Viewer restricted remote launcher",html,["await openProxied(frame,x.url","frame.src=path.href","location.assign(localUrl.href)","if(path.origin!==location.origin)"]],
   // The front door: every entry page starts locked and loads the same gate. The
@@ -176,7 +247,6 @@ for(const [label,source,required] of [
   ["Movy data API mirror",arcadeWorker,["https://db.wecollege.net","/movies/movy/vendor-db"]],
   ["Surge game mirror map",surgeMirrors,[MIRROR_ORIGIN,HUB_ORIGIN,"SURGE_MIRRORS","mirrorPageUrl","dropServiceWorker",...SURGE_MIRRORS.map(mirror=>mirror.slug)]],
   ["Surge game mirror builder",mirrorBuilder,[MIRROR_ORIGIN,"surge-mirror","mirrorDocument","<base href=","redirectDocument","location.replace","Surge mirror ready"]],
-  ['SillyOS desktop mirror',arcadeWorker,['sillyos: {','https://os.sillyprootsoda.com','root: "/approved-games/sillyos"','navPaths: ["/app/", "/games/", "/themes/"]','aliases: ["/uv/", "/baremux/", "/libcurl/", "/games/", "/api/", "/blocklist.js"]']],
   ['Mirrored game gate and isolation',arcadeWorker,['serveGateAsset','pathname === "/gate.js"','GATE_TTL_MS','AbortSignal.timeout(5000)','if (html && site.isolation) {','out.set("cross-origin-opener-policy", "same-origin")','out.set("cross-origin-embedder-policy", "require-corp")','if (pathname === site.root) return Response.redirect','crossorigin="anonymous"']],
 ]){
   for(const snippet of required)if(!source.includes(snippet))errors.push(label+": missing "+snippet);
@@ -291,6 +361,50 @@ for(const relative of gatedPages){
   if(!page.includes("seuss-gate-locked")||!page.includes("gate.js"))
     errors.push("Published game page is not password-gated: "+relative);
 }
+// Seuss Calls: one global room served by the Worker's CallsRoomServer, with the
+// same protocol available from the local dev server. The retired Supabase
+// project and its private invite rooms must not come back.
+if(!html.includes('id="callsOverlay"'))errors.push("Seuss Calls overlay is missing from index.html");
+if(!html.includes('data-calls-view="global"'))errors.push("Seuss Calls has no #global channel");
+if(!html.includes('data-calls-view="announcements"'))errors.push("Seuss Calls has no announcements channel");
+if(!html.includes('data-calls-view="voice"'))errors.push("Seuss Calls has no voice channel");
+if(!html.includes('id="callsMini"'))errors.push("Seuss Calls minimised dock is missing");
+if(!html.includes('id="callsNameGate"'))errors.push("Seuss Calls username gate is missing");
+if(!html.includes('id="callsMessages"'))errors.push("Seuss Calls chat log is missing");
+if(!html.includes('id="callsJoinVoice"'))errors.push("Seuss Calls join-voice control is missing");
+if(!/<script[^>]+src="\.\/calls(?:\.js|\.[a-f0-9]{12}\.js)(?:\?[^"]*)?"/.test(html))errors.push("Arcade page does not load calls.js");
+if(!/<link[^>]+href="\.\/calls(?:\.css|\.[a-f0-9]{12}\.css)(?:\?[^"]*)?"/.test(html))errors.push("Arcade page does not load calls.css");
+if(/supabase/i.test(html+callsJs+readme))errors.push("Seuss Calls still references the retired Supabase project");
+if(!callsJs.includes("/calls/ws"))errors.push("calls.js does not name the room endpoint");
+if(!callsJs.includes("RTCPeerConnection"))errors.push("calls.js does not build the voice peer connection");
+if(!callsJs.includes("calls-minimized")||!callsCss.includes("calls-minimized"))errors.push("Seuss Calls minimise mode is not wired");
+if(!html.includes('id="callsRetry"'))errors.push("Seuss Calls has no retry action when the room is unreachable");
+if(!html.includes('id="callsGateCancel"'))errors.push("Seuss Calls username gate cannot be dismissed");
+if(!html.includes('id="callsPasswordInput"'))errors.push("Seuss Calls gate has no optional password");
+if(!html.includes('id="callsModMenu"')||!html.includes('id="callsBans"'))errors.push("Seuss Calls admin moderation controls are missing");
+if(!callsRoom.includes("export class CallsRoom"))errors.push("calls-room.js does not export the shared room");
+if(!/nameMin:\s*2/.test(callsRoom)||!/voiceMax:\s*8/.test(callsRoom))errors.push("Seuss Calls limits are missing from the shared room");
+if(!arcadeWorker.includes("class CallsRoomServer")||!arcadeWorker.includes('pathname === "/calls/ws"'))errors.push("Cloudflare Worker does not serve the calls room");
+if(!wranglerConfig.includes('"CALLS"'))errors.push("wrangler.jsonc does not bind the calls Durable Object");
+if(!wranglerConfig.includes("CallsRoomServer"))errors.push("wrangler.jsonc does not declare the calls migration");
+if(!devServer.includes("/calls/ws")||!devServer.includes('from "./calls-room.js"'))errors.push("server.mjs does not host the local calls room");
+if(!readme.includes("Seuss Calls"))errors.push("README does not document Seuss Calls");
+if(!callsCss.includes("#callsOverlay *"))errors.push("Seuss Calls styles are not scoped under the overlay");
+if(!callsCss.includes("#callsOverlay [hidden]"))errors.push("Seuss Calls hidden controls can be overridden by theme styles");
+if(/html\[data-ui="glass"\][^{]*\.calls-/.test(glassCss))errors.push("glass.css still carries retired Seuss Calls dialog styles");
+const adminHash=(callsRoom.match(/ADMIN_PASSWORD_HASH\s*=\s*"([a-f0-9]{64})"/)||[])[1];
+if(!adminHash)errors.push("the admin password hash is missing from the room");
+if(adminHash&&(html.includes(adminHash)||callsJs.includes(adminHash)))errors.push("the admin password hash is exposed to the browser");
+if(!callsRoom.includes("ADMIN_PASSWORD_SALT")||!callsRoom.includes("pbkdf2Hex(password, ADMIN_PASSWORD_SALT"))errors.push("the admin password is not checked with a salted KDF");
+if(!callsRoom.includes("adminEpoch"))errors.push("changing the admin password does not demote the old admin");
+if(!callsRoom.includes("PBKDF2")||!callsRoom.includes("crypto.subtle"))errors.push("calls passwords are not hashed");
+if(!callsRoom.includes("clientBans")||!callsRoom.includes("account.banned"))errors.push("Seuss Calls does not enforce account and browser bans");
+if(!callsRoom.includes('role === "admin"')||!callsRoom.includes("announce"))errors.push("announcements are not admin-only");
+if(!callsRoom.includes("timeoutUntil"))errors.push("Seuss Calls has no server-side mute");
+if(!arcadeWorker.includes("callsState"))errors.push("the Worker does not persist accounts and bans");
+if(/cf-connecting-ip/i.test(callsRoom))errors.push("Seuss Calls appears to ban by IP address");
+if(!callsJs.includes("calls-admin")||!callsCss.includes(".calls-announcement"))errors.push("Seuss Calls admin or announcement UI is missing");
+if(!callsCss.includes(".calls-mod-menu"))errors.push("Seuss Calls moderation menu is unstyled");
 if(errors.length){
   for(const error of errors)console.error("ROUTING CHECK FAILED:",error);
   process.exitCode=1;

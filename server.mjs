@@ -7,6 +7,9 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
 import { server as wisp } from "@mercuryworkshop/wisp-js/server";
+import { WebSocketServer } from "ws";
+import { randomUUID } from "node:crypto";
+import { CallsRoom } from "./calls-room.js";
 const require=createRequire(import.meta.url);
 const dirOf=(pkg)=>path.dirname(require.resolve(pkg));
 const app=express();
@@ -1253,6 +1256,24 @@ for (const file of ["index.html","gate.js","library.js","proxy-client.js","proxy
   headers:{"Cache-Control":file==="index.html"?"no-cache":"no-store"}
  }));
 }
+// Seuss Calls' global room for local runs. The Worker's Durable Object drives
+// the same CallsRoom module in production, so chat, presence and WebRTC
+// signaling behave identically on a laptop and on the published site.
+const callsWss=new WebSocketServer({noServer:true});
+const callsSockets=new Map();
+const callsRoom=new CallsRoom({
+ send:(id,message)=>{const ws=callsSockets.get(id);if(ws&&ws.readyState===1)ws.send(JSON.stringify(message));},
+ close:(id,reason)=>{const ws=callsSockets.get(id);if(ws&&ws.readyState===1){try{ws.close(4001,String(reason||"closed").slice(0,100));}catch{}}},
+ isOpen:id=>{const ws=callsSockets.get(id);return Boolean(ws&&ws.readyState===1);},
+ adminPassword: process.env.ADMIN_PASSWORD || ""
+});
+callsWss.on("connection",ws=>{
+ const id=randomUUID();
+ callsSockets.set(id,ws);
+ ws.on("message",data=>{void callsRoom.handle(id,data.toString()).catch(()=>{});});
+ ws.on("close",()=>{callsSockets.delete(id);callsRoom.leave(id);});
+ ws.on("error",()=>{});
+});
 const server=http.createServer(app);
 server.on("upgrade",(req,socket,head)=>{
  try{
@@ -1263,7 +1284,13 @@ server.on("upgrade",(req,socket,head)=>{
  // Comparing only https made the default loopback relay unreachable at
  // http://localhost:10000, which is exactly where the search page uses it.
  const isOwnOrigin=typeof origin==="string"&&(origin==="https://"+req.headers.host||origin==="http://"+req.headers.host);
- if(pathname!=="/wisp/"||typeof origin!=="string"||(!allowedOrigin.has(origin)&&!isOwnOrigin)){socket.destroy();return;}
+ const sameOrigin=typeof origin==="string"&&(allowedOrigin.has(origin)||isOwnOrigin);
+ if(pathname==="/calls/ws"){
+  if(!sameOrigin){socket.destroy();return;}
+  callsWss.handleUpgrade(req,socket,head,ws=>callsWss.emit("connection",ws,req));
+  return;
+ }
+ if(pathname!=="/wisp/"||!sameOrigin){socket.destroy();return;}
  req.url=pathname;wisp.routeRequest(req,socket,head);
  }catch{socket.destroy();}
 });
