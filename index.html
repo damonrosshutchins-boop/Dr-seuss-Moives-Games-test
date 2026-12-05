@@ -64,7 +64,8 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
    </div>
    <div class="calls-me">
     <div class="calls-avatar" id="callsMeAvatar" aria-hidden="true">?</div>
-    <div class="calls-me-copy"><span class="calls-me-line"><b id="callsMeName">Not signed in</b><span class="calls-role-badge" id="callsMeRole" hidden>ADMIN</span></span><small id="callsMeState" data-state="off">Offline</small></div>
+    <div class="calls-me-copy"><span class="calls-me-line"><b id="callsMeName">Not signed in</b><span class="calls-role-badge" id="callsMeRole" hidden>ADMIN</span></span><small id="callsMeState" data-state="off">Offline</small><small id="callsMeStatus" class="calls-me-status" hidden></small></div>
+    <button type="button" id="callsProfile" class="calls-icon" title="Edit your profile" aria-label="Edit your profile">🎨</button>
     <button type="button" id="callsSignOut" class="calls-icon" title="Sign out and pick another name">⏻</button>
    </div>
   </aside>
@@ -81,6 +82,7 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
    <div class="calls-notice" id="callsNotice" role="status" aria-live="polite" hidden><span id="callsNoticeText"></span><button type="button" id="callsRetry" class="calls-notice-retry" hidden>Retry</button></div>
    <section class="calls-chat" id="callsChatView" aria-label="Global chat">
     <div class="calls-messages" id="callsMessages" aria-live="polite"></div>
+    <div class="calls-typing" id="callsTyping" aria-live="polite" hidden></div>
     <form class="calls-composer" id="callsComposer">
      <label class="calls-sr" for="callsInput">Message #global</label>
      <textarea id="callsInput" rows="1" maxlength="500" placeholder="Message #global · @all / @admin" autocomplete="off"></textarea>
@@ -156,6 +158,23 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
   <div class="calls-server-dialog-card">
    <header class="calls-server-dialog-head"><div><span class="calls-kicker">SEUSS CALLS</span><h2 id="callsServerDialogTitle">Server</h2></div><button type="button" id="callsServerDialogClose" class="calls-icon" title="Close" aria-label="Close">✕</button></header>
    <div id="callsServerDialogBody" class="calls-server-dialog-body"></div>
+  </div>
+ </div>
+ <div id="callsProfileDialog" class="calls-server-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="callsProfileTitle">
+  <div class="calls-server-dialog-card">
+   <header class="calls-server-dialog-head"><div><span class="calls-kicker">SEUSS CALLS</span><h2 id="callsProfileTitle">My profile</h2></div><button type="button" id="callsProfileClose" class="calls-icon" title="Close" aria-label="Close">✕</button></header>
+   <div class="calls-server-dialog-body calls-profile-body">
+    <div class="calls-profile-preview"><span class="calls-avatar" id="callsProfileAvatar">?</span><div><b id="callsProfileName">You</b><small id="callsProfilePreview">Pick an accent colour and a status.</small></div></div>
+    <p class="calls-profile-label">Accent colour</p>
+    <div class="calls-color-list" id="callsColorList" role="group" aria-label="Accent colour"></div>
+    <label class="calls-profile-field" for="callsStatusInput">Custom status<small>Shown under your name · 40 characters</small></label>
+    <input id="callsStatusInput" class="calls-profile-input" maxlength="40" placeholder="e.g. Building something cool" autocomplete="off">
+    <p class="calls-profile-label">Chat appearance</p>
+    <label class="calls-profile-check"><input type="checkbox" id="callsPrefCompact"> Compact messages</label>
+    <label class="calls-profile-check"><input type="checkbox" id="callsPrefClock"> 24-hour timestamps</label>
+    <p class="calls-profile-error" id="callsProfileError" hidden></p>
+    <button type="button" class="calls-primary" id="callsProfileSave">Save profile</button>
+   </div>
   </div>
  </div>
  <div id="callsModMenu" class="calls-mod-menu hidden" role="menu" aria-label="Moderation"></div>

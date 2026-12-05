@@ -2098,3 +2098,234 @@ body.calls-no-select {
     min-width: 0;
   }
 }
+
+/* ---------------------------------------------- reactions, typing, profile */
+#callsOverlay .calls-reactions {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+#callsOverlay .calls-reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 1px 7px;
+  border: 1px solid #3f4147;
+  border-radius: 8px;
+  background: #2b2d31;
+  color: #dbdee1;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-reaction:hover {
+  border-color: #5865f2;
+  background: #35373c;
+}
+
+#callsOverlay .calls-reaction.mine {
+  border-color: #5865f2;
+  background: rgba(88, 101, 242, 0.24);
+  color: #fff;
+}
+
+#callsOverlay .calls-reaction-add {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px dashed #4e5058;
+  border-radius: 8px;
+  background: transparent;
+  color: #b5bac1;
+  font-size: 13px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-msg:hover .calls-reaction-add,
+#callsOverlay .calls-reaction-add:focus-visible {
+  opacity: 1;
+}
+
+#callsOverlay .calls-react-picker {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid #1e1f22;
+  border-radius: 9px;
+  background: #232428;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+#callsOverlay .calls-react-picker button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-react-picker button:hover {
+  background: #35373c;
+}
+
+#callsOverlay .calls-typing {
+  padding: 2px 16px 3px;
+  color: #b5bac1;
+  font-size: 12px;
+  font-style: italic;
+}
+
+#callsOverlay .calls-typing[hidden] {
+  display: none;
+}
+
+#callsOverlay.calls-compact-messages .calls-msg {
+  column-gap: 10px;
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+#callsOverlay.calls-compact-messages .calls-msg-avatar {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
+
+#callsOverlay.calls-compact-messages .calls-msg header b {
+  font-size: 13px;
+}
+
+#callsOverlay .calls-me-copy .calls-me-status {
+  overflow: hidden;
+  color: #b5bac1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#callsOverlay .calls-profile-body .calls-primary {
+  display: inline-block;
+  width: auto;
+  margin-top: 16px;
+  padding: 9px 16px;
+}
+
+#callsOverlay .calls-profile-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #2b2d31;
+}
+
+#callsOverlay .calls-profile-preview b {
+  display: block;
+  font-size: 15px;
+}
+
+#callsOverlay .calls-profile-preview small {
+  color: #949ba4;
+  font-size: 11px;
+}
+
+#callsOverlay .calls-profile-label {
+  margin: 16px 0 7px;
+  color: #b5bac1;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+#callsOverlay .calls-color-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+#callsOverlay .calls-color {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--swatch, #4e5058);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-color[aria-pressed="true"] {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px #5865f2;
+}
+
+#callsOverlay .calls-color-default {
+  background: #4e5058;
+}
+
+#callsOverlay .calls-profile-field {
+  display: flex;
+  flex-direction: column;
+  margin-top: 16px;
+  color: #dbdee1;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#callsOverlay .calls-profile-field small {
+  color: #949ba4;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+#callsOverlay .calls-profile-input {
+  width: 100%;
+  margin-top: 6px;
+  padding: 9px 10px;
+  border: 1px solid #1e1f22;
+  border-radius: 7px;
+  background: #1e1f22;
+  color: #f2f3f5;
+  font-size: 13px;
+}
+
+#callsOverlay .calls-profile-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: #dbdee1;
+  font-size: 13px;
+}
+
+#callsOverlay .calls-profile-check input {
+  accent-color: #5865f2;
+}
+
+#callsOverlay .calls-profile-error {
+  color: #ff9a9c;
+  font-size: 12px;
+}
+
+#callsOverlay .calls-avatar,
+#callsOverlay .calls-voice-user-avatar {
+  box-shadow: inset 0 0 0 2px var(--avatar-color, transparent);
+}

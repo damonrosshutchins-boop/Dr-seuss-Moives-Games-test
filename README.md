@@ -316,6 +316,13 @@ way (80,000 iterations), and the server stores only the hashes.
   its labelled device, then by any other enumerated device, and refuses a
   stream it cannot prove is a different camera, so it still works when the
   browser ignores `facingMode`. Seuss Calls does not record audio or video.
+- Hover a message and press ＋ to add one of six reactions; counts and your own
+  highlight update for everyone, and reactions are stored with the history.
+- The composer shows "X is typing…" for the current text channel. Typing is
+  throttled server-side, never stored, and only sent to other members.
+- 🎨 in the account card opens **My profile**: an accent colour and a
+  40-character custom status (saved to the account and shown to the server),
+  plus compact message density and 24-hour timestamps (saved in this browser).
 - The lobby is styled under its own `#callsOverlay` id, so the site's Arctic,
   Glass and Classic themes cannot restyle it, and hidden controls stay hidden.
 - Production needs the Worker deployed: the Pages workflow does it on push when

@@ -374,6 +374,7 @@ if(!html.includes('id="callsNameGate"'))errors.push("Seuss Calls username gate i
 if(!html.includes('id="callsMessages"'))errors.push("Seuss Calls chat log is missing");
 if(!html.includes('id="callsJoinVoice"'))errors.push("Seuss Calls join-voice control is missing");
 if(!html.includes('id="callsCamera"')||!html.includes('id="callsMiniCamera"'))errors.push("Seuss Calls camera controls are missing");
+if(!html.includes('id="callsProfile"'))errors.push("Seuss Calls account card has no profile button");
 if(!html.includes('id="callsPopOut"')||!html.includes('>PiP</span>'))errors.push("Seuss Calls top PiP toggle is missing");
 if(!callsJs.includes("facingMode")||!callsJs.includes("CrOS"))errors.push("Seuss Calls does not prefer the Chromebook selfie camera");
 if(!callsJs.includes("addTransceiver(\"video\"")||!callsCss.includes("calls-tile-has-video"))errors.push("Seuss Calls camera video is not wired into the voice stage");
@@ -392,6 +393,10 @@ if(!callsRoom.includes("setServerRank")||!callsJs.includes("callsSettingsRanks")
 if(!callsRoom.includes("rankMentions")||!callsJs.includes("calls-msg-mentioned"))errors.push("Seuss Calls rank mentions are not wired");
 if(!callsRoom.includes("camera(member")||!callsRoom.includes("camera: Boolean"))errors.push("Seuss Calls camera presence is not relayed by the room");
 if(!html.includes('id="callsCameraFlip"')||!html.includes('id="callsMiniCameraFlip"'))errors.push("Seuss Calls front/back camera switches are missing");
+if(!html.includes('id="callsProfileDialog"')||!html.includes('id="callsTyping"')||!html.includes('id="callsColorList"'))errors.push("Seuss Calls profile, reaction or typing controls are missing");
+if(!callsJs.includes("renderReactions")||!callsJs.includes("toggleReaction")||!callsJs.includes("renderTyping")||!callsJs.includes("PROFILE_COLORS"))errors.push("Seuss Calls reactions, typing and profile are not wired");
+if(!callsRoom.includes("cleanReactions")||!callsRoom.includes("setProfile(member")||!callsRoom.includes("typing(member"))errors.push("Seuss Calls room does not relay reactions, typing and profiles");
+if(!callsCss.includes(".calls-reactions")||!callsCss.includes(".calls-react-picker")||!callsCss.includes(".calls-color-list"))errors.push("Seuss Calls reactions or profile styles are missing");
 if(!callsJs.includes("switchCamera")||!callsJs.includes("cameraFacing")||!callsJs.includes("deviceCamera"))errors.push("Seuss Calls cannot switch between the front and back cameras");
 if(!callsJs.includes("usableCamera")||!callsJs.includes("videoDeviceId")||!callsJs.includes("strict: true"))errors.push("Seuss Calls does not verify that a camera flip changed the camera");
 if(!/state\.voice\.cameraFacing\s*=\s*"user"/.test(callsJs))errors.push("Seuss Calls does not start each call on the selfie camera");

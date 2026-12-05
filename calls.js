@@ -17,6 +17,10 @@
   const NAME_MIN = 2;
   const NAME_MAX = 24;
   const TEXT_MAX = 500;
+  const STATUS_MAX = 40;
+  const PREFS_KEY = "seuss-calls-prefs";
+  const REACTIONS = ["👍", "❤️", "😂", "🎉", "👀", "🔥"];
+  const PROFILE_COLORS = ["#f23f43", "#f0b232", "#23a55a", "#00a8fc", "#5865f2", "#9b59b6", "#eb459e", "#e67e22"];
   const PASSWORD_MIN = 6;
   const PASSWORD_MAX = 64;
   const VOICE_LIMIT = 8;
@@ -57,6 +61,20 @@
     meRole: $("callsMeRole"),
     meState: $("callsMeState"),
     signOut: $("callsSignOut"),
+    profile: $("callsProfile"),
+    meStatus: $("callsMeStatus"),
+    typing: $("callsTyping"),
+    profileDialog: $("callsProfileDialog"),
+    profileClose: $("callsProfileClose"),
+    profileSave: $("callsProfileSave"),
+    profileStatus: $("callsStatusInput"),
+    profileError: $("callsProfileError"),
+    colorList: $("callsColorList"),
+    profileAvatar: $("callsProfileAvatar"),
+    profileName: $("callsProfileName"),
+    profilePreview: $("callsProfilePreview"),
+    prefCompact: $("callsPrefCompact"),
+    prefClock: $("callsPrefClock"),
     viewIcon: $("callsViewIcon"),
     viewTitle: $("callsViewTitle"),
     viewTopic: $("callsViewTopic"),
@@ -159,6 +177,11 @@
     announceSeen: 0,
     bans: [],
     screenAction: null,
+    prefs: { compact: false, clock24: false },
+    profileColor: "",
+    typing: new Map(),
+    typingTimer: 0,
+    typingSent: 0,
     voice: {
       on: false,
       want: false,
@@ -180,6 +203,8 @@
       retried: new Set()
     }
   };
+
+  state.prefs = readPrefs();
 
   /* --------------------------------------------------------------- storage */
   function readStorage(key) {
@@ -275,6 +300,49 @@
     let hash = 0;
     for (const character of String(name || "?")) hash = (hash * 31 + character.codePointAt(0)) % 360;
     return hash;
+  }
+
+  function readPrefs() {
+    try {
+      const raw = JSON.parse(readStorage(PREFS_KEY) || "{}");
+      return { compact: raw && raw.compact === true, clock24: raw && raw.clock24 === true };
+    } catch {
+      return { compact: false, clock24: false };
+    }
+  }
+
+  function writePrefs() {
+    writeStorage(PREFS_KEY, JSON.stringify(state.prefs));
+  }
+
+  function applyPrefs() {
+    overlay.classList.toggle("calls-compact-messages", state.prefs.compact);
+    if (els.prefCompact) els.prefCompact.checked = state.prefs.compact;
+    if (els.prefClock) els.prefClock.checked = state.prefs.clock24;
+  }
+
+  function formatTime(ts) {
+    return new Date(Number(ts) || Date.now()).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: !state.prefs.clock24
+    });
+  }
+
+  function userByName(name) {
+    const wanted = String(name || "").toLocaleLowerCase();
+    return state.users.find(user => String(user.name || "").toLocaleLowerCase() === wanted) || null;
+  }
+
+  function accentFor(name) {
+    const user = userByName(name);
+    return (user && user.color) || "";
+  }
+
+  function applyAccent(element, color) {
+    if (!element) return;
+    if (color) element.style.setProperty("--avatar-color", color);
+    else element.style.removeProperty("--avatar-color");
   }
 
   function isAdmin() {
@@ -413,6 +481,16 @@
       return;
     }
     if (status !== 404) return;
+    // Only the relay Worker is websocket-only in production. A local dev server
+    // answers 404 to a plain GET on a route that does speak WebSocket, so it
+    // must not be described as a missing Calls route.
+    let worker = false;
+    try {
+      worker = new URL(roomUrl()).host === new URL(WORKER_ROOM).host;
+    } catch {
+      worker = false;
+    }
+    if (!worker) return;
     // A Retry can have succeeded while the probe was in flight; a late answer
     // must not paint the offline notice over a live room.
     if (state.connected || state.socket) return;
@@ -501,6 +579,7 @@
     state.users = [];
     state.server = null;
     state.histories = {};
+    state.typing.clear();
     state.announcements = [];
     state.bans = [];
     state.role = "member";
@@ -585,6 +664,7 @@
         }
         if (isTimedOut() && state.voice.on) leaveVoice(false);
         renderMembers();
+        recolorMessages();
         renderVoiceStage();
         renderVoiceCard();
         renderIdentity();
@@ -596,6 +676,7 @@
       }
       case "chat": {
         if (!data.msg) return;
+        if (!Array.isArray(data.msg.reactions)) data.msg.reactions = [];
         const channel = data.msg.channel || state.view;
         const history = state.histories[channel];
         if (Array.isArray(history)) {
@@ -614,6 +695,35 @@
             notify((data.msg.name || "Someone") + " mentioned you in " + (target ? "#" + target.name : "chat") + ".", false);
           }
         }
+        break;
+      }
+      case "reaction": {
+        const channel = String(data.channel || "");
+        const reactions = Array.isArray(data.reactions) ? data.reactions : [];
+        const history = state.histories[channel];
+        const message = Array.isArray(history) ? history.find(item => item.id === data.id) : null;
+        if (message) message.reactions = reactions;
+        updateReactionRow({ id: String(data.id || ""), reactions }, channel);
+        break;
+      }
+      case "typing": {
+        if (String(data.channel || "") !== state.view) break;
+        const name = String(data.name || "");
+        if (!name) break;
+        state.typing.set(name, Date.now() + 4000);
+        renderTyping();
+        refreshTypingClear();
+        break;
+      }
+      case "profile": {
+        if (state.me) {
+          state.me.color = /^#[0-9a-f]{6}$/i.test(String(data.color || "")) ? data.color : "";
+          state.me.status = String(data.status || "").slice(0, STATUS_MAX);
+        }
+        state.profileColor = (state.me && state.me.color) || "";
+        renderIdentity();
+        renderMembers();
+        recolorMessages();
         break;
       }
       case "announcement": {
@@ -934,6 +1044,7 @@
     if (!els.screen.classList.contains("hidden")) return;
     state.minimized = true;
     state.unread = 0;
+    renderTyping();
     overlay.classList.add("calls-minimized");
     els.mini.classList.remove("hidden");
     updateMini();
@@ -945,6 +1056,7 @@
     overlay.classList.remove("calls-minimized");
     state.minimized = false;
     state.unread = 0;
+    renderTyping();
     els.mini.classList.add("hidden");
     updateMini();
     requestAnimationFrame(positionCallsWindow);
@@ -1389,6 +1501,7 @@
     hideGate();
     hideScreen();
     closeModMenu();
+    closeProfile();
     // The saved name and session token stay, so reopening does not ask again.
     state.me = null;
     state.view = "global";
@@ -1420,6 +1533,7 @@
     els.announcements.replaceChildren();
     hideScreen();
     closeModMenu();
+    closeProfile();
     showGate("");
     renderAll();
     renderAnnouncements();
@@ -1462,6 +1576,12 @@
     const activity = state.blocked || (isTimedOut() ? "Muted by admin" : state.connected ? "Online" : state.name || state.token ? (state.retry < 3 ? "Connecting…" : "Offline") : "Offline");
     els.meState.textContent = activity;
     els.meState.dataset.state = state.connected && !isTimedOut() ? "ok" : "off";
+    const mine = state.me || {};
+    applyAccent(els.meAvatar, mine.color);
+    if (els.meStatus) {
+      els.meStatus.textContent = mine.status || "";
+      els.meStatus.hidden = !mine.status;
+    }
     els.signOut.disabled = !state.name && !state.token;
     if (state.connected) setGuildStatus("");
     els.announceComposer.hidden = !isAdmin();
@@ -1639,15 +1759,17 @@
     copy.className = "calls-member-copy";
     const name = document.createElement("b");
     name.textContent = user.name;
+    if (user.color) {
+      name.style.color = user.color;
+      avatar.style.setProperty("--avatar-color", user.color);
+    }
     copy.append(name);
-    if (state.me && user.id === state.me.id) {
-      const you = document.createElement("small");
-      you.textContent = "you";
-      copy.append(you);
-    } else if (user.timeoutUntil > Date.now()) {
-      const muted = document.createElement("small");
-      muted.textContent = "muted by admin";
-      copy.append(muted);
+    const isMe = Boolean(state.me && user.id === state.me.id);
+    const note = user.status || (isMe ? "you" : user.timeoutUntil > Date.now() ? "muted by admin" : "");
+    if (note) {
+      const small = document.createElement("small");
+      small.textContent = note;
+      copy.append(small);
     }
     const badges = document.createElement("span");
     badges.className = "calls-member-badges";
@@ -1738,9 +1860,11 @@
       const dot = document.createElement("span");
       dot.className = "calls-voice-user-avatar";
       dot.style.setProperty("--avatar-hue", hueFor(user.name));
+      if (user.color) dot.style.setProperty("--avatar-color", user.color);
       dot.textContent = initials(user.name);
       const name = document.createElement("span");
       name.textContent = user.name;
+      if (user.color) name.style.color = user.color;
       row.append(dot, name);
       if (user.role === "admin" || user.role === "owner") {
         const crown = document.createElement("span");
@@ -1860,9 +1984,11 @@
         const avatar = document.createElement("span");
         avatar.className = "calls-avatar calls-avatar-lg";
         avatar.style.setProperty("--avatar-hue", hueFor(user.name));
+        if (user.color) avatar.style.setProperty("--avatar-color", user.color);
         avatar.textContent = initials(user.name);
         const name = document.createElement("b");
         name.textContent = user.name + (self ? " (you)" : "");
+        if (user.color) name.style.color = user.color;
         tile.append(avatar, name, meta);
       }
       els.stage.append(tile);
@@ -1919,11 +2045,16 @@
       const head = document.createElement("header");
       const name = document.createElement("b");
       name.textContent = message.name || "Unknown";
+      const accent = accentFor(message.name);
+      if (accent) {
+        name.style.color = accent;
+        avatar.style.setProperty("--avatar-color", accent);
+      }
       head.append(name);
       if (message.role === "admin" || message.role === "owner") head.append(roleBadge(message.role));
       const stamp = document.createElement("time");
       stamp.dateTime = new Date(time).toISOString();
-      stamp.textContent = new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      stamp.textContent = formatTime(time);
       head.append(stamp);
       row.append(avatar, head);
     }
@@ -1933,12 +2064,163 @@
       const stamp = document.createElement("time");
       stamp.className = "calls-msg-hover-time";
       stamp.dateTime = new Date(time).toISOString();
-      stamp.textContent = new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      stamp.textContent = formatTime(time);
       row.append(stamp);
     }
     row.append(text);
+    const reactions = document.createElement("div");
+    reactions.className = "calls-reactions";
+    row.append(reactions);
+    renderReactions(reactions, message);
     els.messages.append(row);
     if (!quiet) scrollToBottom(false);
+  }
+
+  let reactionPicker = null;
+
+  function closeReactionPicker() {
+    if (reactionPicker) reactionPicker.remove();
+    reactionPicker = null;
+  }
+
+  function renderReactions(container, message) {
+    if (!container) return;
+    container.replaceChildren();
+    const mine = state.me ? state.me.name : "";
+    const list = Array.isArray(message && message.reactions) ? message.reactions : [];
+    for (const entry of list) {
+      if (!entry || typeof entry.emoji !== "string" || !Array.isArray(entry.names) || !entry.names.length) continue;
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = "calls-reaction" + (mine && entry.names.includes(mine) ? " mine" : "");
+      pill.title = entry.names.join(", ");
+      const emoji = document.createElement("span");
+      emoji.textContent = entry.emoji;
+      const count = document.createElement("span");
+      count.textContent = String(entry.names.length);
+      pill.append(emoji, count);
+      pill.addEventListener("click", () => toggleReaction(message, entry.emoji));
+      container.append(pill);
+    }
+    if (!state.connected || !message || !message.id) return;
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "calls-reaction-add";
+    add.title = "Add a reaction";
+    add.setAttribute("aria-label", "Add a reaction");
+    add.textContent = "＋";
+    add.addEventListener("click", event => {
+      event.stopPropagation();
+      openReactionPicker(add, message);
+    });
+    container.append(add);
+  }
+
+  function updateReactionRow(message, channel) {
+    if (!message || !message.id || channel !== state.view) return;
+    for (const row of els.messages.querySelectorAll(".calls-msg")) {
+      if (row.dataset.messageId !== message.id) continue;
+      const box = row.querySelector(".calls-reactions");
+      if (box) renderReactions(box, message);
+      return;
+    }
+  }
+
+  function toggleReaction(message, emoji) {
+    if (!state.connected) {
+      notify("Connect to Seuss Calls to react to messages.", true);
+      return;
+    }
+    if (!message || !message.id) return;
+    send({
+      t: "react",
+      id: message.id,
+      channel: message.channel || state.view,
+      emoji
+    });
+  }
+
+  function openReactionPicker(anchor, message) {
+    closeReactionPicker();
+    if (!message || !message.id) return;
+    const picker = document.createElement("div");
+    picker.className = "calls-react-picker";
+    picker.setAttribute("role", "menu");
+    picker.setAttribute("aria-label", "React to message");
+    for (const emoji of REACTIONS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("role", "menuitem");
+      button.textContent = emoji;
+      button.title = "React with " + emoji;
+      button.addEventListener("click", () => {
+        toggleReaction(message, emoji);
+        closeReactionPicker();
+      });
+      picker.append(button);
+    }
+    overlay.append(picker);
+    reactionPicker = picker;
+    const rect = anchor.getBoundingClientRect();
+    const width = 6 * 34 + 12;
+    picker.style.left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width)) + "px";
+    picker.style.top = Math.max(8, rect.top - 46) + "px";
+    setTimeout(() => {
+      document.addEventListener("pointerdown", event => {
+        if (reactionPicker && !reactionPicker.contains(event.target)) closeReactionPicker();
+      }, { once: true });
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape") closeReactionPicker();
+      }, { once: true });
+    }, 0);
+  }
+
+  function renderTyping() {
+    if (!els.typing) return;
+    const now = Date.now();
+    const names = [];
+    for (const [name, until] of state.typing) if (until > now) names.push(name);
+    const show = names.length > 0 && !els.chatView.hidden && !state.minimized;
+    els.typing.hidden = !show;
+    if (!show) {
+      els.typing.textContent = "";
+      return;
+    }
+    els.typing.textContent = names.length === 1
+      ? names[0] + " is typing…"
+      : names.length === 2
+        ? names[0] + " and " + names[1] + " are typing…"
+        : "Several people are typing…";
+  }
+
+  function refreshTypingClear() {
+    clearTimeout(state.typingTimer);
+    state.typingTimer = setTimeout(() => {
+      const now = Date.now();
+      for (const [name, until] of state.typing) if (until <= now) state.typing.delete(name);
+      renderTyping();
+      if (state.typing.size) refreshTypingClear();
+    }, 1200);
+  }
+
+  function maybeTyping() {
+    if (!state.connected || isTimedOut()) return;
+    if (!els.input.value.trim()) return;
+    const now = Date.now();
+    if (now - state.typingSent < 2500) return;
+    state.typingSent = now;
+    send({ t: "typing", channel: state.view });
+  }
+
+  function recolorMessages() {
+    for (const row of els.messages.querySelectorAll(".calls-msg")) {
+      const name = row.querySelector("header b");
+      if (!name) continue;
+      const color = accentFor(name.textContent);
+      if (color) name.style.color = color;
+      else name.style.removeProperty("color");
+      applyAccent(row.querySelector(".calls-msg-avatar"), color);
+    }
   }
 
   function renderAnnouncements() {
@@ -1977,6 +2259,8 @@
     head.append(icon, name, badge, stamp);
     const text = document.createElement("p");
     text.textContent = message.text;
+    const accent = accentFor(message.name);
+    if (accent) name.style.color = accent;
     card.append(head, text);
     els.announcements.append(card);
     if (!quiet) els.announcements.scrollTop = els.announcements.scrollHeight;
@@ -2738,6 +3022,8 @@
     const channel = channels.find(item => item.id === view);
     state.view = channel ? channel.id : (channels.find(item => item.kind === "text") || LOBBY_CHANNELS[0]).id;
     const active = currentChannel();
+    state.typing.clear();
+    renderTyping();
     if (active && active.kind === "text") {
       state.unread = 0;
       updateMini();
@@ -2804,6 +3090,85 @@
     }
   }
 
+  function buildColorList() {
+    if (!els.colorList) return;
+    els.colorList.replaceChildren();
+    const options = [{ color: "", label: "Default" }].concat(PROFILE_COLORS.map(color => ({ color, label: color })));
+    for (const option of options) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "calls-color" + (option.color ? "" : " calls-color-default");
+      button.dataset.color = option.color;
+      button.title = option.label;
+      button.setAttribute("aria-label", option.color ? "Accent " + option.label : "Default accent");
+      if (option.color) button.style.setProperty("--swatch", option.color);
+      button.textContent = option.color ? "" : "A";
+      button.addEventListener("click", () => {
+        state.profileColor = option.color;
+        renderProfileEditor();
+      });
+      els.colorList.append(button);
+    }
+  }
+
+  function renderProfileEditor() {
+    if (!els.profileDialog) return;
+    const name = state.name || "Not signed in";
+    els.profileName.textContent = name;
+    els.profileAvatar.textContent = state.name ? initials(state.name) : "?";
+    els.profileAvatar.style.setProperty("--avatar-hue", hueFor(name));
+    applyAccent(els.profileAvatar, state.profileColor);
+    for (const button of els.colorList.querySelectorAll("button")) {
+      button.setAttribute("aria-pressed", String((button.dataset.color || "") === state.profileColor));
+    }
+    const status = els.profileStatus.value.trim().slice(0, STATUS_MAX);
+    els.profilePreview.textContent = (state.profileColor || "Default colour") + " · " + (status || "No status");
+  }
+
+  function openProfile() {
+    if (!els.profileDialog) return;
+    if (!state.name && !state.token) {
+      showGate("");
+      return;
+    }
+    state.profileColor = (state.me && state.me.color) || "";
+    els.profileStatus.value = (state.me && state.me.status) || "";
+    els.profileStatus.disabled = !state.connected;
+    els.profileSave.disabled = !state.connected;
+    els.profileError.hidden = true;
+    applyPrefs();
+    els.profileDialog.classList.remove("hidden");
+    renderProfileEditor();
+    els.profileStatus.focus();
+  }
+
+  function closeProfile() {
+    if (els.profileDialog) els.profileDialog.classList.add("hidden");
+  }
+
+  function saveProfile() {
+    if (!els.profileDialog) return;
+    const status = els.profileStatus.value.replace(/\s+/g, " ").trim().slice(0, STATUS_MAX);
+    state.profileColor = /^#[0-9a-f]{6}$/i.test(state.profileColor) ? state.profileColor.toLowerCase() : "";
+    if (state.me) {
+      state.me.color = state.profileColor;
+      state.me.status = status;
+    }
+    if (state.connected) send({ t: "profile", color: state.profileColor, status });
+    else notify("Profile colour and status save once Seuss Calls is connected.", true);
+    renderIdentity();
+    renderMembers();
+    recolorMessages();
+    closeProfile();
+  }
+
+  function setPref(key, value) {
+    state.prefs[key] = Boolean(value);
+    writePrefs();
+    applyPrefs();
+    renderHistory(Array.isArray(state.histories[state.view]) ? state.histories[state.view] : []);
+  }
+
   function toggleMembers() {
     const hidden = els.members.classList.toggle("calls-members-hidden");
     overlay.querySelector(".calls-app").classList.toggle("calls-members-off", hidden);
@@ -2812,7 +3177,10 @@
 
   els.channels.forEach(button => button.addEventListener("click", () => setView(button.dataset.callsView)));
   els.composer.addEventListener("submit", sendChat);
-  els.input.addEventListener("input", updateCounter);
+  els.input.addEventListener("input", () => {
+    updateCounter();
+    maybeTyping();
+  });
   els.input.addEventListener("keydown", event => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -2847,6 +3215,15 @@
   els.gate.addEventListener("submit", submitGate);
   els.gateCancel.addEventListener("click", cancelGate);
   els.signOut.addEventListener("click", signOut);
+  els.profile.addEventListener("click", openProfile);
+  els.profileClose.addEventListener("click", closeProfile);
+  els.profileSave.addEventListener("click", saveProfile);
+  els.profileStatus.addEventListener("input", renderProfileEditor);
+  els.profileDialog.addEventListener("click", event => {
+    if (event.target === els.profileDialog) closeProfile();
+  });
+  els.prefCompact.addEventListener("change", () => setPref("compact", els.prefCompact.checked));
+  els.prefClock.addEventListener("change", () => setPref("clock24", els.prefClock.checked));
   els.screenAction.addEventListener("click", () => {
     if (state.screenAction && typeof state.screenAction.run === "function") state.screenAction.run();
   });
@@ -3405,6 +3782,9 @@
   updateAnnounceDot();
   updateCounter();
   updateAnnounceCounter();
+  applyPrefs();
+  buildColorList();
+  renderTyping();
   updateMini();
   if (state.pendingInvite) setTimeout(() => openPanel(), 250);
   // On a narrow screen the member list is a drawer, closed until asked for.

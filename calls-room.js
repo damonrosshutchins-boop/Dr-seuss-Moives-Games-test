@@ -74,7 +74,11 @@ export const CALLS_LIMITS = Object.freeze({
   serverAdminCodeTries: 5,
   serverAdminCodeWindowMs: 600000,
   serverMembersMax: 100,
-  serverInviteChars: 12
+  serverInviteChars: 12,
+  statusMax: 40,
+  reactionEmojiMax: 6,
+  reactionNamesMax: 50,
+  typingWindowMs: 1500
 });
 
 const DEFAULT_SERVER_ID = "global";
@@ -82,6 +86,10 @@ const SERVER_COLOR = /^#[0-9a-f]{6}$/i;
 const SERVER_ID = /^[a-z0-9][a-z0-9-]{3,47}$/;
 const INVITE_CODE = /^[a-f0-9]{8,24}$/i;
 const CHANNEL_ID = /^[a-z0-9][a-z0-9-]{1,47}$/;
+// Reactions are an allowlist, not free text: the emoji is echoed to every
+// client and stored, so it must never be an arbitrary string.
+const REACTIONS = Object.freeze(["👍", "❤️", "😂", "🎉", "👀", "🔥"]);
+const PROFILE_COLOR = /^#[0-9a-f]{6}$/i;
 
 // The public lobby keeps its historical channel ids so old clients and stored
 // history continue to resolve. Every custom server starts with the same three
@@ -187,6 +195,36 @@ function cleanPassword(value) {
   return /[\u0000-\u001f]/.test(password) ? "" : password;
 }
 
+function cleanProfileColor(value) {
+  const color = String(value ?? "").trim().toLowerCase();
+  return PROFILE_COLOR.test(color) ? color : "";
+}
+
+function cleanStatus(value) {
+  return String(value ?? "")
+    .replace(CONTROL, "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, CALLS_LIMITS.statusMax);
+}
+
+function cleanReactions(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry.emoji !== "string" || !REACTIONS.includes(entry.emoji)) continue;
+    const names = Array.isArray(entry.names)
+      ? [...new Set(entry.names.filter(name =>
+        typeof name === "string" && name.length >= CALLS_LIMITS.nameMin && name.length <= CALLS_LIMITS.nameMax
+      ))].slice(0, CALLS_LIMITS.reactionNamesMax)
+      : [];
+    if (names.length) out.push({ emoji: entry.emoji, names });
+    if (out.length >= CALLS_LIMITS.reactionEmojiMax) break;
+  }
+  return out;
+}
+
 function cleanClientId(value) {
   const id = String(value ?? "");
   return /^[A-Za-z0-9_-]{8,64}$/.test(id) ? id : "";
@@ -265,7 +303,8 @@ function cleanHistory(list, max) {
       mentions: Array.isArray(message.mentions)
         ? [...new Set(message.mentions.filter(rank => ["all", "owner", "admin", "member"].includes(rank)))]
         : (["all", "owner", "admin", "member"].includes(message.mention) ? [message.mention] : []),
-      ts: Number(message.ts) || Date.now()
+      ts: Number(message.ts) || Date.now(),
+      reactions: cleanReactions(message.reactions)
     }));
 }
 
@@ -354,6 +393,8 @@ export class CallsRoom {
         lastSeenAt: Number(value.lastSeenAt) || Number(value.createdAt) || Date.now(),
         claimedAt: Number(value.claimedAt) || 0,
         timeoutUntil: Math.max(0, Number(value.timeoutUntil) || 0),
+        color: cleanProfileColor(value.color),
+        status: cleanStatus(value.status),
         claiming: false,
         banned: value.banned && typeof value.banned === "object" ? { at: Number(value.banned.at) || Date.now(), by: String(value.banned.by || "") } : null
       };
@@ -400,7 +441,7 @@ export class CallsRoom {
 
   snapshot() {
     return {
-      version: 3,
+      version: 4,
       history: this.history,
       announcements: this.announcements,
       accounts: this.accounts,
@@ -1431,6 +1472,8 @@ export class CallsRoom {
           lastSeenAt: now,
           claimedAt: 0,
           timeoutUntil: 0,
+          color: "",
+          status: "",
           claiming: false,
           banned: null
         };
@@ -1538,7 +1581,9 @@ export class CallsRoom {
         claimed: Boolean(account.hash),
         token,
         mutedUntil: timeoutUntil,
-        serverId: server.id
+        serverId: server.id,
+        color: account.color || "",
+        status: account.status || ""
       },
       server: this.publicServer(server, account),
       servers: this.serverListFor(account),
@@ -1583,6 +1628,9 @@ export class CallsRoom {
     switch (data.t) {
       case "chat": return this.chat(member, data.text, data.channel);
       case "announce": return this.announce(member, data.text);
+      case "react": return this.react(member, data);
+      case "typing": return this.typing(member, data.channel);
+      case "profile": return this.setProfile(member, data);
       case "voice": return this.voice(member, data.on === true);
       case "mute": return this.mute(member, data.muted === true);
       case "camera": return this.camera(member, data.on === true);
@@ -1641,7 +1689,8 @@ export class CallsRoom {
       text,
       mention: mentions[0] || "",
       mentions,
-      ts: now
+      ts: now,
+      reactions: []
     };
     if (server.id === DEFAULT_SERVER_ID) {
       this.history.push(message);
@@ -1653,6 +1702,72 @@ export class CallsRoom {
     }
     this.broadcastServer(server.id, { t: "chat", msg: message });
     this.persist();
+  }
+
+  messageById(server, channelId, id) {
+    if (!id) return null;
+    const list = server.id === DEFAULT_SERVER_ID
+      ? this.history
+      : (server.histories[channelId] || []);
+    return list.find(message => message.id === id && message.channel === channelId) || null;
+  }
+
+  // One reaction per person per emoji; clicking the same one removes it. Names
+  // are public already, so the stored reaction list never carries account keys.
+  react(member, data) {
+    const server = this.currentServer(member);
+    if (!server) return;
+    const channel = this.channelById(server, String(data.channel || ""));
+    if (!channel || channel.kind !== "text") return;
+    const emoji = REACTIONS.includes(data.emoji) ? data.emoji : "";
+    if (!emoji) return;
+    const message = this.messageById(server, channel.id, String(data.id || ""));
+    if (!message) return;
+    const reactions = cleanReactions(message.reactions);
+    let entry = reactions.find(item => item.emoji === emoji);
+    if (!entry) {
+      if (reactions.length >= CALLS_LIMITS.reactionEmojiMax) return;
+      entry = { emoji, names: [] };
+      reactions.push(entry);
+    }
+    const at = entry.names.indexOf(member.name);
+    if (at >= 0) entry.names.splice(at, 1);
+    else if (entry.names.length < CALLS_LIMITS.reactionNamesMax) entry.names.push(member.name);
+    else return;
+    message.reactions = reactions.filter(item => item.names.length);
+    this.persist();
+    this.broadcastServer(server.id, {
+      t: "reaction",
+      channel: channel.id,
+      id: message.id,
+      reactions: message.reactions
+    });
+  }
+
+  // Ephemeral presence only: no history, no persistence, and each member is
+  // rate-limited so a script cannot flood every client.
+  typing(member, rawChannel) {
+    const server = this.currentServer(member);
+    if (!server) return;
+    const channel = this.channelById(server, String(rawChannel || ""));
+    if (!channel || channel.kind !== "text") return;
+    const now = Date.now();
+    if (now - (member.typingAt || 0) < CALLS_LIMITS.typingWindowMs) return;
+    member.typingAt = now;
+    for (const other of this.members.values()) {
+      if (other.id === member.id || other.serverId !== server.id) continue;
+      this.send(other.id, { t: "typing", channel: channel.id, name: member.name });
+    }
+  }
+
+  setProfile(member, data) {
+    const account = this.accounts[member.key];
+    if (!account) return;
+    if (Object.prototype.hasOwnProperty.call(data, "color")) account.color = cleanProfileColor(data.color);
+    if (Object.prototype.hasOwnProperty.call(data, "status")) account.status = cleanStatus(data.status);
+    this.persist();
+    this.announceUsers(member.serverId);
+    this.send(member.id, { t: "profile", color: account.color, status: account.status });
   }
 
   announce(member, rawText) {
@@ -2048,7 +2163,9 @@ export class CallsRoom {
           voice: member.voice,
           muted: member.muted,
           camera: Boolean(member.camera),
-          timeoutUntil: member.timeoutUntil > Date.now() ? member.timeoutUntil : 0
+          timeoutUntil: member.timeoutUntil > Date.now() ? member.timeoutUntil : 0,
+          color: (account && account.color) || "",
+          status: (account && account.status) || ""
         };
       })
       .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "en", { sensitivity: "base" }) || String(a.id).localeCompare(String(b.id)));

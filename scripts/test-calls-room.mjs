@@ -732,4 +732,81 @@ async function act(context, id, type, extra = {}) {
   console.log("voice and camera presence: ok");
 }
 
+/* --------------------------------------- reactions, typing and profiles */
+{
+  const context = makeRoom();
+  const ada = await join(context, "ada", { name: "Ada", password: "ada-password", clientId: "client-ada" });
+  const bo = await join(context, "bo", { name: "Bo", password: "bo-password", clientId: "client-bo" });
+  assert.equal(ada.t, "welcome");
+  assert.equal(bo.t, "welcome");
+
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "chat", text: "Hello there", channel: "global" }));
+  const delivered = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "chat").message;
+  const messageId = delivered.msg.id;
+  assert.deepEqual(delivered.msg.reactions, [], "new messages start with no reactions");
+
+  context.outbox.length = 0;
+  await context.room.handle("bo", JSON.stringify({ t: "react", id: messageId, channel: "global", emoji: "👍" }));
+  const reacted = context.outbox.find(entry => entry.id === "ada" && entry.message.t === "reaction").message;
+  assert.deepEqual(reacted.reactions, [{ emoji: "👍", names: ["Bo"] }], "a reaction reaches the other members");
+  assert.ok(context.outbox.some(entry => entry.id === "bo" && entry.message.t === "reaction"), "the sender sees their own reaction");
+
+  context.outbox.length = 0;
+  await context.room.handle("bo", JSON.stringify({ t: "react", id: messageId, channel: "global", emoji: "👍" }));
+  const removed = context.outbox.find(entry => entry.id === "ada" && entry.message.t === "reaction").message;
+  assert.deepEqual(removed.reactions, [], "clicking the same reaction removes it");
+
+  await context.room.handle("ada", JSON.stringify({ t: "react", id: messageId, channel: "global", emoji: "🔥" }));
+  await context.room.handle("bo", JSON.stringify({ t: "react", id: messageId, channel: "global", emoji: "🔥" }));
+  const both = context.room.history.find(message => message.id === messageId).reactions;
+  assert.deepEqual(both[0].names.sort(), ["Ada", "Bo"], "two people can react with the same emoji");
+
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "react", id: messageId, channel: "global", emoji: "💥" }));
+  await context.room.handle("ada", JSON.stringify({ t: "react", id: "not-a-message", channel: "global", emoji: "👍" }));
+  assert.equal(context.outbox.filter(entry => entry.message.t === "reaction").length, 0, "reactions must use the allowlist and a real message");
+
+  const reactedSnapshot = JSON.parse(JSON.stringify(context.room.snapshot()));
+  const reactionsKept = makeRoom({ state: reactedSnapshot });
+  assert.deepEqual(reactionsKept.room.history.find(message => message.id === messageId).reactions, both, "reactions survive a restart");
+
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "profile", color: "#FF0000", status: "  Hello\nworld  " }));
+  const profile = context.outbox.find(entry => entry.id === "ada" && entry.message.t === "profile").message;
+  assert.equal(profile.color, "#ff0000", "the accent colour is normalised");
+  assert.equal(profile.status, "Hello world", "the custom status is cleaned");
+  const listed = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "users").message.users.find(user => user.name === "Ada");
+  assert.equal(listed.color, "#ff0000", "members see the accent colour");
+  assert.equal(listed.status, "Hello world", "members see the custom status");
+
+  await context.room.handle("ada", JSON.stringify({ t: "profile", color: "javascript:alert(1)", status: "x".repeat(80) }));
+  const clamped = context.outbox.filter(entry => entry.id === "ada" && entry.message.t === "profile").at(-1).message;
+  assert.equal(clamped.color, "", "a non-colour is rejected");
+  assert.equal(clamped.status.length, CALLS_LIMITS.statusMax, "the status is capped");
+
+  const profiled = makeRoom({ state: JSON.parse(JSON.stringify(context.room.snapshot())) });
+  assert.equal(profiled.room.accounts.ada.color, "", "the profile is persisted");
+  assert.equal(profiled.room.accounts.ada.status.length, CALLS_LIMITS.statusMax);
+
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "typing", channel: "global" }));
+  const typing = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "typing");
+  assert.ok(typing, "other members receive the typing indicator");
+  assert.equal(typing.message.name, "Ada");
+  assert.ok(!context.outbox.some(entry => entry.id === "ada" && entry.message.t === "typing"), "the typist does not receive their own indicator");
+  assert.ok(!context.outbox.some(entry => entry.message.t === "users"), "typing does not broadcast presence");
+
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "typing", channel: "global" }));
+  assert.equal(context.outbox.filter(entry => entry.message.t === "typing").length, 0, "typing is throttled per member");
+
+  await new Promise(resolve => setTimeout(resolve, 1600));
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "typing", channel: "announcements" }));
+  assert.equal(context.outbox.filter(entry => entry.message.t === "typing").length, 0, "only text channels carry typing");
+
+  console.log("reactions, typing and profiles: ok");
+}
+
 console.log("Seuss Calls room tests passed.");
