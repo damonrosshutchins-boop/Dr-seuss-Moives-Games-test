@@ -1248,7 +1248,7 @@ app.use("/assets",express.static(path.join(process.cwd(),"assets")));
 app.use("/games",express.static(path.join(process.cwd(),"games")));
 app.use("/games",express.static(path.join(process.cwd(),"dist","games")));
 // Publish only the frontend entrypoints, not server source or configuration files.
-for (const file of ["index.html","gate.js","library.js","proxy-client.js","proxy-headers.js","proxy-politeness.js","proxy-fallback.js","sw.js","calls.js","calls.css","glass.css","arctic-tokens.css","arctic.css","cloak.js","blob-cloak.js","seuss-search.html","search-client.js","ares.html"]) {
+for (const file of ["index.html","gate.js","library.js","proxy-client.js","proxy-headers.js","proxy-politeness.js","proxy-fallback.js","sw.js","calls.js","calls.css","glass.css","arctic-tokens.css","arctic.css","cloak.js","blob-cloak.js","seuss-search.html","search-client.js","ares.html","cinema.html","cinema.css","cinema.js"]) {
  // The search page and the shared top bar link to `./index.html#library`, so
  // the arcade must answer at both `/` and `/index.html`.
  const routes=file==="index.html"?["/","/index.html"]:["/"+file];
@@ -1265,7 +1265,8 @@ const callsRoom=new CallsRoom({
  send:(id,message)=>{const ws=callsSockets.get(id);if(ws&&ws.readyState===1)ws.send(JSON.stringify(message));},
  close:(id,reason)=>{const ws=callsSockets.get(id);if(ws&&ws.readyState===1){try{ws.close(4001,String(reason||"closed").slice(0,100));}catch{}}},
  isOpen:id=>{const ws=callsSockets.get(id);return Boolean(ws&&ws.readyState===1);},
- adminPassword: process.env.ADMIN_PASSWORD || ""
+ adminPassword: process.env.ADMIN_PASSWORD || "",
+ superadminPassword: process.env.SUPERADMIN_PASSWORD || ""
 });
 callsWss.on("connection",ws=>{
  const id=randomUUID();

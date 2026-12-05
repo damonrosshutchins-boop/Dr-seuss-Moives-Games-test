@@ -8,6 +8,7 @@ import { CallsRoom, CALLS_LIMITS } from "../calls-room.js";
 
 const ADMIN = "test-admin-password";
 const MEMBER = "member-password";
+const SUPERADMIN = "test-superadmin-password";
 
 function makeRoom(options = {}) {
   const outbox = [];
@@ -16,6 +17,7 @@ function makeRoom(options = {}) {
     send: (id, message) => outbox.push({ id, message }),
     close: (id, reason) => closed.push({ id, reason }),
     adminPassword: ADMIN,
+    superadminPassword: SUPERADMIN,
     ...options
   });
   return { room, outbox, closed };
@@ -319,6 +321,203 @@ async function act(context, id, type, extra = {}) {
   assert.equal(next.t, "welcome", "an inactive guest flood cannot close the room to new names");
 
   console.log("guest flood and account cap: ok");
+}
+
+/* --------------------------------------------------------- custom servers */
+{
+  const context = makeRoom();
+  const owner = await join(context, "owner", { name: "Owner", password: "owner-password", clientId: "client-owner" });
+  assert.equal(owner.t, "welcome");
+
+  const guest = await join(context, "guest", { name: "Guest", clientId: "client-guest" });
+  assert.equal(guest.t, "welcome");
+  assert.equal((await act(context, "guest", "createServer", { name: "Guest Club" })).t, "error", "an unclaimed guest cannot own a server");
+  assert.equal(Object.keys(context.room.servers).length, 0, "the refused guest server was not stored");
+
+  context.outbox.length = 0;
+  await context.room.handle("owner", JSON.stringify({
+    t: "createServer",
+    name: "Rocket Club",
+    icon: "🚀",
+    color: "#123abc",
+    description: "A private place for rocket people.",
+    visibility: "private",
+    adminCode: "rocket-admin"
+  }));
+  const created = context.outbox.map(entry => entry.message).find(message => message.t === "serverCreated");
+  assert.ok(created && created.server, "creating a server returns its public metadata");
+  const serverId = created.server.id;
+  assert.equal(created.server.role, "owner");
+  assert.equal(created.server.visibility, "private");
+  assert.match(created.server.inviteCode, /^[a-f0-9]{12}$/);
+  assert.equal(created.server.channels.length, 3);
+
+  const ownerTab = await join(context, "owner-tab", { token: owner.you.token, serverId, clientId: "client-owner" });
+  assert.equal(ownerTab.t, "welcome");
+  assert.equal(ownerTab.server.id, serverId);
+  assert.equal(ownerTab.you.role, "owner");
+  assert.equal(ownerTab.server.isOwner, true);
+  assert.ok(ownerTab.servers.some(server => server.id === serverId));
+
+  const outsider = await join(context, "outsider", { name: "Outsider", password: "outside-password", serverId, clientId: "client-outside" });
+  assert.equal(outsider.reason, "server", "invite-only servers refuse an outsider");
+
+  const friend = await join(context, "friend", { name: "Friend", password: "friend-password", serverId, invite: created.server.inviteCode, clientId: "client-friend" });
+  assert.equal(friend.t, "welcome");
+  assert.equal(friend.server.id, serverId);
+  assert.equal(friend.you.role, "member", "a valid invite joins a private server as a member");
+
+  const guestMember = await join(context, "guest-member", { name: "Guest Member", invite: created.server.inviteCode, clientId: "client-guest-member" });
+  assert.equal(guestMember.t, "welcome");
+  assert.equal((await act(context, "guest-member", "claimServerAdmin", { code: "rocket-admin" })).t, "error", "an unclaimed guest cannot claim server admin");
+
+  const listedForOutsider = await join(context, "list-check", { name: "List Check", password: "list-password", clientId: "client-list" });
+  assert.equal(listedForOutsider.t, "welcome");
+  assert.ok(!listedForOutsider.servers.some(server => server.id === serverId), "private servers are not discoverable");
+
+  // Every recipient gets their own role and ownership flags. A server update
+  // must never hand a member the owner's controls.
+  await act(context, "owner-tab", "updateServer", { visibility: "public", description: "A public place for rocket people." });
+  const friendUpdate = context.outbox.find(entry => entry.id === "friend" && entry.message.t === "serverUpdated");
+  assert.ok(friendUpdate, "a server update reaches every member");
+  assert.equal(friendUpdate.message.server.visibility, "public");
+  assert.equal(friendUpdate.message.server.role, "member", "a member keeps their own role in a broadcast");
+  assert.equal(friendUpdate.message.server.isOwner, false, "a member is not marked as the owner");
+
+  const seeker = await join(context, "seeker", { name: "Seeker", password: "seeker-password", clientId: "client-seeker" });
+  assert.equal(seeker.t, "welcome");
+  assert.ok(seeker.servers.some(server => server.id === serverId && server.visibility === "public"), "public servers appear in discovery");
+  const seekerServer = await join(context, "seeker-server", { token: seeker.you.token, serverId, clientId: "client-seeker" });
+  assert.equal(seekerServer.t, "welcome", "a public server accepts a direct join");
+  assert.equal(seekerServer.you.role, "member");
+  assert.ok(context.room.servers[serverId].members[Object.values(context.room.accounts).find(account => account.name === "Seeker").key], "the public join is stored as membership");
+  const seekerTab = await join(context, "seeker-tab", { token: seeker.you.token, serverId, clientId: "client-seeker" });
+  assert.equal(seekerTab.t, "welcome", "a second tab joins the same account");
+  context.outbox.length = 0;
+  await context.room.handle("seeker-server", JSON.stringify({ t: "leaveServer" }));
+  assert.ok(context.outbox.some(entry => entry.id === "seeker-server" && entry.message.t === "serverLeft"), "a member can leave a server");
+  assert.ok(context.outbox.some(entry => entry.id === "seeker-tab" && entry.message.t === "serverLeft"), "leaving also removes the account's other tabs");
+  assert.ok(!context.room.members.has("seeker-tab"), "the second tab is no longer a live server member");
+  assert.ok(!context.room.servers[serverId].members[Object.values(context.room.accounts).find(account => account.name === "Seeker").key], "leaving removes the membership");
+
+  const originalMembers = { ...context.room.servers[serverId].members };
+  let filler = 0;
+  while (Object.keys(context.room.servers[serverId].members).length < CALLS_LIMITS.serverMembersMax) {
+    context.room.servers[serverId].members["filler-" + filler] = { role: "member", joinedAt: Date.now() };
+    filler += 1;
+  }
+  const fullServer = await join(context, "full-seeker", { name: "Full Seeker", password: "full-password", serverId, clientId: "client-full" });
+  assert.equal(fullServer.reason, "full", "a custom server at its member cap refuses a join");
+  assert.equal(fullServer.serverId, serverId, "the full refusal names the server so the client can fall back");
+  context.room.servers[serverId].members = originalMembers;
+
+  await act(context, "owner-tab", "updateServer", { visibility: "private" });
+  const oldInvite = context.room.servers[serverId].inviteCode;
+  await act(context, "owner-tab", "resetServerInvite");
+  const newInvite = context.room.servers[serverId].inviteCode;
+  assert.notEqual(newInvite, oldInvite, "resetting the invite creates a new code");
+  const staleInvite = await join(context, "stale-invite", { name: "Stale Invite", password: "stale-password", invite: oldInvite, clientId: "client-stale" });
+  assert.equal(staleInvite.reason, "server", "the old invite stops working");
+  const invited = await join(context, "new-invite", { name: "New Invite", password: "new-password", invite: newInvite, clientId: "client-new" });
+  assert.equal(invited.t, "welcome", "the new invite links to the private server");
+
+  await act(context, "friend", "claimServerAdmin", { code: "rocket-admin" });
+  assert.equal(context.room.servers[serverId].members.friend.role, "admin", "the server admin code promotes a member");
+
+  context.outbox.length = 0;
+  await context.room.handle("owner-tab", JSON.stringify({ t: "createChannel", name: "Launch Pad", topic: "Countdown chatter" }));
+  const channelUpdate = context.outbox.map(entry => entry.message).find(message => message.t === "serverUpdated");
+  const launch = channelUpdate.server.channels.find(channel => channel.name === "launch-pad");
+  assert.ok(launch, "the owner can create a text channel");
+  await act(context, "owner-tab", "updateChannel", { channelId: launch.id, name: "Launch Deck", topic: "Countdown notes" });
+  assert.equal(context.room.servers[serverId].channels.find(channel => channel.id === launch.id).name, "launch-deck", "the owner can rename a channel");
+  assert.equal(context.room.servers[serverId].channels.find(channel => channel.id === launch.id).topic, "Countdown notes", "the owner can set a channel topic");
+  assert.equal((await act(context, "owner-tab", "createChannel", { name: "Launch Deck" })).t, "error", "duplicate channel names are refused");
+
+  await act(context, "owner-tab", "createChannel", { name: "Temporary" });
+  const temporary = context.room.servers[serverId].channels.find(channel => channel.name === "temporary");
+  assert.ok(temporary, "a temporary channel exists");
+  await act(context, "owner-tab", "deleteChannel", { channelId: temporary.id });
+  assert.ok(!context.room.servers[serverId].channels.some(channel => channel.id === temporary.id), "an added channel can be deleted");
+  assert.equal((await act(context, "owner-tab", "deleteChannel", { channelId: "general" })).t, "error", "the default channels cannot be deleted");
+
+  for (let attempt = 0; attempt < CALLS_LIMITS.serverAdminCodeTries; attempt += 1) {
+    await act(context, "new-invite", "claimServerAdmin", { code: "wrong-" + attempt });
+  }
+  const lockedClaim = await act(context, "new-invite", "claimServerAdmin", { code: "rocket-admin" });
+  assert.equal(lockedClaim.t, "error", "repeated wrong admin codes are locked out");
+  assert.match(lockedClaim.message, /Too many incorrect admin codes/);
+
+  await act(context, "owner-tab", "chat", { channel: launch.id, text: "T-minus ten" });
+  const launchHistory = context.room.servers[serverId].histories[launch.id];
+  assert.equal(launchHistory.at(-1).text, "T-minus ten");
+  assert.equal(launchHistory.at(-1).channel, launch.id);
+  assert.ok(!context.outbox.some(entry => entry.id === "list-check" && entry.message.t === "chat"), "server chat does not leak to another server");
+
+  const superadmin = await join(context, "super", { name: "Root", password: SUPERADMIN, clientId: "client-super" });
+  assert.equal(superadmin.you.role, "admin");
+  assert.equal(superadmin.you.superadmin, true, "the owner password creates a global superadmin");
+  const superTab = await join(context, "super-tab", { token: superadmin.you.token, serverId, clientId: "client-super" });
+  assert.equal(superTab.server.id, serverId);
+  assert.equal(superTab.you.role, "admin", "superadmin access overrides invite-only");
+  assert.ok(!context.room.servers[serverId].members.root, "dynamic superadmin access is not persisted as a server role");
+
+  const globalAdmin = await join(context, "global-admin", { name: "Global Admin", password: ADMIN, clientId: "client-global" });
+  const globalAdminTab = await join(context, "global-admin-tab", { token: globalAdmin.you.token, serverId, clientId: "client-global" });
+  assert.equal(globalAdminTab.you.role, "admin", "the global admin keeps dynamic server access");
+  const globalAdminKey = Object.values(context.room.accounts).find(account => account.name === "Global Admin").key;
+  assert.ok(!context.room.servers[serverId].members[globalAdminKey], "global admin access is not persisted as a server role");
+
+  const rejectedBan = await act(context, "friend", "moderate", { action: "ban", target: superTab.you.id });
+  assert.equal(rejectedBan.t, "error", "a server admin cannot ban the superadmin");
+  assert.ok(context.room.members.has("super-tab"), "the superadmin stays connected after the refused ban");
+  const rootAccount = Object.values(context.room.accounts).find(account => account.name === "Root");
+  context.room.servers[serverId].bans.push({ key: rootAccount.key, name: "Root", clientId: "client-super", at: Date.now(), by: "test" });
+  const superSnapshot = JSON.parse(JSON.stringify(context.room.snapshot()));
+  const rotatedSuperContext = makeRoom({ state: superSnapshot, superadminPassword: "rotated-super-password" });
+  const rotatedSuper = await join(rotatedSuperContext, "super-rotated", { token: superadmin.you.token, clientId: "client-super" });
+  assert.equal(rotatedSuper.you.superadmin, false, "rotating SUPERADMIN_PASSWORD revokes old superadmin tokens");
+  assert.equal(rotatedSuper.you.role, "member", "a superadmin-only admin role is revoked with the superadmin flag");
+  assert.ok(context.room.serverModerated(rootAccount.key), "a server ban protects its account from pruning");
+  const superBypass = await join(context, "super-bypass", { token: superadmin.you.token, serverId, clientId: "client-super" });
+  assert.equal(superBypass.t, "welcome", "the superadmin joins even when a ban entry exists");
+  assert.equal(superBypass.you.role, "admin");
+
+  const friendKey = Object.values(context.room.accounts).find(account => account.name === "Friend").key;
+  context.room.servers[serverId].clientBans["orphan-client"] = { at: Date.now(), name: "Orphan" };
+  const snapshot = JSON.parse(JSON.stringify(context.room.snapshot()));
+  const restarted = makeRoom({ state: snapshot });
+  const back = await join(restarted, "owner-back", { token: owner.you.token, serverId, clientId: "client-owner" });
+  assert.equal(back.you.role, "owner", "server ownership survives a restart");
+  assert.equal(back.server.name, "Rocket Club");
+  assert.equal(restarted.room.servers[serverId].histories[launch.id].at(-1).text, "T-minus ten");
+  assert.equal(restarted.room.servers[serverId].members[friendKey].role, "admin", "a code-granted server admin survives a restart");
+  assert.ok(!restarted.room.servers[serverId].clientBans["orphan-client"], "a browser ban without a ban-list entry is dropped on restore");
+
+  const legacy = JSON.parse(JSON.stringify(snapshot));
+  legacy.servers[serverId].members[friendKey].role = "admin";
+  delete legacy.servers[serverId].members[friendKey].source;
+  const migrated = makeRoom({ state: legacy });
+  assert.equal(migrated.room.servers[serverId].members[friendKey].role, "member", "an unsourced legacy admin role is demoted on restore");
+
+  const duplicateOwner = JSON.parse(JSON.stringify(snapshot));
+  duplicateOwner.servers[serverId].members[friendKey].role = "owner";
+  const normalized = makeRoom({ state: duplicateOwner });
+  assert.equal(normalized.room.servers[serverId].members[friendKey].role, "member", "a second stored owner role is demoted on restore");
+
+  context.room.removeAccountFromServers(friendKey);
+  assert.ok(!context.room.servers[serverId].members[friendKey], "removing an account clears its server membership");
+
+  await act(restarted, "owner-back", "setServerAdminCode", { code: "rotated-admin-code" });
+  assert.equal(restarted.room.servers[serverId].members[friendKey].role, "member", "rotating the admin code demotes code-granted admins");
+  assert.ok(restarted.outbox.some(entry => entry.id === "owner-back" && entry.message.t === "notice" && /demoted/.test(entry.message.message)), "the owner sees the demotion notice");
+
+  restarted.outbox.length = 0;
+  await restarted.room.handle("owner-back", JSON.stringify({ t: "deleteServer" }));
+  assert.ok(restarted.outbox.some(entry => entry.id === "owner-back" && entry.message.t === "serverDeleted"), "the owner can delete the server");
+  assert.ok(!restarted.room.servers[serverId], "a deleted server is removed from storage");
+
+  console.log("custom servers, invites, admin codes and superadmin: ok");
 }
 
 console.log("Seuss Calls room tests passed.");

@@ -1,7 +1,7 @@
-// One global Seuss Calls room: accounts, #global chat, an announcements
-// channel, voice presence and WebRTC signaling. The Cloudflare Durable Object
-// in cloudflare/arcade and the local dev server in server.mjs both drive this
-// module, so the room behaves the same in production and on a laptop.
+// Seuss Calls rooms: accounts, the Seuss Lounge plus custom servers, text and
+// announcement channels, voice presence and WebRTC signaling. The Cloudflare
+// Durable Object in cloudflare/arcade and the local dev server in server.mjs
+// both drive this module, so rooms behave the same in production and locally.
 //
 // Accounts are server-side. A name may be claimed with an optional password;
 // claimed names can only be used again with that password (or a session token
@@ -22,6 +22,13 @@
 // joins, so rotating the password actually revokes the old role.
 const ADMIN_PASSWORD_SALT = "9f2c4b6d8e0a1c3e5f7b9d2a4c6e8f01";
 const ADMIN_PASSWORD_HASH = "90fd650ee8da4a1921198931deaba1689b4738be98a28342305a380269d037f8";
+
+// The owner's requested override is stored as a salted PBKDF2 hash, not in
+// plaintext, because this repository is public. Set SUPERADMIN_PASSWORD on the
+// Worker (or in the local environment) to override or rotate it. Per-server
+// admin codes are stored the same way.
+const SUPERADMIN_PASSWORD_SALT = "0f38c779b4fa31d166f53e224c961d1e";
+const SUPERADMIN_PASSWORD_HASH = "c6f309d2b2449d1453b0eb00deef43d8d026ce9cd740b54e699ac0843f67668f";
 
 export const CALLS_LIMITS = Object.freeze({
   nameMin: 2,
@@ -50,8 +57,101 @@ export const CALLS_LIMITS = Object.freeze({
   passwordLockWindowMs: 600000,
   timeoutMinutes: 10,
   timeoutMaxMinutes: 1440,
-  iterations: 80000
+  iterations: 80000,
+  serversMax: 40,
+  serverNameMin: 2,
+  serverNameMax: 32,
+  serverDescriptionMax: 240,
+  serverIconMax: 8,
+  serverChannelsMax: 8,
+  channelNameMin: 1,
+  channelNameMax: 24,
+  serverAdminCodeMin: 6,
+  serverAdminCodeMax: 64,
+  serverAdminCodeTries: 5,
+  serverAdminCodeWindowMs: 600000,
+  serverMembersMax: 100,
+  serverInviteChars: 12
 });
+
+const DEFAULT_SERVER_ID = "global";
+const SERVER_COLOR = /^#[0-9a-f]{6}$/i;
+const SERVER_ID = /^[a-z0-9][a-z0-9-]{3,47}$/;
+const INVITE_CODE = /^[a-f0-9]{8,24}$/i;
+const CHANNEL_ID = /^[a-z0-9][a-z0-9-]{1,47}$/;
+
+// The public lobby keeps its historical channel ids so old clients and stored
+// history continue to resolve. Every custom server starts with the same three
+// functional channels, plus up to a few owner-created text channels.
+const DEFAULT_CHANNELS = Object.freeze([
+  { id: "global", name: "global", kind: "text", topic: "Everyone in the server sees this channel." },
+  { id: "announcements", name: "announcements", kind: "announcements", topic: "Server updates from admins." },
+  { id: "voice", name: "Voice", kind: "voice", topic: "Talk with people in this server." }
+]);
+const CUSTOM_CHANNELS = Object.freeze([
+  { id: "general", name: "general", kind: "text", topic: "The everyday channel for this server." },
+  { id: "announcements", name: "announcements", kind: "announcements", topic: "Server updates from admins." },
+  { id: "voice", name: "Voice", kind: "voice", topic: "Talk with people in this server." }
+]);
+
+function cleanServerId(value) {
+  const id = String(value ?? "").toLowerCase();
+  return SERVER_ID.test(id) ? id : "";
+}
+
+function cleanInvite(value) {
+  const code = String(value ?? "").trim();
+  return INVITE_CODE.test(code) ? code.toLowerCase() : "";
+}
+
+function cleanServerName(value) {
+  const name = String(value ?? "")
+    .replace(CONTROL, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, CALLS_LIMITS.serverNameMax);
+  return name.length >= CALLS_LIMITS.serverNameMin ? name : "";
+}
+
+function cleanServerDescription(value) {
+  return String(value ?? "")
+    .replace(CONTROL, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, CALLS_LIMITS.serverDescriptionMax);
+}
+
+function cleanServerIcon(value) {
+  return [...String(value ?? "")]
+    .filter(character => !/\s/.test(character))
+    .slice(0, CALLS_LIMITS.serverIconMax)
+    .join("") || "✦";
+}
+
+function cleanServerColor(value) {
+  return SERVER_COLOR.test(String(value ?? "")) ? String(value).toLowerCase() : "#5865f2";
+}
+
+function cleanChannelName(value) {
+  const name = String(value ?? "")
+    .replace(CONTROL, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, CALLS_LIMITS.channelNameMax);
+  return name.length >= CALLS_LIMITS.channelNameMin ? name : "";
+}
+
+function cleanChannelId(value) {
+  const id = String(value ?? "").toLowerCase();
+  return CHANNEL_ID.test(id) ? id : "";
+}
+
+function cleanServerCode(value) {
+  const code = String(value ?? "").slice(0, CALLS_LIMITS.serverAdminCodeMax);
+  if (code && code.length < CALLS_LIMITS.serverAdminCodeMin) return "";
+  return /[\u0000-\u001f]/.test(code) ? "" : code;
+}
 
 // Control characters would let a name or message break the chat layout.
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
@@ -158,7 +258,7 @@ function cleanHistory(list, max) {
 }
 
 export class CallsRoom {
-  constructor({ send = () => {}, close = null, saveState = null, state = null, adminPassword = "", isOpen = null } = {}) {
+  constructor({ send = () => {}, close = null, saveState = null, state = null, adminPassword = "", superadminPassword = "", isOpen = null } = {}) {
     this.send = send;
     this.close = close;
     this.saveState = saveState;
@@ -166,11 +266,15 @@ export class CallsRoom {
     this.adminHashPromise = adminPassword
       ? pbkdf2Hex(String(adminPassword), ADMIN_PASSWORD_SALT, CALLS_LIMITS.iterations)
       : Promise.resolve(ADMIN_PASSWORD_HASH);
+    this.superadminHashPromise = superadminPassword
+      ? pbkdf2Hex(String(superadminPassword), SUPERADMIN_PASSWORD_SALT, CALLS_LIMITS.iterations)
+      : Promise.resolve(SUPERADMIN_PASSWORD_HASH);
 
     this.members = new Map();
     this.authTimes = new Map();
     this.clientAuth = new Map();
     this.passwordFailures = new Map();
+    this.adminCodeFailures = new Map();
     this.departed = new Set();
     this.history = [];
     this.announcements = [];
@@ -180,6 +284,29 @@ export class CallsRoom {
     this.sessions = Object.create(null);
     this.bans = [];
     this.clientBans = Object.create(null);
+    // Custom servers live alongside the original public lobby. Accounts are
+    // global; membership, roles, bans and history are per server.
+    this.servers = Object.create(null);
+    this.defaultServer = {
+      id: DEFAULT_SERVER_ID,
+      name: "Seuss Lounge",
+      icon: "✦",
+      color: "#5865f2",
+      description: "The public lobby for everyone on Seuss Calls.",
+      visibility: "public",
+      ownerKey: "",
+      createdAt: 0,
+      updatedAt: 0,
+      inviteCode: "",
+      adminCodeHash: "",
+      adminCodeSalt: "",
+      adminCodeIterations: CALLS_LIMITS.iterations,
+      channels: DEFAULT_CHANNELS.map(channel => ({ ...channel })),
+      members: Object.create(null),
+      bans: [],
+      timeouts: Object.create(null),
+      histories: Object.create(null)
+    };
     this.saveChain = Promise.resolve();
     this.restore(state);
   }
@@ -204,6 +331,8 @@ export class CallsRoom {
         iterations: Math.min(200000, Math.max(10000, Number(value.iterations) || CALLS_LIMITS.iterations)),
         hash,
         role: value.role === "admin" ? "admin" : "member",
+        superadmin: value.superadmin === true,
+        superadminEpoch: typeof value.superadminEpoch === "string" ? value.superadminEpoch : (value.superadmin === true ? SUPERADMIN_PASSWORD_HASH : ""),
         adminEpoch: typeof value.adminEpoch === "string" ? value.adminEpoch : "",
         createdAt: Number(value.createdAt) || Date.now(),
         claimedAt: Number(value.claimedAt) || 0,
@@ -217,6 +346,8 @@ export class CallsRoom {
       if (!session || typeof session.key !== "string" || !this.accounts[session.key]) continue;
       this.sessions[token] = { key: session.key, at: Number(session.at) || Date.now() };
     }
+
+    this.restoreServers(state.servers);
 
     this.bans = (Array.isArray(state.bans) ? state.bans : [])
       .filter(entry => entry && typeof entry.key === "string" && this.accounts[entry.key])
@@ -252,13 +383,14 @@ export class CallsRoom {
 
   snapshot() {
     return {
-      version: 2,
+      version: 3,
       history: this.history,
       announcements: this.announcements,
       accounts: this.accounts,
       sessions: this.sessions,
       bans: this.bans,
-      clientBans: this.clientBans
+      clientBans: this.clientBans,
+      servers: this.servers
     };
   }
 
@@ -271,6 +403,265 @@ export class CallsRoom {
         // A failed write must never drop a live message; the next write retries.
         if (typeof console !== "undefined") console.error("Seuss Calls state save failed:", String(error));
       });
+  }
+
+  /* --------------------------------------------------------------- servers */
+  restoreServers(raw) {
+    this.servers = Object.create(null);
+    if (!raw || typeof raw !== "object") return;
+    for (const [rawId, value] of Object.entries(raw)) {
+      if (Object.keys(this.servers).length >= CALLS_LIMITS.serversMax) break;
+      const id = cleanServerId(rawId);
+      if (!id || id === DEFAULT_SERVER_ID || !value || typeof value !== "object") continue;
+      const name = cleanServerName(value.name);
+      if (!name) continue;
+      const channels = [];
+      const seenChannels = new Set();
+      for (const rawChannel of Array.isArray(value.channels) ? value.channels : []) {
+        if (channels.length >= CALLS_LIMITS.serverChannelsMax) break;
+        const channelId = cleanChannelId(rawChannel && rawChannel.id);
+        const kind = rawChannel && ["text", "announcements", "voice"].includes(rawChannel.kind) ? rawChannel.kind : "text";
+        if (!channelId || seenChannels.has(channelId) || (kind !== "text" && channelId !== kind)) continue;
+        seenChannels.add(channelId);
+        channels.push({
+          id: channelId,
+          name: cleanChannelName(rawChannel.name) || (kind === "voice" ? "Voice" : kind),
+          kind,
+          topic: String(rawChannel.topic || "").slice(0, CALLS_LIMITS.serverDescriptionMax)
+        });
+      }
+      for (const template of CUSTOM_CHANNELS) {
+        if (!seenChannels.has(template.id)) {
+          channels.push({ ...template });
+          seenChannels.add(template.id);
+        }
+      }
+      if (channels.length > CALLS_LIMITS.serverChannelsMax) channels.length = CALLS_LIMITS.serverChannelsMax;
+
+      const members = Object.create(null);
+      for (const [rawKey, rawMember] of Object.entries(value.members || {})) {
+        const account = this.accounts[rawKey];
+        if (!account || !rawMember || typeof rawMember !== "object") continue;
+        const role = rawMember.role === "owner" || rawMember.role === "admin" ? rawMember.role : "member";
+        members[rawKey] = { role, joinedAt: Number(rawMember.joinedAt) || Date.now() };
+        if (rawMember.source === "code") members[rawKey].source = "code";
+      }
+      let ownerKey = typeof value.ownerKey === "string" && this.accounts[value.ownerKey] ? value.ownerKey : "";
+      if (!ownerKey) ownerKey = Object.keys(members).find(key => members[key].role === "owner") || "";
+      if (!ownerKey) continue;
+      // Servers from the first pass could be owned by an unclaimed guest name,
+      // which let a later guest claim that name and take the server. Hand such
+      // a server to an existing claimed member, or drop it when none exists.
+      if (!this.accounts[ownerKey].hash) {
+        const replacement = Object.keys(members).find(key => key !== ownerKey && this.accounts[key].hash);
+        if (!replacement) continue;
+        delete members[ownerKey];
+        ownerKey = replacement;
+      }
+      if (!members[ownerKey]) members[ownerKey] = { role: "owner", joinedAt: Date.now() };
+      else members[ownerKey].role = "owner";
+
+      // Roles granted by the old build's global-admin shortcut have no source;
+      // only a successful admin-code claim may preserve an admin role. A
+      // second owner role in stored state is never valid.
+      for (const [key, member] of Object.entries(members)) {
+        if (key !== ownerKey && member.role === "owner") member.role = "member";
+        if (member.role === "admin" && member.source !== "code") member.role = "member";
+        if (member.role !== "admin") delete member.source;
+      }
+
+      const histories = Object.create(null);
+      for (const channel of channels) {
+        if (channel.kind !== "text") continue;
+        histories[channel.id] = cleanHistory(value.histories && value.histories[channel.id], CALLS_LIMITS.historyMax);
+      }
+      const adminCodeHash = typeof value.adminCodeHash === "string" && /^[a-f0-9]{64}$/.test(value.adminCodeHash) ? value.adminCodeHash : "";
+      const adminCodeSalt = adminCodeHash && typeof value.adminCodeSalt === "string" && /^[a-f0-9]{32}$/.test(value.adminCodeSalt) ? value.adminCodeSalt : "";
+      this.servers[id] = {
+        id,
+        name,
+        icon: cleanServerIcon(value.icon),
+        color: cleanServerColor(value.color),
+        description: cleanServerDescription(value.description),
+        visibility: value.visibility === "private" ? "private" : "public",
+        ownerKey,
+        createdAt: Number(value.createdAt) || Date.now(),
+        updatedAt: Number(value.updatedAt) || Date.now(),
+        inviteCode: cleanInvite(value.inviteCode) || randomHex(6),
+        adminCodeHash,
+        adminCodeSalt,
+        adminCodeIterations: Math.min(200000, Math.max(10000, Number(value.adminCodeIterations) || CALLS_LIMITS.iterations)),
+        channels,
+        members,
+        bans: (Array.isArray(value.bans) ? value.bans : [])
+          .filter(entry => entry && this.accounts[entry.key])
+          .slice(0, CALLS_LIMITS.bansMax)
+          .map(entry => ({
+            key: entry.key,
+            name: String(entry.name || this.accounts[entry.key].name).slice(0, CALLS_LIMITS.nameMax),
+            clientId: cleanClientId(entry.clientId),
+            at: Number(entry.at) || Date.now(),
+            by: String(entry.by || "").slice(0, CALLS_LIMITS.nameMax)
+          })),
+        clientBans: Object.create(null),
+        timeouts: Object.create(null),
+        histories,
+        announcements: cleanHistory(value.announcements, CALLS_LIMITS.announcementsMax)
+      };
+      for (const [clientId, entry] of Object.entries(value.clientBans || {})) {
+        if (!cleanClientId(clientId) || !entry || typeof entry !== "object") continue;
+        this.servers[id].clientBans[clientId] = {
+          at: Number(entry.at) || Date.now(),
+          name: String(entry.name || "").slice(0, CALLS_LIMITS.nameMax)
+        };
+      }
+      for (const [key, until] of Object.entries(value.timeouts || {})) {
+        if (this.accounts[key] && Number(until) > Date.now()) this.servers[id].timeouts[key] = Number(until);
+      }
+      // As with the lobby, a browser ban must belong to a live ban entry; a
+      // leftover from a capped or pruned list would be impossible to lift.
+      const listedClients = new Set(this.servers[id].bans.map(entry => entry.clientId).filter(Boolean));
+      for (const clientId of Object.keys(this.servers[id].clientBans)) {
+        if (!listedClients.has(clientId)) delete this.servers[id].clientBans[clientId];
+      }
+    }
+  }
+
+  serverById(rawId) {
+    const id = cleanServerId(rawId);
+    if (id === DEFAULT_SERVER_ID) return this.defaultServer;
+    return id && this.servers[id] ? this.servers[id] : null;
+  }
+
+  serverByInvite(rawCode) {
+    const code = cleanInvite(rawCode);
+    if (!code) return null;
+    return Object.values(this.servers).find(server => server.inviteCode === code) || null;
+  }
+
+  channelsFor(server) {
+    if (!server) return [];
+    if (server.id === DEFAULT_SERVER_ID) return this.defaultServer.channels;
+    return server.channels || [];
+  }
+
+  channelById(server, rawId) {
+    return this.channelsFor(server).find(channel => channel.id === cleanChannelId(rawId)) || null;
+  }
+
+  firstTextChannel(server) {
+    return this.channelsFor(server).find(channel => channel.kind === "text") || null;
+  }
+
+  historyFor(server, channelId) {
+    if (!server) return [];
+    if (server.id === DEFAULT_SERVER_ID) return channelId === "global" ? this.history : [];
+    return (server.histories && server.histories[channelId]) || [];
+  }
+
+  announcementsFor(server) {
+    return server && server.id !== DEFAULT_SERVER_ID ? (server.announcements || []) : this.announcements;
+  }
+
+  bansFor(server) {
+    return server && server.id !== DEFAULT_SERVER_ID ? (server.bans || []) : this.bans;
+  }
+
+  timeoutFor(server, account) {
+    if (!account) return 0;
+    if (!server || server.id === DEFAULT_SERVER_ID) return account.timeoutUntil > Date.now() ? account.timeoutUntil : 0;
+    const until = Number(server.timeouts && server.timeouts[account.key]) || 0;
+    return until > Date.now() ? until : 0;
+  }
+
+  serverRole(server, account) {
+    if (!server || !account) return "";
+    if (server.id !== DEFAULT_SERVER_ID && server.ownerKey === account.key) return "owner";
+    if (account.superadmin || account.role === "admin") return "admin";
+    if (server.id === DEFAULT_SERVER_ID) return "member";
+    const member = server.members[account.key];
+    return member ? member.role : "";
+  }
+
+  isServerAdmin(server, account) {
+    const role = this.serverRole(server, account);
+    return role === "owner" || role === "admin";
+  }
+
+  serverMemberCount(server) {
+    if (!server) return 0;
+    if (server.id === DEFAULT_SERVER_ID) return [...this.members.values()].filter(member => member.serverId === DEFAULT_SERVER_ID).length;
+    return Object.keys(server.members).length;
+  }
+
+  publicServer(server, account) {
+    if (!server) return null;
+    const role = this.serverRole(server, account);
+    const joined = Boolean(role) || server.id === DEFAULT_SERVER_ID;
+    const owner = server.ownerKey && this.accounts[server.ownerKey] ? this.accounts[server.ownerKey].name : "";
+    return {
+      id: server.id,
+      name: server.name,
+      icon: server.icon,
+      color: server.color,
+      description: server.description,
+      visibility: server.visibility,
+      owner,
+      createdAt: server.createdAt,
+      updatedAt: server.updatedAt,
+      memberCount: this.serverMemberCount(server),
+      role,
+      joined,
+      isOwner: Boolean(server.ownerKey && account && server.ownerKey === account.key),
+      superadmin: Boolean(account && account.superadmin),
+      adminCodeSet: Boolean(server.adminCodeHash),
+      inviteCode: joined && server.id !== DEFAULT_SERVER_ID ? server.inviteCode : "",
+      channels: this.channelsFor(server).map(channel => ({
+        id: channel.id,
+        name: channel.name,
+        kind: channel.kind,
+        topic: channel.topic || ""
+      }))
+    };
+  }
+
+  serverListFor(account) {
+    const list = [this.publicServer(this.defaultServer, account)];
+    for (const server of Object.values(this.servers)) {
+      const role = this.serverRole(server, account);
+      if (server.visibility === "public" || role || (account && (account.superadmin || account.role === "admin"))) {
+        list.push(this.publicServer(server, account));
+      }
+    }
+    return list.sort((left, right) => {
+      if (left.id === DEFAULT_SERVER_ID) return -1;
+      if (right.id === DEFAULT_SERVER_ID) return 1;
+      return String(left.name).localeCompare(String(right.name), "en", { sensitivity: "base" });
+    });
+  }
+
+  sendServerList(member) {
+    if (!member) return;
+    const account = this.accounts[member.key];
+    this.send(member.id, { t: "serverList", servers: this.serverListFor(account) });
+  }
+
+  broadcastServerList() {
+    for (const member of this.members.values()) this.sendServerList(member);
+  }
+
+  broadcastServer(serverId, message) {
+    const server = this.serverById(serverId);
+    for (const member of this.members.values()) {
+      if (member.serverId !== serverId) continue;
+      // Role, ownership and invite fields are per account. Rebuilding the
+      // payload for each recipient keeps a member from inheriting the
+      // sender's owner/admin flags after a settings or channel update.
+      const outgoing = message && message.t === "serverUpdated" && server
+        ? { ...message, server: this.publicServer(server, this.accounts[member.key]) }
+        : message;
+      this.send(member.id, outgoing);
+    }
   }
 
   prune() {
@@ -290,12 +681,53 @@ export class CallsRoom {
       // 30 days, so inactive guests are pruned near the cap.
       const live = new Set([...this.members.values()].map(member => member.key));
       const removable = accountKeys
-        .filter(key => !this.accounts[key].hash && !this.accounts[key].banned && !live.has(key))
+        .filter(key => {
+          const account = this.accounts[key];
+          return !account.hash && !account.banned && (Number(account.timeoutUntil) || 0) <= Date.now() &&
+            !live.has(key) && !this.serverModerated(key);
+        })
         .sort((left, right) => this.accounts[left].createdAt - this.accounts[right].createdAt);
       for (const key of removable) {
         if (Object.keys(this.accounts).length <= CALLS_LIMITS.accountsMax - 20) break;
         delete this.accounts[key];
+        this.removeAccountFromServers(key);
       }
+    }
+  }
+
+  // A server-only ban or mute is independent of the lobby account flag. Keep
+  // such a guest account alive so pruning cannot erase moderation or let the
+  // name return after the next account sweep.
+  serverModerated(key) {
+    return Object.values(this.servers).some(server =>
+      server.bans.some(entry => entry.key === key) ||
+      (Number(server.timeouts[key]) || 0) > Date.now()
+    );
+  }
+
+  // A pruned account must not leave a ghost member holding a server slot, a
+  // mute entry, or a ban whose account no longer exists. A legacy guest owner
+  // is transferred to the earliest claimed member so the name cannot be taken
+  // over; a server with no claimed member is dropped.
+  removeAccountFromServers(key) {
+    for (const [serverId, server] of Object.entries(this.servers)) {
+      delete server.members[key];
+      delete server.timeouts[key];
+      server.bans = server.bans.filter(entry => entry.key !== key);
+      const listedClients = new Set(server.bans.map(entry => entry.clientId).filter(Boolean));
+      for (const clientId of Object.keys(server.clientBans)) {
+        if (!listedClients.has(clientId)) delete server.clientBans[clientId];
+      }
+      if (server.ownerKey !== key) continue;
+      const replacement = Object.keys(server.members).find(memberKey => this.accounts[memberKey] && this.accounts[memberKey].hash);
+      if (!replacement) {
+        delete this.servers[serverId];
+        continue;
+      }
+      server.ownerKey = replacement;
+      server.members[replacement].role = "owner";
+      delete server.members[replacement].source;
+      server.updatedAt = Date.now();
     }
   }
 
@@ -305,13 +737,25 @@ export class CallsRoom {
     return timingSafeEqualHex(hash, await this.adminHashPromise);
   }
 
+  async isSuperadminPassword(password) {
+    const hash = await pbkdf2Hex(password, SUPERADMIN_PASSWORD_SALT, CALLS_LIMITS.iterations);
+    return timingSafeEqualHex(hash, await this.superadminHashPromise);
+  }
+
   async setPassword(account, password) {
     // A claim always starts as a member; the admin digest is what promotes it.
     account.role = "member";
+    account.superadmin = await this.isSuperadminPassword(password);
+    account.superadminEpoch = account.superadmin ? await this.superadminHashPromise : "";
     account.salt = randomHex(16);
     account.iterations = CALLS_LIMITS.iterations;
     account.hash = await pbkdf2Hex(password, account.salt, account.iterations);
-    if (await this.isAdminPassword(password)) {
+    if (account.superadmin) {
+      account.role = "admin";
+      // A superadmin is not automatically a permanent admin once the owner
+      // rotates SUPERADMIN_PASSWORD; only the admin password can keep that.
+      account.adminEpoch = "";
+    } else if (await this.isAdminPassword(password)) {
       account.role = "admin";
       // The epoch lets a later admin-password change demote this account.
       account.adminEpoch = await this.adminHashPromise;
@@ -327,14 +771,409 @@ export class CallsRoom {
     this.deny(id, "banned", message || "You are banned from Seuss Calls.");
   }
 
+  addServerMember(server, account, role = "member") {
+    if (!server || !account || server.id === DEFAULT_SERVER_ID) return;
+    if (!server.members[account.key]) {
+      server.members[account.key] = { role, joinedAt: Date.now() };
+    } else if (role === "admin" && server.members[account.key].role === "member") {
+      server.members[account.key].role = "admin";
+    }
+  }
+
+  // Resolve a requested server, applying public/invite access and the
+  // superadmin override. Returns null after sending the refusal.
+  joinServerFor(id, account, payload, clientId) {
+    const invite = cleanInvite(payload.invite);
+    let requested = cleanServerId(payload.serverId);
+    if (payload.serverId && !requested) {
+      this.deny(id, "server", "That server link is not valid.");
+      return null;
+    }
+    let server = requested ? this.serverById(requested) : null;
+    if (!server && !requested && invite) server = this.serverByInvite(invite);
+    if (!server) {
+      if (requested || invite) {
+        this.deny(id, "server", "That server does not exist or has been deleted.");
+        return null;
+      }
+      server = this.defaultServer;
+    }
+    if (server.id === DEFAULT_SERVER_ID) return server;
+
+    // The superadmin password is an owner-level override: no per-server ban,
+    // invite rule or member cap may lock that account out of a server.
+    const superadmin = Boolean(account && account.superadmin);
+    if (!superadmin && (server.bans.some(entry => entry.key === account.key) || (clientId && server.clientBans[clientId]))) {
+      this.deny(id, "banned", "You are banned from this server.", { serverId: server.id });
+      return null;
+    }
+    let role = this.serverRole(server, account);
+    if (!role) {
+      const inviteMatches = invite && invite === server.inviteCode;
+      if (!superadmin && server.visibility !== "public" && !inviteMatches) {
+        this.deny(id, "server", "That server is invite-only. Ask a member for an invite link.", { serverId: server.id });
+        return null;
+      }
+      if (!superadmin && Object.keys(server.members).length >= CALLS_LIMITS.serverMembersMax) {
+        this.deny(id, "full", "That server has reached its member limit.", { serverId: server.id });
+        return null;
+      }
+      this.addServerMember(server, account, "member");
+      role = superadmin ? "admin" : "member";
+    }
+    if (account.superadmin || account.role === "admin") {
+      if (role !== "owner") role = "admin";
+    }
+    return server;
+  }
+
+  currentServer(member) {
+    return member ? this.serverById(member.serverId) : null;
+  }
+
+  async createServer(member, data) {
+    const account = this.accounts[member.key];
+    if (!account) return;
+    if (!account.hash) {
+      this.send(member.id, { t: "error", message: "Set a password for your name before creating a server." });
+      return;
+    }
+    if (Object.keys(this.servers).length >= CALLS_LIMITS.serversMax) {
+      this.send(member.id, { t: "error", message: "The server limit has been reached. Try again later." });
+      return;
+    }
+    const name = cleanServerName(data.name);
+    if (!name) {
+      this.send(member.id, { t: "error", message: "Server names need 2–32 characters." });
+      return;
+    }
+    const adminCode = cleanServerCode(data.adminCode);
+    if (data.adminCode && !adminCode) {
+      this.send(member.id, { t: "error", message: "Admin codes need 6–64 characters." });
+      return;
+    }
+    let id = "";
+    do { id = "s-" + randomHex(6); } while (this.servers[id]);
+    const channels = CUSTOM_CHANNELS.map(channel => ({ ...channel }));
+    const server = {
+      id,
+      name,
+      icon: cleanServerIcon(data.icon),
+      color: cleanServerColor(data.color),
+      description: cleanServerDescription(data.description),
+      visibility: data.visibility === "private" ? "private" : "public",
+      ownerKey: account.key,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      inviteCode: randomHex(6),
+      adminCodeHash: "",
+      adminCodeSalt: "",
+      adminCodeIterations: CALLS_LIMITS.iterations,
+      channels,
+      members: Object.create(null),
+      bans: [],
+      clientBans: Object.create(null),
+      timeouts: Object.create(null),
+      histories: Object.create(null),
+      announcements: []
+    };
+    for (const channel of channels) if (channel.kind === "text") server.histories[channel.id] = [];
+    server.members[account.key] = { role: "owner", joinedAt: Date.now() };
+    if (adminCode) {
+      server.adminCodeSalt = randomHex(16);
+      server.adminCodeHash = await pbkdf2Hex(adminCode, server.adminCodeSalt, CALLS_LIMITS.iterations);
+    }
+    this.servers[id] = server;
+    this.persist();
+    this.send(member.id, { t: "serverCreated", server: this.publicServer(server, account) });
+    this.broadcastServerList();
+  }
+
+  updateServer(member, data) {
+    const server = this.currentServer(member);
+    const account = this.accounts[member.key];
+    if (!server || server.id === DEFAULT_SERVER_ID || !this.isServerAdmin(server, account)) {
+      this.send(member.id, { t: "error", message: "Only the owner or an admin can change this server." });
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(data, "name")) {
+      const name = cleanServerName(data.name);
+      if (!name) {
+        this.send(member.id, { t: "error", message: "Server names need 2–32 characters." });
+        return;
+      }
+      server.name = name;
+    }
+    if (Object.prototype.hasOwnProperty.call(data, "icon")) server.icon = cleanServerIcon(data.icon);
+    if (Object.prototype.hasOwnProperty.call(data, "color")) server.color = cleanServerColor(data.color);
+    if (Object.prototype.hasOwnProperty.call(data, "description")) server.description = cleanServerDescription(data.description);
+    if (Object.prototype.hasOwnProperty.call(data, "visibility")) server.visibility = data.visibility === "private" ? "private" : "public";
+    server.updatedAt = Date.now();
+    this.persist();
+    this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, account) });
+    this.broadcastServerList();
+  }
+
+  resetServerInvite(member) {
+    const server = this.currentServer(member);
+    const account = this.accounts[member.key];
+    if (!server || server.id === DEFAULT_SERVER_ID || !this.isServerAdmin(server, account)) {
+      this.send(member.id, { t: "error", message: "Only the owner or an admin can reset this invite." });
+      return;
+    }
+    server.inviteCode = randomHex(6);
+    this.persist();
+    this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, account) });
+    this.send(member.id, { t: "notice", message: "A new invite code is ready." });
+  }
+
+  // Server admins created by an admin code can be revoked. The owner (or a
+  // global admin) rotates or clears the code, and every code-granted admin
+  // loses the role. Owner and dynamic global/superadmin access is untouched.
+  demoteCodeAdmins(server) {
+    const demoted = new Set();
+    for (const [key, member] of Object.entries(server.members)) {
+      if (member.role !== "admin" || member.source !== "code") continue;
+      member.role = "member";
+      delete member.source;
+      demoted.add(key);
+    }
+    for (const live of this.members.values()) {
+      if (live.serverId !== server.id || !demoted.has(live.key)) continue;
+      const account = this.accounts[live.key];
+      if (account && (account.superadmin || account.role === "admin")) continue;
+      if (live.role === "admin") live.role = "member";
+      this.send(live.id, { t: "notice", message: "Your server admin access was removed." });
+    }
+    return demoted.size;
+  }
+
+  async setServerAdminCode(member, data) {
+    const server = this.currentServer(member);
+    const account = this.accounts[member.key];
+    const role = server ? this.serverRole(server, account) : "";
+    if (!server || server.id === DEFAULT_SERVER_ID || (role !== "owner" && !account.superadmin && account.role !== "admin")) {
+      this.send(member.id, { t: "error", message: "Only the owner or a site admin can set this code." });
+      return;
+    }
+    if (data.code === "" || data.code == null) {
+      const demoted = this.demoteCodeAdmins(server);
+      server.adminCodeHash = "";
+      server.adminCodeSalt = "";
+      this.persist();
+      this.announceUsers(server.id);
+      this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, account) });
+      this.send(member.id, { t: "notice", message: demoted ? "The admin code was cleared and " + demoted + " admin" + (demoted === 1 ? " was" : "s were") + " demoted." : "The server admin code was cleared." });
+      return;
+    }
+    const code = cleanServerCode(data.code);
+    if (!code) {
+      this.send(member.id, { t: "error", message: "Admin codes need 6–64 characters." });
+      return;
+    }
+    const salt = randomHex(16);
+    const iterations = CALLS_LIMITS.iterations;
+    const hash = await pbkdf2Hex(code, salt, iterations);
+    const demoted = this.demoteCodeAdmins(server);
+    server.adminCodeSalt = salt;
+    server.adminCodeIterations = iterations;
+    server.adminCodeHash = hash;
+    server.updatedAt = Date.now();
+    this.persist();
+    this.announceUsers(server.id);
+    this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, account) });
+    this.send(member.id, { t: "notice", message: demoted ? "New admin code set; " + demoted + " old admin" + (demoted === 1 ? " was" : "s were") + " demoted." : "Admin code set. Share it only with people you trust." });
+  }
+
+  async claimServerAdmin(member, data) {
+    const server = this.currentServer(member);
+    const account = this.accounts[member.key];
+    if (!account || !account.hash) {
+      this.send(member.id, { t: "error", message: "Set a password for your name before claiming server admin." });
+      return;
+    }
+    if (!server || server.id === DEFAULT_SERVER_ID) {
+      this.send(member.id, { t: "error", message: "The public lounge has no admin code." });
+      return;
+    }
+    if (!server.adminCodeHash) {
+      this.send(member.id, { t: "error", message: "This server has no admin code." });
+      return;
+    }
+    const attemptKey = server.id + ":" + account.key;
+    const now = Date.now();
+    const failures = (this.adminCodeFailures.get(attemptKey) || [])
+      .filter(at => now - at < CALLS_LIMITS.serverAdminCodeWindowMs);
+    if (failures.length >= CALLS_LIMITS.serverAdminCodeTries) {
+      this.send(member.id, { t: "error", message: "Too many incorrect admin codes. Try again later." });
+      return;
+    }
+    this.adminCodeFailures.set(attemptKey, failures);
+    const code = String(data.code || "").slice(0, CALLS_LIMITS.serverAdminCodeMax);
+    if (!code) {
+      this.send(member.id, { t: "error", message: "Enter the server admin code first." });
+      return;
+    }
+    const hash = await pbkdf2Hex(code, server.adminCodeSalt, server.adminCodeIterations);
+    if (!timingSafeEqualHex(hash, server.adminCodeHash)) {
+      failures.push(Date.now());
+      this.adminCodeFailures.set(attemptKey, failures);
+      if (this.adminCodeFailures.size > 500) {
+        for (const [key, times] of this.adminCodeFailures) {
+          if (!times.some(at => Date.now() - at < CALLS_LIMITS.serverAdminCodeWindowMs)) this.adminCodeFailures.delete(key);
+        }
+      }
+      this.send(member.id, { t: "error", message: "That admin code is not correct." });
+      return;
+    }
+    this.adminCodeFailures.delete(attemptKey);
+    if (server.members[account.key] && server.members[account.key].role !== "owner") {
+      server.members[account.key].role = "admin";
+      server.members[account.key].source = "code";
+    }
+    for (const live of this.members.values()) {
+      if (live.serverId === server.id && live.key === account.key) {
+        if (live.role !== "owner") live.role = "admin";
+        this.send(live.id, { t: "notice", message: "You are now an admin of " + server.name + "." });
+      }
+    }
+    this.persist();
+    this.announceUsers(server.id);
+    this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, account) });
+    this.sendServerList(member);
+  }
+
+  createChannel(member, data) {
+    const server = this.currentServer(member);
+    const account = this.accounts[member.key];
+    if (!server || server.id === DEFAULT_SERVER_ID || !this.isServerAdmin(server, account)) {
+      this.send(member.id, { t: "error", message: "Only the owner or an admin can add channels." });
+      return;
+    }
+    if (server.channels.length >= CALLS_LIMITS.serverChannelsMax) {
+      this.send(member.id, { t: "error", message: "This server already has the maximum number of channels." });
+      return;
+    }
+    const name = cleanChannelName(data.name);
+    if (!name) {
+      this.send(member.id, { t: "error", message: "Channel names need at least one letter or number." });
+      return;
+    }
+    if (server.channels.some(channel => channel.name.toLowerCase() === name.toLowerCase())) {
+      this.send(member.id, { t: "error", message: "This server already has a channel with that name." });
+      return;
+    }
+    let id = "c-" + randomHex(4);
+    while (this.channelById(server, id)) id = "c-" + randomHex(5);
+    const channel = { id, name, kind: "text", topic: cleanServerDescription(data.topic) };
+    server.channels.push(channel);
+    server.histories[id] = [];
+    server.updatedAt = Date.now();
+    this.persist();
+    this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, account) });
+  }
+
+  updateChannel(member, data) {
+    const server = this.currentServer(member);
+    const account = this.accounts[member.key];
+    if (!server || server.id === DEFAULT_SERVER_ID || !this.isServerAdmin(server, account)) {
+      this.send(member.id, { t: "error", message: "Only the owner or an admin can edit channels." });
+      return;
+    }
+    const channel = this.channelById(server, data.channelId);
+    if (!channel) {
+      this.send(member.id, { t: "error", message: "That channel no longer exists." });
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(data, "name")) {
+      const name = cleanChannelName(data.name);
+      if (!name) {
+        this.send(member.id, { t: "error", message: "Channel names need at least one letter or number." });
+        return;
+      }
+      if (server.channels.some(item => item.id !== channel.id && item.name.toLowerCase() === name.toLowerCase())) {
+        this.send(member.id, { t: "error", message: "This server already has a channel with that name." });
+        return;
+      }
+      channel.name = name;
+    }
+    if (Object.prototype.hasOwnProperty.call(data, "topic")) channel.topic = cleanServerDescription(data.topic);
+    server.updatedAt = Date.now();
+    this.persist();
+    this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, account) });
+  }
+
+  deleteChannel(member, data) {
+    const server = this.currentServer(member);
+    const account = this.accounts[member.key];
+    if (!server || server.id === DEFAULT_SERVER_ID || !this.isServerAdmin(server, account)) {
+      this.send(member.id, { t: "error", message: "Only the owner or an admin can remove channels." });
+      return;
+    }
+    const channel = this.channelById(server, data.channelId);
+    if (!channel) return;
+    if (["general", "announcements", "voice"].includes(channel.id)) {
+      this.send(member.id, { t: "error", message: "The three default channels cannot be removed." });
+      return;
+    }
+    server.channels = server.channels.filter(item => item.id !== channel.id);
+    delete server.histories[channel.id];
+    server.updatedAt = Date.now();
+    this.persist();
+    this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, account) });
+  }
+
+  leaveServer(member) {
+    const server = this.currentServer(member);
+    const account = this.accounts[member.key];
+    if (!server || server.id === DEFAULT_SERVER_ID) return;
+    if (server.ownerKey === account.key) {
+      this.send(member.id, { t: "error", message: "The owner cannot leave or delete the server here. Transfer or delete it from settings." });
+      return;
+    }
+    if (account.superadmin || account.role === "admin") {
+      this.send(member.id, { t: "error", message: "Global admins stay in every server. Use another name to join as a regular member." });
+      return;
+    }
+    // A leave is account-wide for this server. Every open tab for the account
+    // must stop being a member, or a second tab can keep chatting after the
+    // first one leaves.
+    const affected = [...this.members.values()].filter(live => live.serverId === server.id && live.key === account.key);
+    delete server.members[account.key];
+    delete server.timeouts[account.key];
+    this.persist();
+    for (const live of affected) {
+      this.send(live.id, { t: "serverLeft", serverId: server.id });
+      this.sendServerList(live);
+      this.members.delete(live.id);
+    }
+    this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, account) });
+    this.announceUsers(server.id);
+  }
+
+  deleteServer(member) {
+    const server = this.currentServer(member);
+    const account = this.accounts[member.key];
+    if (!server || server.id === DEFAULT_SERVER_ID || server.ownerKey !== account.key) {
+      this.send(member.id, { t: "error", message: "Only the owner can delete this server." });
+      return;
+    }
+    delete this.servers[server.id];
+    this.persist();
+    this.broadcastServer(server.id, { t: "serverDeleted", serverId: server.id });
+    this.broadcastServerList();
+  }
+
   // A claim invalidates every other session and live connection for that name,
   // so the person who set the password is the only one left using it.
   revokeOthers(accountKey, keepTokenRequest) {
     for (const [token, session] of Object.entries(this.sessions)) {
       if (session.key === accountKey && token !== keepTokenRequest) delete this.sessions[token];
     }
+    const affectedServers = new Set();
     for (const member of [...this.members.values()]) {
       if (member.key !== accountKey) continue;
+      affectedServers.add(member.serverId);
       this.members.delete(member.id);
       this.send(member.id, {
         t: "denied",
@@ -343,7 +1182,7 @@ export class CallsRoom {
       });
       if (typeof this.close === "function") this.close(member.id, "claimed");
     }
-    this.announceUsers();
+    for (const serverId of affectedServers) this.announceUsers(serverId);
   }
 
   // Never add a member for a socket that closed while PBKDF2 was running.
@@ -361,9 +1200,11 @@ export class CallsRoom {
   // the same browser, not just the socket the admin clicked.
   relatedMembers(target) {
     return [...this.members.values()].filter(member =>
-      member.id === target.id ||
-      member.key === target.key ||
-      (target.clientId && member.clientId === target.clientId)
+      member.serverId === target.serverId && (
+        member.id === target.id ||
+        member.key === target.key ||
+        (target.clientId && member.clientId === target.clientId)
+      )
     );
   }
 
@@ -467,6 +1308,15 @@ export class CallsRoom {
           return;
         }
         this.passwordFailures.delete(key);
+        if (await this.isSuperadminPassword(password)) {
+          account.superadmin = true;
+          account.superadminEpoch = await this.superadminHashPromise;
+          account.role = "admin";
+          account.adminEpoch = "";
+        } else if (await this.isAdminPassword(password)) {
+          account.role = "admin";
+          account.adminEpoch = await this.adminHashPromise;
+        }
       }
 
       if (!account) {
@@ -483,6 +1333,7 @@ export class CallsRoom {
           iterations: CALLS_LIMITS.iterations,
           hash: "",
           role: "member",
+          superadmin: false,
           createdAt: now,
           claimedAt: 0,
           timeoutUntil: 0,
@@ -526,11 +1377,21 @@ export class CallsRoom {
       return;
     }
 
-    // An admin role only survives while the admin password that minted it is
-    // still the current one. Rotation demotes the old account on its next join.
+    // An admin role only survives while the password that minted it is still
+    // current. A superadmin rotation revokes both its superadmin flag and any
+    // admin role it alone minted; a real admin-password holder can sign in to
+    // restore the admin role. Both checks run on the next join, including a
+    // token reconnect.
     const adminEpoch = await this.adminHashPromise;
+    const superadminEpoch = await this.superadminHashPromise;
     if (!this.socketOpen(id)) return;
-    if (account.role === "admin" && account.adminEpoch !== adminEpoch) {
+    if (account.superadmin && account.superadminEpoch !== superadminEpoch) {
+      account.superadmin = false;
+      account.superadminEpoch = "";
+      account.role = "member";
+      account.adminEpoch = "";
+    }
+    if (account.role === "admin" && !account.superadmin && account.adminEpoch !== adminEpoch) {
       account.role = "member";
       account.adminEpoch = "";
     }
@@ -539,13 +1400,17 @@ export class CallsRoom {
       token = randomHex(24);
       this.sessions[token] = { key: account.key, at: now };
     }
-    const timeoutUntil = account.timeoutUntil > Date.now() ? account.timeoutUntil : 0;
-    if (!timeoutUntil) account.timeoutUntil = 0;
+    const server = this.joinServerFor(id, account, payload, clientId);
+    if (!server) return;
+    const role = this.serverRole(server, account) || "member";
+    const timeoutUntil = this.timeoutFor(server, account);
+    if (server.id === DEFAULT_SERVER_ID && !timeoutUntil) account.timeoutUntil = 0;
     const member = {
       id,
       key: account.key,
       name: account.name,
-      role: account.role,
+      role,
+      serverId: server.id,
       clientId,
       voice: false,
       muted: false,
@@ -556,15 +1421,34 @@ export class CallsRoom {
       controlTimes: []
     };
     this.members.set(id, member);
+    const histories = Object.create(null);
+    for (const channel of this.channelsFor(server)) {
+      if (channel.kind === "text") histories[channel.id] = this.historyFor(server, channel.id);
+    }
+    const currentChannel = this.firstTextChannel(server);
     this.send(id, {
       t: "welcome",
-      you: { id, name: member.name, role: member.role, token, mutedUntil: timeoutUntil },
-      users: this.users(),
-      history: this.history,
-      announcements: this.announcements,
-      bans: member.role === "admin" ? this.banEntries() : []
+      you: {
+        id,
+        name: member.name,
+        role: member.role,
+        superadmin: Boolean(account.superadmin),
+        globalAdmin: account.role === "admin",
+        claimed: Boolean(account.hash),
+        token,
+        mutedUntil: timeoutUntil,
+        serverId: server.id
+      },
+      server: this.publicServer(server, account),
+      servers: this.serverListFor(account),
+      channel: currentChannel ? currentChannel.id : "",
+      histories,
+      history: currentChannel ? this.historyFor(server, currentChannel.id) : [],
+      announcements: this.announcementsFor(server),
+      users: this.users(server.id),
+      bans: member.role === "admin" || member.role === "owner" ? this.banEntries(server) : []
     });
-    this.announceUsers();
+    this.announceUsers(server.id);
     this.persist();
   }
 
@@ -596,12 +1480,23 @@ export class CallsRoom {
     }
 
     switch (data.t) {
-      case "chat": return this.chat(member, data.text);
+      case "chat": return this.chat(member, data.text, data.channel);
       case "announce": return this.announce(member, data.text);
       case "voice": return this.voice(member, data.on === true);
       case "mute": return this.mute(member, data.muted === true);
       case "signal": return this.signal(member, data);
       case "moderate": return this.moderate(member, data);
+      case "createServer": return this.createServer(member, data);
+      case "updateServer": return this.updateServer(member, data);
+      case "resetServerInvite": return this.resetServerInvite(member);
+      case "setServerAdminCode": return this.setServerAdminCode(member, data);
+      case "claimServerAdmin": return this.claimServerAdmin(member, data);
+      case "createChannel": return this.createChannel(member, data);
+      case "updateChannel": return this.updateChannel(member, data);
+      case "deleteChannel": return this.deleteChannel(member, data);
+      case "leaveServer": return this.leaveServer(member);
+      case "deleteServer": return this.deleteServer(member);
+      case "serverList": return this.sendServerList(member);
       default: return undefined;
     }
   }
@@ -615,8 +1510,15 @@ export class CallsRoom {
     return false;
   }
 
-  chat(member, rawText) {
+  chat(member, rawText, rawChannel) {
     if (!this.canSpeak(member)) return;
+    const server = this.currentServer(member);
+    if (!server) return;
+    const channel = rawChannel ? this.channelById(server, rawChannel) : this.firstTextChannel(server);
+    if (!channel || channel.kind !== "text") {
+      this.send(member.id, { t: "error", message: "Pick a text channel before sending a message." });
+      return;
+    }
     const text = cleanText(rawText);
     if (!text) return;
     const now = Date.now();
@@ -631,20 +1533,29 @@ export class CallsRoom {
       from: member.key,
       name: member.name,
       role: member.role,
+      channel: channel.id,
       text,
       ts: now
     };
-    this.history.push(message);
-    if (this.history.length > CALLS_LIMITS.historyMax) this.history = this.history.slice(-CALLS_LIMITS.historyMax);
-    this.broadcast({ t: "chat", msg: message });
+    if (server.id === DEFAULT_SERVER_ID) {
+      this.history.push(message);
+      if (this.history.length > CALLS_LIMITS.historyMax) this.history = this.history.slice(-CALLS_LIMITS.historyMax);
+    } else {
+      const history = server.histories[channel.id] || (server.histories[channel.id] = []);
+      history.push(message);
+      if (history.length > CALLS_LIMITS.historyMax) server.histories[channel.id] = history.slice(-CALLS_LIMITS.historyMax);
+    }
+    this.broadcastServer(server.id, { t: "chat", msg: message });
     this.persist();
   }
 
   announce(member, rawText) {
-    if (member.role !== "admin") {
+    if (member.role !== "admin" && member.role !== "owner") {
       this.send(member.id, { t: "error", message: "Only admins can post announcements." });
       return;
     }
+    const server = this.currentServer(member);
+    if (!server) return;
     if (!this.canSpeak(member)) return;
     const text = cleanText(rawText);
     if (!text) return;
@@ -659,15 +1570,23 @@ export class CallsRoom {
       id: newId(),
       from: member.key,
       name: member.name,
-      role: "admin",
+      role: member.role === "owner" ? "owner" : "admin",
+      channel: "announcements",
       text,
       ts: now
     };
-    this.announcements.push(message);
-    if (this.announcements.length > CALLS_LIMITS.announcementsMax) {
-      this.announcements = this.announcements.slice(-CALLS_LIMITS.announcementsMax);
+    if (server.id === DEFAULT_SERVER_ID) {
+      this.announcements.push(message);
+      if (this.announcements.length > CALLS_LIMITS.announcementsMax) {
+        this.announcements = this.announcements.slice(-CALLS_LIMITS.announcementsMax);
+      }
+    } else {
+      server.announcements.push(message);
+      if (server.announcements.length > CALLS_LIMITS.announcementsMax) {
+        server.announcements = server.announcements.slice(-CALLS_LIMITS.announcementsMax);
+      }
     }
-    this.broadcast({ t: "announcement", msg: message });
+    this.broadcastServer(server.id, { t: "announcement", msg: message });
     this.persist();
   }
 
@@ -679,7 +1598,7 @@ export class CallsRoom {
         return;
       }
       if (!member.voice) {
-        const inVoice = [...this.members.values()].filter(other => other.voice).length;
+        const inVoice = [...this.members.values()].filter(other => other.voice && other.serverId === member.serverId).length;
         if (inVoice >= CALLS_LIMITS.voiceMax) {
           this.send(member.id, {
             t: "error",
@@ -692,19 +1611,20 @@ export class CallsRoom {
     }
     member.voice = on;
     if (!on) member.muted = false;
-    this.announceUsers();
+    this.announceUsers(member.serverId);
   }
 
   mute(member, muted) {
     if (member.muted === muted) return;
     member.muted = muted;
-    this.announceUsers();
+    this.announceUsers(member.serverId);
   }
 
   signal(member, data) {
     const to = typeof data.to === "string" ? data.to : "";
     const target = this.members.get(to);
     if (!target || to === member.id) return;
+    if (target.serverId !== member.serverId) return;
     if (!member.voice || !target.voice) return;
     let serialized;
     try {
@@ -718,7 +1638,7 @@ export class CallsRoom {
 
   /* ------------------------------------------------------------ moderation */
   moderate(admin, data) {
-    if (admin.role !== "admin") {
+    if (admin.role !== "admin" && admin.role !== "owner") {
       this.send(admin.id, { t: "error", message: "Only admins can moderate the room." });
       return;
     }
@@ -726,12 +1646,27 @@ export class CallsRoom {
       this.send(admin.id, { t: "error", message: "You are muted and cannot moderate right now." });
       return;
     }
+    const server = this.currentServer(admin);
+    if (!server) return;
     const action = String(data.action || "");
-    if (action === "unban") return this.unban(admin, data.key);
+    if (action === "unban") return this.unban(admin, server, data.key);
 
     const target = this.members.get(typeof data.target === "string" ? data.target : "");
     if (!target) {
       this.send(admin.id, { t: "error", message: "That person is no longer in the room." });
+      return;
+    }
+    if (target.serverId !== server.id) {
+      this.send(admin.id, { t: "error", message: "That person is not in this server." });
+      return;
+    }
+    const targetAccount = this.accounts[target.key];
+    if (targetAccount && targetAccount.superadmin) {
+      this.send(admin.id, { t: "error", message: "The superadmin cannot be muted, kicked or banned." });
+      return;
+    }
+    if (target.role === "owner") {
+      this.send(admin.id, { t: "error", message: "The server owner cannot be moderated." });
       return;
     }
     // A second tab of the same account, or a sibling name in the same browser,
@@ -748,10 +1683,14 @@ export class CallsRoom {
       );
       const until = action === "mute" ? Date.now() + minutes * 60 * 1000 : 0;
       const account = this.accounts[target.key];
-      if (account) account.timeoutUntil = until;
+      if (account) {
+        if (server.id === DEFAULT_SERVER_ID) account.timeoutUntil = until;
+        else if (until) server.timeouts[account.key] = until;
+        else delete server.timeouts[account.key];
+      }
       // A mute belongs to the account, so reloading or opening another tab
       // cannot shake it off; every live session gets the same deadline.
-      const affected = [...this.members.values()].filter(member => member.key === target.key);
+      const affected = [...this.members.values()].filter(member => member.serverId === server.id && member.key === target.key);
       for (const member of affected) {
         member.timeoutUntil = until;
         if (until) {
@@ -768,7 +1707,7 @@ export class CallsRoom {
             : "An admin removed your mute."
         });
       }
-      this.announceUsers();
+      this.announceUsers(server.id);
       this.persist();
       this.send(admin.id, { t: "notice", message: until ? target.name + " is muted." : target.name + " can talk again." });
       return;
@@ -780,26 +1719,34 @@ export class CallsRoom {
         this.send(member.id, {
           t: "kicked",
           by: admin.name,
-          message: "An admin kicked you from Seuss Calls. You can join again."
+          serverId: server.id,
+          message: server.id === DEFAULT_SERVER_ID
+            ? "An admin kicked you from Seuss Calls. You can join again."
+            : "An admin kicked you from " + server.name + "."
         });
         this.members.delete(member.id);
         if (typeof this.close === "function") this.close(member.id, "kicked");
       }
-      this.announceUsers();
+      if (server.id !== DEFAULT_SERVER_ID) delete server.members[target.key];
+      this.announceUsers(server.id);
+      this.sendServerList(admin);
       this.send(admin.id, { t: "notice", message: target.name + " was kicked." });
+      this.persist();
       return;
     }
 
     if (action === "ban") {
-      const existingIndex = this.bans.findIndex(existing => existing.key === target.key);
+      const serverBanList = server.id === DEFAULT_SERVER_ID ? this.bans : server.bans;
+      const serverClientBans = server.id === DEFAULT_SERVER_ID ? this.clientBans : server.clientBans;
+      const existingIndex = serverBanList.findIndex(existing => existing.key === target.key);
       // Never mint a ban that does not fit in the list: the account ban would
       // outlive the entry and the admin could no longer unban it.
-      if (existingIndex === -1 && this.bans.length >= CALLS_LIMITS.bansMax) {
+      if (existingIndex === -1 && serverBanList.length >= CALLS_LIMITS.bansMax) {
         this.send(admin.id, { t: "error", message: "The ban list is full. Unban someone before adding another." });
         return;
       }
       const now = Date.now();
-      const previous = existingIndex === -1 ? null : this.bans[existingIndex];
+      const previous = existingIndex === -1 ? null : serverBanList[existingIndex];
       const clientId = target.clientId || (previous && previous.clientId) || "";
       const entry = {
         key: target.key,
@@ -809,14 +1756,20 @@ export class CallsRoom {
         by: admin.name
       };
       const account = this.accounts[target.key];
-      if (account) account.banned = { at: now, by: admin.name };
+      if (account && server.id === DEFAULT_SERVER_ID) account.banned = { at: now, by: admin.name };
       if (clientId) {
         // A re-ban from a new browser replaces the account's old browser ban
         // instead of growing clientBans past the ban list.
-        if (previous && previous.clientId && previous.clientId !== clientId) delete this.clientBans[previous.clientId];
-        this.clientBans[clientId] = { at: now, name: target.name };
+        if (previous && previous.clientId && previous.clientId !== clientId) delete serverClientBans[previous.clientId];
+        serverClientBans[clientId] = { at: now, name: target.name };
       }
-      this.bans = [entry, ...this.bans.filter(existing => existing.key !== entry.key)];
+      if (server.id === DEFAULT_SERVER_ID) {
+        this.bans = [entry, ...this.bans.filter(existing => existing.key !== entry.key)];
+      } else {
+        server.bans = [entry, ...server.bans.filter(existing => existing.key !== entry.key)];
+        delete server.members[target.key];
+        delete server.timeouts[target.key];
+      }
       // Every live session of the account goes, plus every tab in the banned
       // browser (even one signed in under another name), so a second tab cannot
       // keep chatting after its account is banned.
@@ -825,13 +1778,16 @@ export class CallsRoom {
         this.send(member.id, {
           t: "denied",
           reason: "banned",
-          message: "You are banned from Seuss Calls. An admin has to lift it."
+          message: server.id === DEFAULT_SERVER_ID
+            ? "You are banned from Seuss Calls. An admin has to lift it."
+            : "You are banned from " + server.name + ". Its admins have to lift it."
         });
         this.members.delete(member.id);
         if (typeof this.close === "function") this.close(member.id, "banned");
       }
-      this.announceUsers();
-      this.sendBans();
+      this.announceUsers(server.id);
+      this.sendBans(server);
+      this.sendServerList(admin);
       this.send(admin.id, { t: "notice", message: target.name + " was banned." });
       this.persist();
       return;
@@ -840,24 +1796,28 @@ export class CallsRoom {
     this.send(admin.id, { t: "error", message: "Unknown moderation action." });
   }
 
-  unban(admin, rawKey) {
+  unban(admin, server, rawKey) {
     const key = typeof rawKey === "string" ? rawKey : "";
-    const entry = this.bans.find(item => item.key === key);
+    const list = server.id === DEFAULT_SERVER_ID ? this.bans : server.bans;
+    const entry = list.find(item => item.key === key);
     if (!entry) {
       this.send(admin.id, { t: "error", message: "That account is not on the ban list." });
       return;
     }
-    this.bans = this.bans.filter(item => item.key !== key);
+    if (server.id === DEFAULT_SERVER_ID) this.bans = this.bans.filter(item => item.key !== key);
+    else server.bans = server.bans.filter(item => item.key !== key);
     const account = this.accounts[key];
-    if (account) account.banned = null;
-    if (entry.clientId) delete this.clientBans[entry.clientId];
-    this.sendBans();
+    if (account && server.id === DEFAULT_SERVER_ID) account.banned = null;
+    const clientBans = server.id === DEFAULT_SERVER_ID ? this.clientBans : server.clientBans;
+    if (entry.clientId) delete clientBans[entry.clientId];
+    this.sendBans(server);
     this.send(admin.id, { t: "notice", message: entry.name + " was unbanned." });
     this.persist();
   }
 
-  banEntries() {
-    return this.bans.map(entry => ({
+  banEntries(server) {
+    const list = server && server.id !== DEFAULT_SERVER_ID ? server.bans : this.bans;
+    return list.map(entry => ({
       key: entry.key,
       name: entry.name,
       at: entry.at,
@@ -865,10 +1825,12 @@ export class CallsRoom {
     }));
   }
 
-  sendBans() {
-    const bans = this.banEntries();
+  sendBans(server = this.defaultServer) {
+    const bans = this.banEntries(server);
     for (const member of this.members.values()) {
-      if (member.role === "admin") this.send(member.id, { t: "bans", bans });
+      if (member.serverId === server.id && (member.role === "admin" || member.role === "owner")) {
+        this.send(member.id, { t: "bans", bans });
+      }
     }
   }
 
@@ -877,12 +1839,15 @@ export class CallsRoom {
     this.departed.add(id);
     if (this.departed.size > 200) this.departed.delete(this.departed.values().next().value);
     this.authTimes.delete(id);
-    if (!this.members.delete(id)) return;
-    this.announceUsers();
+    const member = this.members.get(id);
+    if (!member) return;
+    this.members.delete(id);
+    this.announceUsers(member.serverId);
   }
 
-  users() {
+  users(serverId = DEFAULT_SERVER_ID) {
     return [...this.members.values()]
+      .filter(member => member.serverId === serverId)
       .map(member => ({
         id: member.id,
         name: member.name,
@@ -894,8 +1859,8 @@ export class CallsRoom {
       .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "en", { sensitivity: "base" }) || String(a.id).localeCompare(String(b.id)));
   }
 
-  announceUsers() {
-    this.broadcast({ t: "users", users: this.users() });
+  announceUsers(serverId = DEFAULT_SERVER_ID) {
+    this.broadcastServer(serverId, { t: "users", users: this.users(serverId) });
   }
 
   broadcast(message) {

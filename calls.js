@@ -1,16 +1,19 @@
 "use strict";
-// Seuss Calls: one global room with a text channel, an announcements channel
-// and a voice channel. The room server runs on the arcade Worker
-// (cloudflare/arcade) and mirrors locally through server.mjs.
+// Seuss Calls: the Seuss Lounge plus private and public servers, each with
+// text, announcement and voice channels. The room server runs on the arcade
+// Worker (cloudflare/arcade) and mirrors locally through server.mjs.
 (() => {
   const overlay = document.getElementById("callsOverlay");
   if (!overlay) return;
+  const overlayHome = overlay.parentNode;
+  const overlayNext = overlay.nextSibling;
   const $ = id => document.getElementById(id);
 
   const NAME_KEY = "seuss-calls-name";
   const TOKEN_KEY = "seuss-calls-token";
   const CLIENT_KEY = "seuss-calls-client";
   const SEEN_KEY = "seuss-calls-announcements-seen";
+  const SERVER_KEY = "seuss-calls-server";
   const NAME_MIN = 2;
   const NAME_MAX = 24;
   const TEXT_MAX = 500;
@@ -19,10 +22,32 @@
   const VOICE_LIMIT = 8;
   const WORKER_ROOM = "wss://seuss-arcade-relay.damonrosshutchins.workers.dev/calls/ws";
   const RTC_CONFIG = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+  const LOBBY_CHANNELS = [
+    { id: "global", name: "global", kind: "text", topic: "Everyone in the server sees this channel." },
+    { id: "announcements", name: "announcements", kind: "announcements", topic: "Server updates from admins." },
+    { id: "voice", name: "Voice", kind: "voice", topic: "Talk with people in this server." }
+  ];
 
   const els = {
+    app: overlay.querySelector(".calls-app"),
+    head: $("callsHead"),
+    resize: $("callsResize"),
+    popOut: $("callsPopOut"),
+    popOutIcon: $("callsPopOutIcon"),
+    popOutLabel: $("callsPopOutLabel"),
     guildStatus: $("callsGuildStatus"),
-    channels: [...overlay.querySelectorAll("[data-calls-view]")],
+    channels: [],
+    channelList: $("callsChannelList"),
+    serverList: $("callsServerList"),
+    createServer: $("callsCreateServer"),
+    discoverServers: $("callsDiscoverServers"),
+    guildName: $("callsGuildName"),
+    serverSettings: $("callsServerSettings"),
+    inviteButton: $("callsInviteButton"),
+    serverDialog: $("callsServerDialog"),
+    serverDialogTitle: $("callsServerDialogTitle"),
+    serverDialogBody: $("callsServerDialogBody"),
+    serverDialogClose: $("callsServerDialogClose"),
     voiceCount: $("callsVoiceCount"),
     voiceUsers: $("callsVoiceUsers"),
     voiceCard: $("callsVoiceCard"),
@@ -104,6 +129,17 @@
     token: "",
     clientId: "",
     role: "member",
+    superadmin: false,
+    claimed: false,
+    globalAdmin: false,
+    serverId: "global",
+    previousServerId: "global",
+    pendingInvite: "",
+    server: null,
+    servers: [],
+    histories: {},
+    serverDialogOpen: false,
+    serverDialogMode: "",
     pendingPassword: "",
     blocked: "",
     mutedUntil: 0,
@@ -167,6 +203,11 @@
     writeStorage(TOKEN_KEY, token);
   }
 
+  function saveServerId(id) {
+    state.serverId = id || "global";
+    writeStorage(SERVER_KEY, state.serverId);
+  }
+
   function ensureClientId() {
     const saved = readStorage(CLIENT_KEY);
     if (/^[A-Za-z0-9_-]{8,64}$/.test(saved)) return saved;
@@ -181,13 +222,33 @@
   }
 
   function storedSeen() {
-    const value = Number(readStorage(SEEN_KEY));
+    let seen = {};
+    try {
+      const raw = readStorage(SEEN_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") seen = parsed;
+        else if (Number(parsed) > 0) seen = { global: Number(parsed) };
+      }
+    } catch {
+      // Older builds stored one number under this key; treat it as the lobby.
+      const legacy = Number(readStorage(SEEN_KEY));
+      if (legacy > 0) seen = { global: legacy };
+    }
+    const value = Number(seen[state.serverId || "global"]);
     return Number.isFinite(value) && value > 0 ? value : 0;
   }
 
   function saveSeen(time) {
     state.announceSeen = time;
-    writeStorage(SEEN_KEY, String(time));
+    let seen = {};
+    try {
+      const parsed = JSON.parse(readStorage(SEEN_KEY));
+      if (parsed && typeof parsed === "object") seen = parsed;
+      else if (Number(parsed) > 0) seen = { global: Number(parsed) };
+    } catch {}
+    seen[state.serverId || "global"] = time;
+    writeStorage(SEEN_KEY, JSON.stringify(seen));
   }
 
   function initials(name) {
@@ -202,7 +263,25 @@
   }
 
   function isAdmin() {
-    return state.connected && state.role === "admin";
+    return state.connected && (state.role === "admin" || state.role === "owner");
+  }
+
+  function isOwner() {
+    return Boolean(state.server && state.server.isOwner);
+  }
+
+  function currentChannel() {
+    if (!state.server || !Array.isArray(state.server.channels)) return null;
+    return state.server.channels.find(channel => channel.id === state.view) || null;
+  }
+
+  function firstTextChannel() {
+    if (!state.server || !Array.isArray(state.server.channels)) return null;
+    return state.server.channels.find(channel => channel.kind === "text") || null;
+  }
+
+  function isCustomServer() {
+    return Boolean(state.server && state.server.id && state.server.id !== "global");
   }
 
   function isTimedOut() {
@@ -253,7 +332,9 @@
         name: state.name,
         password: state.pendingPassword,
         token: state.token,
-        clientId: state.clientId
+        clientId: state.clientId,
+        serverId: state.serverId,
+        invite: state.pendingInvite
       }));
     };
     socket.onmessage = event => {
@@ -263,7 +344,11 @@
       } catch {
         return;
       }
-      handle(data);
+      try {
+        handle(data);
+      } catch (error) {
+        console.error("[Seuss Calls] message handler failed", error);
+      }
     };
     socket.onclose = () => {
       if (state.socket === socket) {
@@ -333,23 +418,79 @@
     state.me = null;
   }
 
+  function switchServer(id, invite = "") {
+    if (!state.name && !state.token) {
+      state.pendingInvite = invite || "";
+      openPanel();
+      showGate("");
+      return;
+    }
+    const next = id || "";
+    if (next && next === state.serverId && !invite && state.connected) {
+      closeServerDialog();
+      return;
+    }
+    state.previousServerId = state.serverId || "global";
+    state.serverId = next;
+    state.announceSeen = storedSeen();
+    state.pendingInvite = invite || "";
+    writeStorage(SERVER_KEY, state.serverId);
+    leaveVoice(false);
+    dropSocket();
+    state.connected = false;
+    state.me = null;
+    state.users = [];
+    state.server = null;
+    state.histories = {};
+    state.announcements = [];
+    state.bans = [];
+    state.role = "member";
+    state.retry = 0;
+    state.lastGroup = null;
+    closeServerDialog();
+    renderChannels();
+    renderServerList();
+    renderAll();
+    connect();
+  }
+
   function handle(data) {
     if (!data || typeof data.t !== "string") return;
     switch (data.t) {
       case "welcome": {
         state.me = data.you;
-        state.role = data.you && data.you.role === "admin" ? "admin" : "member";
+        state.role = data.you && (data.you.role === "admin" || data.you.role === "owner") ? data.you.role : "member";
+        state.superadmin = Boolean(data.you && data.you.superadmin);
+        state.claimed = Boolean(data.you && data.you.claimed);
+        state.globalAdmin = Boolean(data.you && data.you.globalAdmin);
         state.mutedUntil = Number(data.you && data.you.mutedUntil) || 0;
         if (data.you && data.you.token) saveToken(data.you.token);
         if (data.you && data.you.name && data.you.name !== state.name) saveName(data.you.name);
+        if (data.server) {
+          state.server = data.server;
+          saveServerId(data.server.id);
+          state.previousServerId = data.server.id;
+        }
+        state.announceSeen = storedSeen();
+        state.servers = Array.isArray(data.servers) ? data.servers : [];
+        state.histories = data.histories && typeof data.histories === "object" ? data.histories : {};
+        if (data.server && Array.isArray(data.server.channels) && !data.server.channels.some(channel => channel.id === state.view)) {
+          const text = data.server.channels.find(channel => channel.kind === "text");
+          state.view = text ? text.id : "global";
+        }
+        if (!state.histories[state.view] && Array.isArray(data.history)) state.histories[state.view] = data.history;
         state.bans = Array.isArray(data.bans) ? data.bans : [];
         state.announcements = Array.isArray(data.announcements) ? data.announcements : [];
         state.users = Array.isArray(data.users) ? data.users : [];
         state.connected = true;
         state.retry = 0;
         state.pendingPassword = "";
-        renderHistory(Array.isArray(data.history) ? data.history : []);
+        state.pendingInvite = "";
+        closeServerDialog();
+        renderHistory(Array.isArray(state.histories[state.view]) ? state.histories[state.view] : []);
         renderAnnouncements();
+        renderServerList();
+        renderChannels();
         hideGate();
         els.passwordInput.value = "";
         hideScreen();
@@ -371,7 +512,7 @@
         state.users = Array.isArray(data.users) ? data.users : [];
         const self = state.me ? state.users.find(user => user.id === state.me.id) : null;
         if (self) {
-          state.role = self.role === "admin" ? "admin" : "member";
+          state.role = self.role === "admin" || self.role === "owner" ? self.role : "member";
           const until = Number(self.timeoutUntil) || 0;
           if (until !== state.mutedUntil) {
             state.mutedUntil = until;
@@ -391,8 +532,14 @@
       }
       case "chat": {
         if (!data.msg) return;
-        appendMessage(data.msg);
-        if (state.view !== "global" || state.minimized || overlay.classList.contains("hidden")) {
+        const channel = data.msg.channel || state.view;
+        const history = state.histories[channel];
+        if (Array.isArray(history)) {
+          history.push(data.msg);
+          if (history.length > 50) history.splice(0, history.length - 50);
+        }
+        if (channel === state.view) appendMessage(data.msg);
+        if (channel !== state.view || state.minimized || overlay.classList.contains("hidden")) {
           state.unread = Math.min(99, state.unread + 1);
           updateMini();
         }
@@ -402,7 +549,7 @@
         if (!data.msg) return;
         state.announcements.push(data.msg);
         if (state.announcements.length > 30) state.announcements = state.announcements.slice(-30);
-        appendAnnouncement(data.msg);
+        if (state.view === "announcements") appendAnnouncement(data.msg);
         updateAnnounceDot();
         markAnnouncementsSeen();
         break;
@@ -410,6 +557,43 @@
       case "bans": {
         state.bans = Array.isArray(data.bans) ? data.bans : [];
         renderBans();
+        break;
+      }
+      case "serverList": {
+        state.servers = Array.isArray(data.servers) ? data.servers : [];
+        renderServerList();
+        if (state.serverDialogOpen) renderServerDialog();
+        break;
+      }
+      case "serverUpdated": {
+        if (!data.server || !state.server || data.server.id !== state.server.id) return;
+        state.server = data.server;
+        state.servers = state.servers.map(server => server.id === data.server.id ? data.server : server);
+        let channelChanged = false;
+        if (!state.server.channels.some(channel => channel.id === state.view)) {
+          const text = state.server.channels.find(channel => channel.kind === "text");
+          state.view = text ? text.id : "global";
+          channelChanged = true;
+        }
+        renderServerList();
+        renderServerChrome();
+        renderChannels();
+        renderChannel();
+        if (channelChanged) renderHistory(Array.isArray(state.histories[state.view]) ? state.histories[state.view] : []);
+        renderIdentity();
+        if (state.serverDialogOpen) renderServerDialog();
+        break;
+      }
+      case "serverCreated": {
+        if (!data.server) return;
+        closeServerDialog();
+        switchServer(data.server.id, "");
+        break;
+      }
+      case "serverLeft":
+      case "serverDeleted": {
+        notify(data.t === "serverDeleted" ? "That server was deleted." : "You left the server.", false);
+        switchServer("global", "");
         break;
       }
       case "notice": {
@@ -439,6 +623,14 @@
         dropPeers();
         state.retry = 0;
         renderAll();
+        if (data.serverId && data.serverId !== "global") {
+          state.serverId = "global";
+          state.previousServerId = "global";
+          saveServerId("global");
+          notify(String(data.message || "You were kicked from that server."), true);
+          setTimeout(connect, 60);
+          break;
+        }
         showScreen("You were kicked", String(data.message || "An admin kicked you. You can join again."), {
           label: "Rejoin Seuss Calls",
           run: () => {
@@ -470,10 +662,38 @@
         state.pendingPassword = "";
         state.retry = 0;
         renderAll();
-        if (reason === "banned") {
+        if (reason === "server") {
+          // A stored server that was deleted has no previous server to return
+          // to. Falling back to that same id would reconnect forever.
+          const failed = data.serverId || state.serverId;
+          const previous = state.previousServerId;
+          state.serverId = previous && previous !== failed ? previous : "global";
+          state.previousServerId = state.serverId;
+          saveServerId(state.serverId);
+          state.pendingInvite = "";
+          notify(String(data.message || "That server is not available."), true);
+          renderAll();
+          setTimeout(connect, 60);
+        } else if (reason === "banned" && data.serverId) {
+          state.serverId = "global";
+          saveServerId("global");
+          notify(String(data.message || "You are banned from that server."), true);
+          renderAll();
+          setTimeout(connect, 60);
+        } else if (reason === "banned") {
           saveToken("");
           showScreen("You are banned", String(data.message || "You are banned from Seuss Calls."));
           setGuildStatus("");
+        } else if (reason === "full" && data.serverId) {
+          const failed = data.serverId;
+          const previous = state.previousServerId;
+          state.serverId = previous && previous !== failed ? previous : "global";
+          state.previousServerId = state.serverId;
+          state.pendingInvite = "";
+          saveServerId(state.serverId);
+          notify(String(data.message || "That server is full."), true);
+          renderAll();
+          setTimeout(connect, 60);
         } else if (reason === "full") {
           state.retry = 3;
           setGuildStatus("Offline");
@@ -518,6 +738,7 @@
     }
     connect();
     renderAll();
+    requestAnimationFrame(positionCallsWindow);
     if (state.view === "global") setTimeout(() => els.input.focus(), 30);
   }
 
@@ -530,6 +751,7 @@
     overlay.classList.remove("calls-minimized");
     state.minimized = false;
     els.mini.classList.add("hidden");
+    requestAnimationFrame(positionCallsWindow);
     els.gate.classList.remove("hidden");
     els.gateTitle.textContent = "Join Seuss Calls";
     els.gateCopy.textContent = "Pick the name people will see. Add a password to claim it as yours.";
@@ -596,6 +818,7 @@
     overlay.classList.remove("calls-minimized");
     state.minimized = false;
     els.mini.classList.add("hidden");
+    requestAnimationFrame(positionCallsWindow);
     els.screen.classList.remove("hidden");
     els.screenTitle.textContent = title;
     els.screenCopy.textContent = message;
@@ -616,6 +839,7 @@
 
   function minimize() {
     if (!state.name && !state.token) return;
+    if (floatingWindow) dockCalls();
     hideGate();
     if (!els.screen.classList.contains("hidden")) return;
     state.minimized = true;
@@ -633,10 +857,424 @@
     state.unread = 0;
     els.mini.classList.add("hidden");
     updateMini();
+    requestAnimationFrame(positionCallsWindow);
     if (state.view === "global") els.input.focus();
   }
 
+  /* --------------------------------------------------- movable + pop-out */
+  // The app is a fixed-size card by default. Once the user moves or resizes it,
+  // the rect is written inline and kept in localStorage, then clamped on every
+  // open so a smaller window cannot leave the chat off-screen. On phones the
+  // CSS makes it a full-screen sheet and the controls stand down.
+  const BOUNDS_KEY = "seuss-calls-window";
+  const MIN_WINDOW_WIDTH = 560;
+  const MIN_WINDOW_HEIGHT = 380;
+  const phoneLayout = () => window.matchMedia("(max-width: 640px)").matches;
+  let floatingWindow = null;
+  let floatingHide = null;
+  let floatingTimer = 0;
+  let pipPending = false;
+  let pipDisabled = false;
+  let dragState = null;
+  let resizeState = null;
+
+  function readWindowBounds() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(BOUNDS_KEY) || "null");
+      if (!saved || !["left", "top", "width", "height"].every(key => Number.isFinite(saved[key]))) return null;
+      return saved;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveWindowBounds() {
+    if (floatingWindow || phoneLayout() || !els.app.classList.contains("calls-positioned")) return;
+    const rect = els.app.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    try {
+      localStorage.setItem(BOUNDS_KEY, JSON.stringify({
+        left: Math.round(rect.left), top: Math.round(rect.top),
+        width: Math.round(rect.width), height: Math.round(rect.height)
+      }));
+    } catch {}
+  }
+
+  function clampWindowBounds(bounds) {
+    const margin = 8;
+    const maxWidth = Math.max(240, window.innerWidth - margin * 2);
+    const maxHeight = Math.max(280, window.innerHeight - margin * 2);
+    const width = Math.min(Math.max(Number.isFinite(bounds.width) ? bounds.width : maxWidth, Math.min(MIN_WINDOW_WIDTH, maxWidth)), maxWidth);
+    const height = Math.min(Math.max(Number.isFinite(bounds.height) ? bounds.height : maxHeight, Math.min(MIN_WINDOW_HEIGHT, maxHeight)), maxHeight);
+    const left = Math.min(Math.max(margin, Number.isFinite(bounds.left) ? bounds.left : margin), Math.max(margin, window.innerWidth - width - margin));
+    const top = Math.min(Math.max(margin, Number.isFinite(bounds.top) ? bounds.top : margin), Math.max(margin, window.innerHeight - height - margin));
+    return { left, top, width, height };
+  }
+
+  function applyWindowBounds(bounds) {
+    const safe = clampWindowBounds(bounds);
+    els.app.classList.add("calls-positioned");
+    els.app.style.left = Math.round(safe.left) + "px";
+    els.app.style.top = Math.round(safe.top) + "px";
+    els.app.style.width = Math.round(safe.width) + "px";
+    els.app.style.height = Math.round(safe.height) + "px";
+  }
+
+  function positionCallsWindow() {
+    if (floatingWindow || overlay.classList.contains("hidden")) return;
+    if (phoneLayout()) {
+      els.app.classList.remove("calls-positioned");
+      for (const prop of ["left", "top", "width", "height"]) els.app.style.removeProperty(prop);
+      return;
+    }
+    const rect = els.app.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const saved = readWindowBounds();
+    applyWindowBounds(saved || {
+      width: rect.width,
+      height: rect.height,
+      left: (window.innerWidth - rect.width) / 2,
+      top: (window.innerHeight - rect.height) / 2
+    });
+  }
+
+  function clampCallsWindow() {
+    if (floatingWindow || phoneLayout() || !els.app.classList.contains("calls-positioned")) return;
+    const rect = els.app.getBoundingClientRect();
+    if (rect.width) applyWindowBounds({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
+  }
+
+  function startDrag(event) {
+    if (floatingWindow || phoneLayout() || event.button !== 0) return;
+    if (event.target.closest && event.target.closest("button, a, input, textarea, select, [contenteditable='true'], .calls-resize")) return;
+    if (!els.app.classList.contains("calls-positioned")) positionCallsWindow();
+    const rect = els.app.getBoundingClientRect();
+    if (!rect.width) return;
+    dragState = {
+      pointerId: event.pointerId,
+      x: event.clientX, y: event.clientY,
+      left: rect.left, top: rect.top,
+      width: rect.width, height: rect.height
+    };
+    els.app.classList.add("calls-dragging");
+    document.body.classList.add("calls-no-select");
+    try { els.head.setPointerCapture(event.pointerId); } catch {}
+    event.preventDefault();
+  }
+
+  function moveDrag(event) {
+    if (!dragState || event.pointerId !== dragState.pointerId) return;
+    const left = dragState.left + event.clientX - dragState.x;
+    const top = dragState.top + event.clientY - dragState.y;
+    const maxLeft = Math.max(8, window.innerWidth - dragState.width - 8);
+    const maxTop = Math.max(8, window.innerHeight - dragState.height - 8);
+    els.app.style.left = Math.round(Math.min(Math.max(8, left), maxLeft)) + "px";
+    els.app.style.top = Math.round(Math.min(Math.max(8, top), maxTop)) + "px";
+    event.preventDefault();
+  }
+
+  function finishDrag(event) {
+    if (!dragState || (event && event.pointerId !== dragState.pointerId)) return;
+    const pointerId = dragState.pointerId;
+    dragState = null;
+    try { els.head.releasePointerCapture(pointerId); } catch {}
+    els.app.classList.remove("calls-dragging");
+    document.body.classList.remove("calls-no-select");
+    saveWindowBounds();
+  }
+
+  function startResize(event) {
+    if (floatingWindow || phoneLayout() || event.button !== 0) return;
+    if (!els.app.classList.contains("calls-positioned")) positionCallsWindow();
+    const rect = els.app.getBoundingClientRect();
+    if (!rect.width) return;
+    resizeState = {
+      pointerId: event.pointerId,
+      x: event.clientX, y: event.clientY,
+      left: rect.left, top: rect.top,
+      width: rect.width, height: rect.height
+    };
+    els.app.classList.add("calls-resizing");
+    document.body.classList.add("calls-no-select");
+    try { els.resize.setPointerCapture(event.pointerId); } catch {}
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function moveResize(event) {
+    if (!resizeState || event.pointerId !== resizeState.pointerId) return;
+    const maxWidth = Math.max(240, window.innerWidth - resizeState.left - 8);
+    const maxHeight = Math.max(280, window.innerHeight - resizeState.top - 8);
+    const minWidth = Math.min(MIN_WINDOW_WIDTH, maxWidth);
+    const minHeight = Math.min(MIN_WINDOW_HEIGHT, maxHeight);
+    const width = Math.min(Math.max(resizeState.width + event.clientX - resizeState.x, minWidth), maxWidth);
+    const height = Math.min(Math.max(resizeState.height + event.clientY - resizeState.y, minHeight), maxHeight);
+    els.app.style.width = Math.round(width) + "px";
+    els.app.style.height = Math.round(height) + "px";
+    event.preventDefault();
+  }
+
+  function finishResize(event) {
+    if (!resizeState || (event && event.pointerId !== resizeState.pointerId)) return;
+    const pointerId = resizeState.pointerId;
+    resizeState = null;
+    try { els.resize.releasePointerCapture(pointerId); } catch {}
+    els.app.classList.remove("calls-resizing");
+    document.body.classList.remove("calls-no-select");
+    saveWindowBounds();
+  }
+
+  function setPopOutUI(on) {
+    els.popOut.setAttribute("aria-pressed", String(on));
+    els.popOutIcon.textContent = on ? "⤓" : "⧉";
+    els.popOutLabel.textContent = on ? "Dock" : "Pop out";
+    els.popOut.title = on ? "Dock Seuss Calls back into this page" : "Pop out so Seuss Calls stays visible on other tabs";
+  }
+
+  function restoreOverlay() {
+    overlay.classList.remove("calls-in-popup");
+    if (!overlayHome) return;
+    if (overlay.parentNode !== overlayHome) {
+      const next = overlayNext && overlayNext.parentNode === overlayHome ? overlayNext : null;
+      overlayHome.insertBefore(overlay, next);
+    }
+  }
+
+  // Moving a media element between documents pauses it. A voice call keeps its
+  // peer connections and microphone stream, so restart any remote audio after
+  // the overlay is docked or moved into the floating window.
+  function resumeCallsAudio() {
+    for (const audio of overlay.querySelectorAll("audio[data-calls-audio]")) {
+      audio.play().catch(() => {});
+    }
+  }
+
+  function copyCallsStyles(doc) {
+    const head = doc.head || doc.documentElement;
+    // Both floating-window callers supply the document shell (charset, title,
+    // body class). This helper only has to bring the lobby stylesheet across.
+    // The lobby is self-contained: calls.css has every rule the moved overlay
+    // needs. Copy only that sheet (the build gives it a content-hashed name),
+    // rather than the whole page's theme and inline styles.
+    const sheets = [...document.querySelectorAll('link[rel~="stylesheet"]')];
+    const callsSheet = sheets.find(source => {
+      try { return /\/calls(?:\.[a-f0-9]+)?\.css$/i.test(new URL(source.href).pathname); }
+      catch { return false; }
+    });
+    for (const source of callsSheet ? [callsSheet] : sheets) {
+      const link = doc.createElement("link");
+      link.rel = "stylesheet";
+      link.href = source.href;
+      head.appendChild(link);
+    }
+  }
+
+  function setFloatingWindow(win) {
+    floatingWindow = win;
+    overlay.classList.add("calls-in-popup");
+    try {
+      win.document.body.className = "calls-popup";
+      win.document.title = "Seuss Calls";
+      win.document.body.appendChild(overlay);
+      resumeCallsAudio();
+    } catch (error) {
+      floatingWindow = null;
+      overlay.classList.remove("calls-in-popup");
+      restoreOverlay();
+      setPopOutUI(false);
+      applyMemberLayout();
+      return false;
+    }
+    // The popup can be narrower than the opener (Electron turns a requested
+    // 700px window into a ~624px viewport). Re-evaluate the member drawer for
+    // the window that now owns the overlay, not the opener.
+    applyMemberLayout();
+    setPopOutUI(true);
+    const hide = () => { if (floatingWindow === win) dockCalls(); };
+    floatingHide = hide;
+    try {
+      win.addEventListener("pagehide", hide);
+      win.addEventListener("beforeunload", hide);
+      win.document.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || floatingWindow !== win) return;
+        event.preventDefault();
+        handleEscapeKey(event, true);
+      });
+      win.document.addEventListener("click", event => {
+        if (els.modMenu.classList.contains("hidden")) return;
+        if (els.modMenu.contains(event.target) || (event.target && event.target.closest && event.target.closest(".calls-member-menu"))) return;
+        closeModMenu();
+      });
+      win.addEventListener("resize", applyMemberLayout);
+      win.focus();
+    } catch {}
+    floatingTimer = setInterval(() => {
+      if (!floatingWindow) return;
+      let closed = false;
+      try { closed = floatingWindow.closed || !floatingWindow.document; } catch { closed = true; }
+      if (closed) dockCalls();
+    }, 900);
+    setTimeout(() => {
+      if (floatingWindow === win && state.view === "global") {
+        try { els.input.focus(); } catch {}
+      }
+    }, 60);
+    return true;
+  }
+
+  function dockCalls() {
+    const win = floatingWindow;
+    if (!win) return false;
+    floatingWindow = null;
+    clearInterval(floatingTimer);
+    floatingTimer = 0;
+    const hide = floatingHide;
+    floatingHide = null;
+    try {
+      if (hide) {
+        win.removeEventListener("pagehide", hide);
+        win.removeEventListener("beforeunload", hide);
+      }
+    } catch {}
+    try { restoreOverlay(); } catch {}
+    resumeCallsAudio();
+    try { win.close(); } catch {}
+    setPopOutUI(false);
+    applyMemberLayout();
+    if (!overlay.classList.contains("hidden")) {
+      requestAnimationFrame(clampCallsWindow);
+      if (state.view === "global" && !state.minimized) {
+        setTimeout(() => { try { els.input.focus(); } catch {} }, 40);
+      }
+    }
+    return true;
+  }
+
+  function openPopupFallback(width, height) {
+    const left = Math.max(0, Math.round((window.screenX || 0) + ((window.outerWidth || width) - width) / 2));
+    const top = Math.max(0, Math.round((window.screenY || 0) + ((window.outerHeight || height) - height) / 2));
+    let win;
+    try {
+      win = window.open("", "seussCallsPopout", `popup=yes,width=${width},height=${height},left=${left},top=${top}`);
+    } catch {
+      win = null;
+    }
+    if (!win || win === window || win.closed) {
+      try { if (win && win !== window) win.close(); } catch {}
+      return false;
+    }
+    try {
+      win.document.open();
+      win.document.write("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Seuss Calls</title></head><body class=\"calls-popup\"></body></html>");
+      win.document.close();
+      copyCallsStyles(win.document);
+      if (!setFloatingWindow(win)) {
+        try { win.close(); } catch {}
+        return false;
+      }
+      win.focus();
+      return true;
+    } catch {
+      try { win.close(); } catch {}
+      return false;
+    }
+  }
+
+  // Electron exposes the Document Picture-in-Picture API, but its requestWindow
+  // can throw "no window" and unload the opener. Keep the normal same-origin
+  // popup there. Chrome-family browsers that implement Document PiP get a
+  // genuinely always-on-top window without an Electron renderer.
+  function isElectronRuntime() {
+    const versions = window.process && window.process.versions;
+    return /\bElectron\//i.test(String(navigator.userAgent || "")) || Boolean(versions && versions.electron);
+  }
+
+  function canUseDocumentPip() {
+    const pip = window.documentPictureInPicture;
+    return !isElectronRuntime() && window.isSecureContext !== false &&
+      Boolean(pip && typeof pip.requestWindow === "function");
+  }
+
+  function notifyPopOutBlocked() {
+    notify("The pop-out window was blocked. Allow pop-ups for this site and try again.", true, true);
+  }
+
+  function popOutStillWanted() {
+    // Signing out or a blocked screen must cancel a pending PiP request too;
+    // otherwise the sign-in gate would be moved into the new PiP window.
+    return !overlay.classList.contains("hidden")
+      && !state.minimized
+      && els.gate.classList.contains("hidden")
+      && els.screen.classList.contains("hidden");
+  }
+
+  function openDocumentPip(width, height) {
+    if (pipPending || !canUseDocumentPip()) return false;
+    pipPending = true;
+    let request;
+    try {
+      // This call has to happen synchronously inside the click, while the browser
+      // still grants transient user activation to open a PiP window.
+      request = window.documentPictureInPicture.requestWindow({ width, height });
+    } catch {
+      pipPending = false;
+      return false;
+    }
+    if (!request || typeof request.then !== "function") {
+      pipPending = false;
+      return false;
+    }
+    request.then(win => {
+      pipPending = false;
+      if (!win || win.closed) return;
+      if (!popOutStillWanted() || floatingWindow) {
+        try { win.close(); } catch {}
+        return;
+      }
+      try {
+        copyCallsStyles(win.document);
+        if (!setFloatingWindow(win)) {
+          try { win.close(); } catch {}
+          notify("Seuss Calls could not move into the picture-in-picture window. Try again.", true);
+        }
+      } catch {
+        try { win.close(); } catch {}
+        notify("Seuss Calls could not move into the picture-in-picture window. Try again.", true);
+      }
+    }, () => {
+      pipPending = false;
+      if (!popOutStillWanted()) return;
+      // A browser that advertises PiP can still refuse it (permissions, policy,
+      // or a browser update). Do not call window.open from this rejection
+      // handler: transient activation may already be gone, so Chrome could
+      // block the popup. Use the next click, which has fresh activation, for
+      // the ordinary popup fallback.
+      pipDisabled = true;
+      notify("Picture-in-picture was blocked. Click Pop out again to open the normal window.", true);
+    });
+    return true;
+  }
+
+  function togglePopOut() {
+    if (floatingWindow) return void dockCalls();
+    if (pipPending) return;
+    if (phoneLayout()) {
+      notify("Pop-out is available in a desktop browser. On this screen Seuss Calls already uses the whole page.", true);
+      return;
+    }
+    if (!state.name && !state.token) {
+      showGate("");
+      return;
+    }
+    const rect = els.app.getBoundingClientRect();
+    const width = Math.max(700, Math.min(1180, Math.round(rect.width || 900)));
+    const height = Math.max(500, Math.min(820, Math.round(rect.height || 620)));
+    if (!pipDisabled && canUseDocumentPip() && openDocumentPip(width, height)) return;
+    if (!openPopupFallback(width, height)) notifyPopOutBlocked();
+  }
+
   function closePanel() {
+    if (floatingWindow) dockCalls();
     leaveVoice(false);
     disconnect();
     hideGate();
@@ -661,6 +1299,9 @@
     saveToken("");
     state.pendingPassword = "";
     state.role = "member";
+    state.superadmin = false;
+    state.claimed = false;
+    state.globalAdmin = false;
     state.mutedUntil = 0;
     state.bans = [];
     state.announcements = [];
@@ -706,7 +1347,8 @@
     els.meName.textContent = name;
     els.meAvatar.textContent = state.name ? initials(state.name) : "?";
     els.meAvatar.style.setProperty("--avatar-hue", hueFor(state.name || "?"));
-    els.meRole.hidden = !isAdmin();
+    els.meRole.hidden = !isAdmin() && !state.superadmin;
+    els.meRole.textContent = isOwner() ? "OWNER" : state.superadmin ? "SUPER" : "ADMIN";
     const activity = state.blocked || (isTimedOut() ? "Muted by admin" : state.connected ? "Online" : state.name || state.token ? (state.retry < 3 ? "Connecting…" : "Offline") : "Offline");
     els.meState.textContent = activity;
     els.meState.dataset.state = state.connected && !isTimedOut() ? "ok" : "off";
@@ -719,8 +1361,9 @@
 
   function renderMuteState() {
     const muted = isTimedOut();
+    const channel = currentChannel();
     els.input.disabled = muted || !state.connected;
-    els.input.placeholder = muted ? "Muted by an admin until " + muteLabel() : "Message #global";
+    els.input.placeholder = muted ? "Muted by an admin until " + muteLabel() : "Message " + (channel ? (channel.kind === "announcements" ? "📢 " : "#") + channel.name : "#global");
     els.announceInput.disabled = muted || !state.connected;
     els.announceSend.disabled = muted || !state.connected || !isAdmin();
     els.joinVoice.disabled = muted;
@@ -735,28 +1378,115 @@
     }
   }
 
+  function renderServerList() {
+    const servers = state.servers.length ? state.servers : [{
+      id: "global",
+      name: "Seuss Lounge",
+      icon: "✦",
+      color: "#5865f2",
+      visibility: "public",
+      joined: true,
+      role: "member"
+    }];
+    const activeId = state.server ? state.server.id : state.serverId || "global";
+    els.serverList.replaceChildren();
+    for (const server of servers) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "calls-server-button" + (server.id === activeId ? " active" : "") + (server.visibility === "public" ? " public" : "");
+      button.dataset.serverId = server.id;
+      button.style.setProperty("--server-color", server.color || "#5865f2");
+      button.title = server.name + (server.joined ? "" : " — public server") + (server.role ? " · " + server.role : "");
+      button.setAttribute("aria-label", server.name + (server.joined ? "" : " (public server)"));
+      button.textContent = server.icon || initials(server.name);
+      if (server.id === activeId) button.setAttribute("aria-current", "true");
+      button.addEventListener("click", () => {
+        if (server.joined || server.visibility === "public") switchServer(server.id, "");
+        else notify("That server is invite-only. Ask a member for an invite link.", true);
+      });
+      els.serverList.append(button);
+    }
+  }
+
+  function renderServerChrome() {
+    els.guildName.textContent = state.server ? state.server.name : "Seuss Lounge";
+    const custom = isCustomServer();
+    els.serverSettings.hidden = !custom;
+    els.inviteButton.hidden = !custom || !state.server.inviteCode;
+  }
+
+  function renderChannels() {
+    const channels = state.server && Array.isArray(state.server.channels) && state.server.channels.length ? state.server.channels : LOBBY_CHANNELS;
+    if (!channels.some(channel => channel.id === state.view)) {
+      const first = channels.find(channel => channel.kind === "text");
+      state.view = first ? first.id : "global";
+    }
+    els.channelList.replaceChildren();
+    let group = "";
+    for (const channel of channels) {
+      const target = channel.kind === "voice" ? "Voice channels" : "Text channels";
+      if (target !== group) {
+        group = target;
+        const label = document.createElement("p");
+        label.className = "calls-group";
+        label.textContent = group;
+        els.channelList.append(label);
+      }
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "calls-channel" + (channel.id === state.view ? " active" : "");
+      button.dataset.callsView = channel.id;
+      if (channel.id === state.view) button.setAttribute("aria-current", "true");
+      const icon = document.createElement("span");
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = channel.kind === "voice" ? "🔊" : channel.kind === "announcements" ? "📢" : "#";
+      button.append(icon, document.createTextNode(" " + channel.name));
+      if (channel.kind === "announcements") {
+        const dot = document.createElement("b");
+        dot.id = "callsAnnounceDot";
+        dot.className = "calls-dot";
+        dot.hidden = true;
+        button.append(dot);
+      }
+      if (channel.kind === "voice") {
+        const count = document.createElement("b");
+        count.id = "callsVoiceCount";
+        count.className = "calls-pill";
+        count.hidden = true;
+        count.textContent = "0";
+        button.append(count);
+      }
+      button.addEventListener("click", () => setView(channel.id));
+      els.channelList.append(button);
+    }
+    els.channels = [...els.channelList.querySelectorAll("[data-calls-view]")];
+    els.announceDot = document.getElementById("callsAnnounceDot");
+    els.voiceCount = document.getElementById("callsVoiceCount");
+  }
+
   function renderChannel() {
+    const channel = currentChannel() || LOBBY_CHANNELS.find(item => item.id === state.view) || LOBBY_CHANNELS[0];
+    const kind = channel ? channel.kind : "text";
     for (const button of els.channels) {
-      const active = button.dataset.callsView === state.view;
+      const active = button.dataset.callsView === channel.id;
       button.classList.toggle("active", active);
       if (active) button.setAttribute("aria-current", "true");
       else button.removeAttribute("aria-current");
     }
-    const voice = state.view === "voice";
-    els.chatView.hidden = state.view !== "global";
-    els.announceView.hidden = state.view !== "announcements";
-    els.voiceView.hidden = !voice;
-    els.viewIcon.textContent = voice ? "🔊" : state.view === "announcements" ? "📢" : "#";
-    els.viewTitle.textContent = voice ? "Voice" : state.view === "announcements" ? "announcements" : "global";
-    els.viewTopic.textContent = voice
+    els.chatView.hidden = kind !== "text";
+    els.announceView.hidden = kind !== "announcements";
+    els.voiceView.hidden = kind !== "voice";
+    els.viewIcon.textContent = kind === "voice" ? "🔊" : kind === "announcements" ? "📢" : "#";
+    els.viewTitle.textContent = channel ? channel.name : "global";
+    els.viewTopic.textContent = kind === "voice"
       ? "Voice channel — " + (state.voice.on ? "you are connected" : "join to talk")
-      : state.view === "announcements"
-        ? "Announcements — only admins can post here."
-        : "Global chat — everyone on Seuss Calls sees this.";
+      : kind === "announcements"
+        ? (channel.topic || "Announcements — only admins can post here.")
+        : (channel.topic || "Everyone in this server sees this channel.");
     els.membersToggle.setAttribute("aria-pressed", String(!els.members.classList.contains("calls-members-hidden")));
     renderVoiceStage();
-    if (state.view === "global") scrollToBottom(true);
-    if (state.view === "announcements") {
+    if (kind === "text") scrollToBottom(true);
+    if (kind === "announcements") {
       markAnnouncementsSeen();
       els.announcements.scrollTop = els.announcements.scrollHeight;
     }
@@ -764,6 +1494,9 @@
 
   function renderAll() {
     renderIdentity();
+    renderServerChrome();
+    renderServerList();
+    renderChannels();
     renderChannel();
     renderMembers();
     renderVoiceStage();
@@ -786,7 +1519,7 @@
     const item = document.createElement("li");
     item.className = "calls-member";
     item.dataset.voice = String(Boolean(user.voice));
-    item.dataset.role = user.role === "admin" ? "admin" : "member";
+    item.dataset.role = user.role === "admin" || user.role === "owner" ? "admin" : "member";
     const avatar = document.createElement("span");
     avatar.className = "calls-avatar calls-avatar-sm";
     avatar.style.setProperty("--avatar-hue", hueFor(user.name));
@@ -807,11 +1540,11 @@
     }
     const badges = document.createElement("span");
     badges.className = "calls-member-badges";
-    if (user.role === "admin") badges.append(roleBadge());
+    if (user.role === "admin" || user.role === "owner") badges.append(roleBadge(user.role));
     if (user.voice) badges.append(badge("voice", "In voice"));
     if (user.muted && user.voice) badges.append(badge("muted", "Muted"));
     if (user.timeoutUntil > Date.now()) badges.append(badge("timeout", "Muted by an admin"));
-    if (isAdmin() && state.me && user.id !== state.me.id) {
+    if (isAdmin() && state.me && user.id !== state.me.id && user.role !== "owner") {
       const menu = document.createElement("button");
       menu.type = "button";
       menu.className = "calls-member-menu";
@@ -828,11 +1561,21 @@
     return item;
   }
 
-  function roleBadge() {
+  function roleBadge(role = "admin") {
     const badge = document.createElement("span");
     badge.className = "calls-role-badge";
-    badge.title = "Admin";
-    badge.textContent = "ADMIN";
+    if (role === "owner") {
+      badge.classList.add("calls-role-owner");
+      badge.title = "Server owner";
+      badge.textContent = "OWNER";
+    } else if (role === "superadmin") {
+      badge.classList.add("calls-role-super");
+      badge.title = "Global superadmin";
+      badge.textContent = "SUPER";
+    } else {
+      badge.title = "Admin";
+      badge.textContent = "ADMIN";
+    }
     return badge;
   }
 
@@ -853,15 +1596,19 @@
       empty.textContent = state.connected ? "No one else here yet." : "Connect to see who is online.";
       els.memberList.append(empty);
     } else {
+      const owners = state.users.filter(user => user.role === "owner");
       const admins = state.users.filter(user => user.role === "admin");
-      const online = state.users.filter(user => user.role !== "admin");
+      const online = state.users.filter(user => user.role !== "admin" && user.role !== "owner");
+      if (owners.length) memberGroup("Owner", owners);
       if (admins.length) memberGroup("Admin", admins);
       if (online.length) memberGroup("Online", online);
     }
     renderVoiceUsers();
     const inVoice = state.users.filter(user => user.voice).length;
-    els.voiceCount.textContent = String(inVoice);
-    els.voiceCount.hidden = inVoice === 0;
+    if (els.voiceCount) {
+      els.voiceCount.textContent = String(inVoice);
+      els.voiceCount.hidden = inVoice === 0;
+    }
     renderVoiceCard();
     if (state.connected) setGuildStatus("");
   }
@@ -883,7 +1630,7 @@
       const name = document.createElement("span");
       name.textContent = user.name;
       row.append(dot, name);
-      if (user.role === "admin") {
+      if (user.role === "admin" || user.role === "owner") {
         const crown = document.createElement("span");
         crown.className = "calls-voice-user-flag";
         crown.textContent = "👑";
@@ -978,7 +1725,7 @@
     const row = document.createElement("article");
     row.className = "calls-msg" + (compact ? " calls-msg-compact" : "");
     row.dataset.messageId = message.id || "";
-    row.dataset.role = message.role === "admin" ? "admin" : "member";
+    row.dataset.role = message.role === "admin" || message.role === "owner" ? "admin" : "member";
     row.style.setProperty("--msg-hue", hueFor(message.name));
     if (!compact) {
       const avatar = document.createElement("span");
@@ -989,7 +1736,7 @@
       const name = document.createElement("b");
       name.textContent = message.name || "Unknown";
       head.append(name);
-      if (message.role === "admin") head.append(roleBadge());
+      if (message.role === "admin" || message.role === "owner") head.append(roleBadge(message.role));
       const stamp = document.createElement("time");
       stamp.dateTime = new Date(time).toISOString();
       stamp.textContent = new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -1039,7 +1786,7 @@
     icon.textContent = "📢";
     const name = document.createElement("b");
     name.textContent = message.name || "Admin";
-    const badge = roleBadge();
+    const badge = roleBadge(message.role === "owner" ? "owner" : "admin");
     const stamp = document.createElement("time");
     stamp.dateTime = new Date(time).toISOString();
     stamp.textContent = new Date(time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -1056,6 +1803,7 @@
   }
 
   function updateAnnounceDot() {
+    if (!els.announceDot) return;
     const latest = latestAnnouncement();
     els.announceDot.hidden = !latest || latest <= state.announceSeen || state.view === "announcements";
   }
@@ -1076,7 +1824,8 @@
 
   function updateMini() {
     const inVoice = state.users.filter(user => user.voice).length;
-    els.miniTitle.textContent = !state.connected ? "Seuss Calls" : state.voice.on ? "Voice connected" : state.view === "announcements" ? "📢 announcements" : "#global";
+    const channel = currentChannel();
+    els.miniTitle.textContent = !state.connected ? "Seuss Calls" : state.voice.on ? "Voice connected" : channel ? (channel.kind === "voice" ? "🔊 " : channel.kind === "announcements" ? "📢 " : "#") + channel.name : "#global";
     const parts = [];
     if (!state.connected) {
       parts.push(state.retry >= 3 ? "Offline" : "Reconnecting…");
@@ -1119,9 +1868,10 @@
     add("Ban", "ban", true);
     els.modMenu.classList.remove("hidden");
     const rect = anchor.getBoundingClientRect();
+    const ownerWindow = els.modMenu.ownerDocument.defaultView || window;
     const width = 190;
-    els.modMenu.style.left = Math.max(8, Math.min(rect.left - width + rect.width, window.innerWidth - width - 8)) + "px";
-    els.modMenu.style.top = Math.min(rect.bottom + 4, window.innerHeight - 180) + "px";
+    els.modMenu.style.left = Math.max(8, Math.min(rect.left - width + rect.width, ownerWindow.innerWidth - width - 8)) + "px";
+    els.modMenu.style.top = Math.min(rect.bottom + 4, ownerWindow.innerHeight - 180) + "px";
   }
 
   function closeModMenu() {
@@ -1460,12 +2210,16 @@
 
   /* ------------------------------------------------------------------ events */
   function setView(view) {
-    state.view = ["global", "announcements", "voice"].includes(view) ? view : "global";
-    if (state.view === "global") {
+    const channels = state.server && Array.isArray(state.server.channels) && state.server.channels.length ? state.server.channels : LOBBY_CHANNELS;
+    const channel = channels.find(item => item.id === view);
+    state.view = channel ? channel.id : (channels.find(item => item.kind === "text") || LOBBY_CHANNELS[0]).id;
+    const active = currentChannel();
+    if (active && active.kind === "text") {
       state.unread = 0;
       updateMini();
+      renderHistory(Array.isArray(state.histories[active.id]) ? state.histories[active.id] : []);
     }
-    if (state.view === "announcements") markAnnouncementsSeen();
+    if (active && active.kind === "announcements") markAnnouncementsSeen();
     renderChannel();
     updateAnnounceDot();
   }
@@ -1482,7 +2236,12 @@
       notify("Still connecting to Seuss Calls. Try again in a moment.", true);
       return;
     }
-    if (send({ t: "chat", text })) {
+    const channel = currentChannel();
+    if (!channel || channel.kind !== "text") {
+      notify("Choose a text channel before sending a message.", true);
+      return;
+    }
+    if (send({ t: "chat", text, channel: channel.id })) {
       els.input.value = "";
       updateCounter();
     } else {
@@ -1590,7 +2349,418 @@
     submitGate(event);
   });
   els.membersToggle.addEventListener("click", toggleMembers);
+  els.popOut.addEventListener("click", togglePopOut);
+  els.createServer.addEventListener("click", () => openServerDialog("create"));
+  els.discoverServers.addEventListener("click", () => {
+    openServerDialog("discover");
+    if (state.connected) send({ t: "serverList" });
+  });
+  els.serverSettings.addEventListener("click", () => openServerDialog("settings"));
+  els.inviteButton.addEventListener("click", () => openServerDialog("invite"));
+  els.serverDialogClose.addEventListener("click", closeServerDialog);
+  els.guildName.title = "Switch or discover servers";
+  els.guildName.setAttribute("role", "button");
+  els.guildName.setAttribute("tabindex", "0");
+  els.guildName.addEventListener("click", () => {
+    openServerDialog("discover");
+    if (state.connected) send({ t: "serverList" });
+  });
+  els.guildName.addEventListener("keydown", event => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    els.guildName.click();
+  });
+  els.serverDialog.addEventListener("click", event => {
+    if (event.target === els.serverDialog) closeServerDialog();
+  });
+  els.head.addEventListener("pointerdown", startDrag);
+  els.resize.addEventListener("pointerdown", startResize);
+  document.addEventListener("pointermove", event => { moveDrag(event); moveResize(event); });
+  document.addEventListener("pointerup", event => { finishDrag(event); finishResize(event); });
+  document.addEventListener("pointercancel", event => { finishDrag(event); finishResize(event); });
+  // Releasing a captured pointer outside the browser window may never reach
+  // the document. Blur is the reliable last chance to clear the drag/resize
+  // state and the no-select class.
+  window.addEventListener("blur", () => { finishDrag(); finishResize(); });
+  window.addEventListener("resize", () => {
+    if (overlay.classList.contains("hidden") || floatingWindow) return;
+    requestAnimationFrame(() => {
+      if (phoneLayout()) {
+        els.app.classList.remove("calls-positioned");
+        for (const prop of ["left", "top", "width", "height"]) els.app.style.removeProperty(prop);
+      } else if (!els.app.classList.contains("calls-positioned")) positionCallsWindow();
+      else clampCallsWindow();
+    });
+  });
   els.gateHint.classList.remove("calls-error-text");
+  setPopOutUI(false);
+
+  /* ------------------------------------------------------- servers & settings */
+  function inviteCodeFrom(value) {
+    const raw = String(value || "").trim();
+    if (!raw) return "";
+    try {
+      const url = new URL(raw, location.href);
+      const fromUrl = url.searchParams.get("callsInvite");
+      if (fromUrl) return fromUrl;
+    } catch {}
+    const match = raw.match(/callsInvite=([a-f0-9]{12})/i) || raw.match(/\b([a-f0-9]{12})\b/i);
+    return match ? match[1] : "";
+  }
+
+  function inviteUrl(code) {
+    const url = new URL(location.href);
+    url.search = "";
+    // The arcade opens on Seuss Search unless the library hash is present.
+    // Keep invite links on the page that actually owns Seuss Calls.
+    url.hash = "library";
+    url.searchParams.set("callsInvite", code);
+    return url.toString();
+  }
+
+  function copyText(value) {
+    if (!value) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(value).then(() => notify("Invite link copied.", false)).catch(() => fallbackCopy(value));
+    } else {
+      fallbackCopy(value);
+    }
+  }
+
+  function fallbackCopy(value) {
+    const area = document.createElement("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    try {
+      document.execCommand("copy");
+      notify("Invite link copied.", false);
+    } catch {
+      notify("Copy the invite link manually.", true);
+    }
+    area.remove();
+  }
+
+  function openServerDialog(mode) {
+    if (!state.connected) {
+      openPanel();
+      if (!state.name && !state.token) showGate("");
+      else notify("Still connecting to Seuss Calls. Try again in a moment.", true);
+      return;
+    }
+    state.serverDialogMode = mode;
+    state.serverDialogOpen = true;
+    els.serverDialog.classList.remove("hidden");
+    renderServerDialog();
+  }
+
+  function closeServerDialog() {
+    state.serverDialogOpen = false;
+    state.serverDialogMode = "";
+    if (els.serverDialog) els.serverDialog.classList.add("hidden");
+    if (els.serverDialogBody) els.serverDialogBody.replaceChildren();
+  }
+
+  function renderServerDialog() {
+    if (!state.serverDialogOpen) return;
+    if (state.serverDialogMode === "create") renderCreateServerDialog();
+    else if (state.serverDialogMode === "discover") renderDiscoverServerDialog();
+    else if (state.serverDialogMode === "invite") renderInviteDialog();
+    else renderServerSettingsDialog();
+  }
+
+  function renderCreateServerDialog() {
+    els.serverDialogTitle.textContent = "Create a server";
+    els.serverDialogBody.innerHTML = `
+      <form class="calls-server-form" id="callsCreateServerForm">
+        <p class="calls-form-hint">Your server gets its own text and voice channels. You can make it discoverable, or keep it private and share an invite link.${state.claimed ? "" : " Servers are tied to a claimed name, so sign out and rejoin this name with a password first."}</p>
+        <div class="calls-form-grid">
+          <div class="calls-form-row"><label for="callsServerIcon">Icon</label><input id="callsServerIcon" name="icon" maxlength="4" value="✦" autocomplete="off"></div>
+          <div class="calls-form-row"><label for="callsServerName">Server name</label><input id="callsServerName" name="name" maxlength="32" placeholder="The Late Night Lounge" required autocomplete="off"></div>
+        </div>
+        <div class="calls-form-grid">
+          <div class="calls-form-row"><label for="callsServerColor">Color</label><input id="callsServerColor" name="color" type="color" value="#5865f2"></div>
+          <div class="calls-form-row"><label for="callsServerVisibility">Who can join?</label><select id="callsServerVisibility" name="visibility"><option value="private">Invite link only</option><option value="public">Public & discoverable</option></select></div>
+        </div>
+        <div class="calls-form-row"><label for="callsServerDescription">Description</label><textarea id="callsServerDescription" name="description" maxlength="160" placeholder="What is this server for?"></textarea></div>
+        <div class="calls-form-row"><label for="callsServerAdminCode">Server admin code (optional)</label><input id="callsServerAdminCode" name="adminCode" maxlength="64" placeholder="A code you can share with your admins" autocomplete="off"><span class="calls-form-hint">Anyone who enters this code can become an admin of this server. You can change it later.</span></div>
+        <div class="calls-form-actions"><button type="submit" class="calls-form-button primary">Create server</button><button type="button" class="calls-form-button" data-server-close>Cancel</button></div>
+      </form>`;
+    const form = $("callsCreateServerForm");
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const name = String(data.get("name") || "").trim();
+      if (name.length < 2) {
+        notify("Give your server a name with at least 2 characters.", true);
+        return;
+      }
+      const sent = send({
+        t: "createServer",
+        name,
+        icon: String(data.get("icon") || "").trim(),
+        color: String(data.get("color") || "#5865f2"),
+        description: String(data.get("description") || "").trim(),
+        visibility: String(data.get("visibility") || "private"),
+        adminCode: String(data.get("adminCode") || "").trim()
+      });
+      if (!sent) notify("The chat connection dropped. Reconnecting…", true);
+      else closeServerDialog();
+    });
+    form.querySelector("[data-server-close]").addEventListener("click", closeServerDialog);
+    setTimeout(() => $("callsServerName") && $("callsServerName").focus(), 30);
+  }
+
+  function renderDiscoverServerDialog() {
+    els.serverDialogTitle.textContent = "Discover servers";
+    els.serverDialogBody.innerHTML = `
+      <div class="calls-server-form">
+        <p class="calls-form-hint">Public servers are discoverable by everyone. Private servers only appear once you join with an invite link.</p>
+        <div id="callsDiscoverList" class="calls-server-section"></div>
+        <section class="calls-server-section">
+          <h3>Have an invite link?</h3>
+          <form class="calls-invite-box" id="callsInviteForm"><input id="callsInviteInput" placeholder="Paste an invite link or code" autocomplete="off"><button type="submit" class="calls-form-button primary">Join</button></form>
+          <p>Invite links look like <code>?callsInvite=…</code>. You can use the whole link or just the code.</p>
+        </section>
+        <div class="calls-form-actions"><button type="button" class="calls-form-button" data-create-server>＋ Create your own server</button><button type="button" class="calls-form-button" data-server-close>Close</button></div>
+      </div>`;
+    const list = $("callsDiscoverList");
+    const servers = state.servers.filter(server => server.visibility === "public" || server.joined);
+    if (!servers.length) {
+      const empty = document.createElement("p");
+      empty.className = "calls-empty-note";
+      empty.textContent = "No public servers yet. Create one and make it discoverable.";
+      list.append(empty);
+    }
+    for (const server of servers) {
+      const card = document.createElement("div");
+      card.className = "calls-discover-card";
+      const icon = document.createElement("span");
+      icon.className = "calls-discover-icon";
+      icon.style.setProperty("--server-color", server.color || "#5865f2");
+      icon.textContent = server.icon || initials(server.name);
+      const copy = document.createElement("span");
+      copy.className = "calls-discover-copy";
+      const name = document.createElement("b");
+      name.textContent = server.name;
+      const meta = document.createElement("small");
+      meta.textContent = (server.joined ? "Joined" : server.visibility === "public" ? "Public" : "Private") + (server.memberCount != null ? " · " + server.memberCount + (server.memberCount === 1 ? " member" : " members") : "");
+      const description = document.createElement("p");
+      description.textContent = server.description || "A Seuss Calls server.";
+      copy.append(name, meta, description);
+      const join = document.createElement("button");
+      join.type = "button";
+      join.className = "calls-form-button primary";
+      join.textContent = server.joined ? "Open" : "Join";
+      join.addEventListener("click", () => switchServer(server.id, ""));
+      card.append(icon, copy, join);
+      list.append(card);
+    }
+    $("callsInviteForm").addEventListener("submit", event => {
+      event.preventDefault();
+      const code = inviteCodeFrom($("callsInviteInput").value);
+      if (!code) {
+        notify("That does not look like a server invite link.", true);
+        return;
+      }
+      switchServer("", code);
+    });
+    $("callsDiscoverList").closest(".calls-server-form").querySelector("[data-create-server]").addEventListener("click", () => openServerDialog("create"));
+    $("callsDiscoverList").closest(".calls-server-form").querySelector("[data-server-close]").addEventListener("click", closeServerDialog);
+  }
+
+  function renderInviteDialog() {
+    if (!isCustomServer()) {
+      closeServerDialog();
+      return;
+    }
+    els.serverDialogTitle.textContent = "Invite to " + state.server.name;
+    els.serverDialogBody.innerHTML = `
+      <div class="calls-server-form">
+        <p class="calls-form-hint">Send this link to a friend. They will join ${state.server.visibility === "public" ? "this public server" : "this private server"} and can chat in its channels.</p>
+        <div class="calls-invite-box"><input id="callsInviteLink" readonly><button type="button" class="calls-form-button primary" id="callsCopyInvite">Copy link</button></div>
+        <p class="calls-form-hint">${state.server.visibility === "public" ? "This server is discoverable, so people can also find it from Discover." : "This server is invite-only. It does not appear in Discover."}</p>
+        <div class="calls-form-actions"><button type="button" class="calls-form-button" id="callsInviteSettings">Server settings</button><button type="button" class="calls-form-button" data-server-close>Close</button></div>
+      </div>`;
+    const link = $("callsInviteLink");
+    link.value = state.server.inviteCode ? inviteUrl(state.server.inviteCode) : "";
+    $("callsCopyInvite").addEventListener("click", () => {
+      if (!link.value) {
+        notify("No invite link is available for this server.", true);
+        return;
+      }
+      link.select();
+      copyText(link.value);
+    });
+    $("callsInviteSettings").addEventListener("click", () => openServerDialog("settings"));
+    els.serverDialogBody.querySelector("[data-server-close]").addEventListener("click", closeServerDialog);
+  }
+
+  function renderServerSettingsDialog() {
+    if (!isCustomServer()) {
+      closeServerDialog();
+      return;
+    }
+    const server = state.server;
+    const admin = isAdmin();
+    const owner = isOwner();
+    const canManageCode = owner || state.superadmin || state.globalAdmin;
+    els.serverDialogTitle.textContent = "Server settings";
+    els.serverDialogBody.innerHTML = `
+      <div class="calls-server-form">
+        ${admin ? `<form class="calls-server-form" id="callsServerProfileForm">
+          <div class="calls-form-grid"><div class="calls-form-row"><label for="callsEditIcon">Icon</label><input id="callsEditIcon" name="icon" maxlength="4"></div><div class="calls-form-row"><label for="callsEditName">Server name</label><input id="callsEditName" name="name" maxlength="32" required></div></div>
+          <div class="calls-form-grid"><div class="calls-form-row"><label for="callsEditColor">Color</label><input id="callsEditColor" name="color" type="color"></div><div class="calls-form-row"><label for="callsEditVisibility">Who can join?</label><select id="callsEditVisibility" name="visibility"><option value="private">Invite link only</option><option value="public">Public & discoverable</option></select></div></div>
+          <div class="calls-form-row"><label for="callsEditDescription">Description</label><textarea id="callsEditDescription" name="description" maxlength="160"></textarea></div>
+          <div class="calls-form-actions"><button type="submit" class="calls-form-button primary">Save changes</button></div>
+        </form>` : ""}
+        <section class="calls-server-section">
+          <h3>Invite link</h3>
+          <div class="calls-invite-box"><input id="callsSettingsInvite" readonly><button type="button" class="calls-form-button primary" id="callsSettingsCopy">Copy</button></div>
+          <p>${server.visibility === "public" ? "This server is listed in Discover." : "This server is invite-only and hidden from Discover."}</p>
+          ${admin ? `<div class="calls-form-actions"><button type="button" class="calls-form-button" id="callsResetInvite">Reset invite link</button></div>` : ""}
+        </section>
+        ${admin ? `<section class="calls-server-section">
+          <h3>Channels</h3>
+          <div id="callsSettingsChannels"></div>
+          <form class="calls-invite-box" id="callsAddChannelForm"><input id="callsAddChannelName" maxlength="24" placeholder="new-channel" autocomplete="off"><button type="submit" class="calls-form-button">Add text channel</button></form>
+          <p>Text channel names are lowercase, 2–24 characters. Every server keeps a general, announcements and voice channel.</p>
+        </section>` : ""}
+        ${canManageCode ? `<section class="calls-server-section">
+          <h3>Admin code</h3>
+          <p>Share a code with the people you trust. Entering it makes them an admin of this server. Setting a new code or removing it demotes the admins it created; the owner stays. The code is stored as a one-way hash.</p>
+          <form class="calls-invite-box" id="callsAdminCodeForm"><input id="callsAdminCode" maxlength="64" placeholder="Set a new admin code" autocomplete="off"><button type="submit" class="calls-form-button">Set code</button></form>
+          ${server.adminCodeSet ? `<div class="calls-form-actions"><button type="button" class="calls-form-button danger" id="callsClearAdminCode">Remove code</button></div>` : ""}
+        </section>` : ""}
+        ${admin || !server.adminCodeSet ? "" : `<section class="calls-server-section">
+          <h3>Become an admin</h3>
+          <p>Have an admin code for this server? Enter it here.</p>
+          <form class="calls-invite-box" id="callsClaimCodeForm"><input id="callsClaimCode" maxlength="64" placeholder="Server admin code" autocomplete="off"><button type="submit" class="calls-form-button primary">Claim admin</button></form>
+        </section>`}
+        <section class="calls-server-section">
+          <h3>Membership</h3>
+          <div class="calls-form-actions">${owner || state.superadmin || state.globalAdmin ? "" : `<button type="button" class="calls-form-button danger" id="callsLeaveServer">Leave server</button>`}${owner ? `<button type="button" class="calls-form-button danger" id="callsDeleteServer">Delete server</button>` : ""}</div>
+        </section>
+        <div class="calls-form-actions"><button type="button" class="calls-form-button" data-server-close>Close</button></div>
+      </div>`;
+    const body = els.serverDialogBody;
+    const invite = $("callsSettingsInvite");
+    invite.value = server.inviteCode ? inviteUrl(server.inviteCode) : "";
+    $("callsSettingsCopy").addEventListener("click", () => {
+      if (!invite.value) return notify("No invite link is available for this server.", true);
+      invite.select();
+      copyText(invite.value);
+    });
+    if (admin) {
+      const profile = $("callsServerProfileForm");
+      profile.elements.namedItem("icon").value = server.icon || "✦";
+      profile.elements.namedItem("name").value = server.name;
+      profile.elements.namedItem("color").value = server.color || "#5865f2";
+      profile.elements.namedItem("visibility").value = server.visibility === "public" ? "public" : "private";
+      profile.elements.namedItem("description").value = server.description || "";
+      profile.addEventListener("submit", event => {
+        event.preventDefault();
+        const data = new FormData(profile);
+        const name = String(data.get("name") || "").trim();
+        if (name.length < 2) return notify("Server names need at least 2 characters.", true);
+        const sent = send({ t: "updateServer", name, icon: String(data.get("icon") || "").trim(), color: String(data.get("color") || "#5865f2"), description: String(data.get("description") || "").trim(), visibility: String(data.get("visibility") || "private") });
+        if (!sent) notify("The chat connection dropped. Reconnecting…", true);
+        else notify("Server settings saved.", false);
+      });
+      const channelList = $("callsSettingsChannels");
+      for (const channel of server.channels.filter(item => item.kind === "text" || item.kind === "announcements")) {
+        const row = document.createElement("div");
+        row.className = "calls-channel-row";
+        const label = document.createElement("span");
+        const channelName = document.createElement("b");
+        channelName.textContent = (channel.kind === "announcements" ? "📢 " : "# ") + channel.name;
+        const note = document.createElement("small");
+        note.textContent = channel.id === "general" || channel.id === "announcements" ? " default" : "";
+        label.append(channelName, note);
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "calls-form-button";
+        edit.textContent = "Edit";
+        edit.title = "Rename #" + channel.name + " or change its topic";
+        edit.addEventListener("click", () => {
+          const name = window.prompt("Channel name", channel.name);
+          if (name === null) return;
+          const topic = window.prompt("Channel topic (optional)", channel.topic || "");
+          if (topic === null) return;
+          const sent = send({ t: "updateChannel", channelId: channel.id, name, topic });
+          if (!sent) notify("The chat connection dropped. Reconnecting…", true);
+        });
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "calls-form-button danger";
+        remove.textContent = "Delete";
+        remove.disabled = channel.id === "general" || channel.id === "announcements";
+        remove.title = remove.disabled ? "The general and announcements channels cannot be deleted." : "Delete #" + channel.name;
+        remove.addEventListener("click", () => {
+          if (!window.confirm("Delete #" + channel.name + "? Its messages will be removed.")) return;
+          send({ t: "deleteChannel", channelId: channel.id });
+        });
+        row.append(label, edit, remove);
+        channelList.append(row);
+      }
+      if (!channelList.children.length) {
+        const empty = document.createElement("p");
+        empty.className = "calls-empty-note";
+        empty.textContent = "No text channels yet.";
+        channelList.append(empty);
+      }
+      $("callsAddChannelForm").addEventListener("submit", event => {
+        event.preventDefault();
+        const name = $("callsAddChannelName").value.trim();
+        if (!name) return;
+        const sent = send({ t: "createChannel", name, kind: "text" });
+        if (!sent) notify("The chat connection dropped. Reconnecting…", true);
+        else $("callsAddChannelName").value = "";
+      });
+      const adminCodeForm = $("callsAdminCodeForm");
+      if (adminCodeForm) adminCodeForm.addEventListener("submit", event => {
+        event.preventDefault();
+        const code = $("callsAdminCode").value.trim();
+        if (code.length < 6) return notify("Admin codes need at least 6 characters.", true);
+        const sent = send({ t: "setServerAdminCode", code });
+        if (!sent) notify("The chat connection dropped. Reconnecting…", true);
+        else $("callsAdminCode").value = "";
+      });
+      const clearCode = $("callsClearAdminCode");
+      if (clearCode) clearCode.addEventListener("click", () => {
+        if (!window.confirm("Remove the server admin code? Admins created by the code will be demoted.")) return;
+        send({ t: "setServerAdminCode", code: "" });
+      });
+      $("callsResetInvite").addEventListener("click", () => {
+        if (!window.confirm("Reset the invite link? The old link will stop working.")) return;
+        send({ t: "resetServerInvite" });
+      });
+    }
+    const claimForm = $("callsClaimCodeForm");
+    if (claimForm) claimForm.addEventListener("submit", event => {
+      event.preventDefault();
+      const code = $("callsClaimCode").value.trim();
+      if (!code) return notify("Enter the server admin code first.", true);
+      const sent = send({ t: "claimServerAdmin", code });
+      if (!sent) notify("The chat connection dropped. Reconnecting…", true);
+      else $("callsClaimCode").value = "";
+    });
+    const leave = $("callsLeaveServer");
+    if (leave) leave.addEventListener("click", () => {
+      if (!window.confirm("Leave " + server.name + "? You will need another invite to come back.")) return;
+      send({ t: "leaveServer" });
+    });
+    if (owner) {
+      $("callsDeleteServer").addEventListener("click", () => {
+        if (!window.confirm("Delete " + server.name + " for everyone? This cannot be undone.")) return;
+        send({ t: "deleteServer" });
+      });
+    }
+    body.querySelector("[data-server-close]").addEventListener("click", closeServerDialog);
+  }
 
   const opener = document.getElementById("callsOpen");
   if (opener) opener.addEventListener("click", openPanel);
@@ -1601,8 +2771,12 @@
     closeModMenu();
   });
 
-  document.addEventListener("keydown", event => {
+  function handleEscapeKey(event, dockOnDismiss) {
     if (event.key !== "Escape") return;
+    if (!els.serverDialog.classList.contains("hidden")) {
+      closeServerDialog();
+      return;
+    }
     if (!els.screen.classList.contains("hidden")) {
       hideScreen();
       closePanel();
@@ -1617,13 +2791,28 @@
       return;
     }
     if (overlay.classList.contains("hidden")) return;
-    if (!state.minimized) minimize();
-  });
+    if (dockOnDismiss) dockCalls();
+    else if (!state.minimized) minimize();
+  }
+
+  document.addEventListener("keydown", event => handleEscapeKey(event, false));
 
   state.name = storedName();
   state.token = storedToken();
   state.clientId = ensureClientId();
+  state.serverId = readStorage(SERVER_KEY) || "global";
   state.announceSeen = storedSeen();
+  state.previousServerId = state.serverId;
+  try {
+    const invite = new URLSearchParams(location.search).get("callsInvite");
+    if (invite) {
+      state.pendingInvite = invite;
+      state.serverId = "";
+    }
+  } catch {}
+  renderServerList();
+  renderChannels();
+  renderServerChrome();
   renderIdentity();
   renderChannel();
   renderMembers();
@@ -1634,10 +2823,17 @@
   updateCounter();
   updateAnnounceCounter();
   updateMini();
+  if (state.pendingInvite) setTimeout(() => openPanel(), 250);
   // On a narrow screen the member list is a drawer, closed until asked for.
+  // The overlay can live in the opener or a narrower popup, so measure the
+  // window that currently owns it instead of the opener's media query.
   const narrow = window.matchMedia("(max-width: 860px)");
   function applyMemberLayout() {
-    const hide = narrow.matches;
+    let active = window;
+    try {
+      if (floatingWindow && !floatingWindow.closed) active = floatingWindow;
+    } catch {}
+    const hide = active.innerWidth <= 860;
     els.members.classList.toggle("calls-members-hidden", hide);
     overlay.querySelector(".calls-app").classList.toggle("calls-members-off", hide);
     els.membersToggle.setAttribute("aria-pressed", String(!hide));

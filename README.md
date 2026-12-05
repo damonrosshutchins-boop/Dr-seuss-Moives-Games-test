@@ -129,17 +129,22 @@ after the Surge launcher redirects. Wacky Flip's Unity SDK will not run from
 the mirror, so its card is a link to the game's own page rather than an
 embedded frame; the catalogue has no unproxied third-party frame left.
 
+The Movies tab is now a single first-party **Seuss Cinema** card. It opens
+`cinema.html` in the player and streams a fixed programme of public-domain
+features directly from the Internet Archive. There is no third-party movie API,
+streaming server or embedded player to negotiate with, so a film either plays
+from its MP4 or shows a local retry message.
+
 Live services cannot be copied, because their accounts, matchmaking and streams need
-their own backend, so the arcade mirrors them instead: four cards frame a route on
+their own backend, so the arcade mirrors games instead: those cards frame a route on
 the arcade's Cloudflare Worker, which fetches the page, its scripts and its API
 calls and rewrites them onto that origin. No live-service card's primary route
 leaves the arcade for a Surge page or a new tab, and a service that sends
 `X-Frame-Options` cannot break out of the player.
 
-- **Projection Studios, ShuttleTV, Movy and YouShows:** each
-  card points at `/approved-games/<slug>/` or `/movies/<slug>/` on the worker,
-  which also answers the site's root-absolute assets and its client-router
-  requests, so links inside the site stay inside the mirror.
+- **Legacy movie mirrors:** `/movies/shuttle/`, `/movies/projection/`,
+  `/movies/movy/` and `/movies/youshows/` remain on the Worker for direct links,
+  but the library no longer routes a card to them.
 
 - **Games and publishers:** the same Worker carries `/approved-games/2v2/`,
   `/approved-games/needle/`, `/approved-games/dispatch/` and the MCTM legacy
@@ -195,12 +200,17 @@ returns.
 
 ## Seuss Calls
 
-The **💬 Seuss Calls** button in the navigation opens a Discord-style lobby: a
-server rail, the `#global` text channel, a `📢 announcements` channel, one voice
-channel with the people in it nested underneath, and a member list grouped into
-Admin and Online. The `—` button (or Escape) minimizes it to the bottom-right dock
+The **💬 Seuss Calls** button in the navigation opens a Discord-style workspace: a
+server rail with the Seuss Lounge and custom servers, each with text,
+announcements and voice channels, plus a member list grouped into Admin and
+Online. The `—` button (or Escape) minimizes it to the bottom-right dock
 without dropping the WebSocket or the voice call; new messages count as unread
 until it is restored. The dock's ✕ closes the lobby; leaving voice is separate.
+The **Pop out** button uses Document Picture-in-Picture on Chrome/Edge desktop
+builds that support it, which keeps Seuss Calls above other tabs. Electron is
+excluded because its advertised PiP API can throw and unload the opener; it and
+other browsers keep the same-origin popup. **Dock** moves the lobby back into the
+page and closes either kind of floating window.
 
 ### Accounts
 
@@ -231,6 +241,29 @@ password demotes the old admin the next time that account joins.
   when it is full, a new ban is refused rather than silently orphaned. Admins can
   unban from the member list.
 
+### Servers
+
+Create a server from the `+` in the rail. It starts with `#general`,
+`📢 announcements` and a voice channel; owners and server admins can add up to
+five more text channels (eight channels total), edit the server's name, icon,
+colour and description, and
+switch between invite-only and public discovery. Private servers do not appear in
+Discover; their invite link looks like `?callsInvite=<code>#library`. Owners can
+reset the invite, set a salted per-server admin code, and delete the server.
+Setting a new code or removing it demotes admins created by the previous code;
+the owner and site admins keep their access. Only the owner or a site admin can
+change the code. State written by an earlier build where an unclaimed guest
+"owned" a server is migrated to the earliest claimed member; if none exists the
+server is dropped, because that guest name could otherwise be claimed later.
+
+An account whose password matches the owner override in `calls-room.js` is a
+superadmin in every server. Superadmins can join private servers, cannot be
+muted, kicked or banned by server admins, and keep their admin controls across
+servers. The override is stored as a salted PBKDF2 hash, never as plaintext;
+set `SUPERADMIN_PASSWORD` as a Worker secret or local environment variable to
+rotate it. It is compared only on the server; per-server admin codes are stored
+the same way, and repeated wrong guesses are rate-limited.
+
 Set `ADMIN_PASSWORD` as a Worker secret (or an environment variable for
 `server.mjs`) to rotate the admin password. Without it the room checks a salted
 PBKDF2-SHA-256 hash baked into `calls-room.js`; set the Worker secret before
@@ -242,8 +275,8 @@ way (80,000 iterations), and the server stores only the hashes.
 
 - The room server is the same Cloudflare Worker. `/calls/ws` is a WebSocket route
   backed by the `CallsRoomServer` Durable Object, which stores accounts, sessions,
-  bans, the last 50 chat messages and the last 30 announcements in Durable Object
-  storage. A reload or a Durable Object restart sees the same room.
+  servers, membership, bans and each channel's recent messages in Durable Object
+  storage. A reload or a Durable Object restart sees the same rooms.
 - `calls-room.js` is the room itself: validation, flood limits, account auth,
   announcements, moderation, voice capacity and signal relay. The Worker's
   Durable Object and the local `server.mjs` (`/calls/ws`) both drive that module,

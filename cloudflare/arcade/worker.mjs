@@ -8,6 +8,7 @@
 // Deploy:  npx wrangler deploy      (from this folder)
 import { connect } from "cloudflare:sockets";
 import { CallsRoom } from "../../calls-room.js";
+import { loadCallsState, saveCallsState } from "./calls-store.mjs";
 
 /* ---------------------------------------------------------------- relay --- */
 
@@ -209,26 +210,36 @@ export class CallsRoomServer {
         }
       },
       isOpen: id => this.sockets.has(id),
-      saveState: payload => this.state.storage.put("callsState", payload),
-      adminPassword: env.ADMIN_PASSWORD || ""
+      saveState: payload => saveCallsState(this.state.storage, payload),
+      adminPassword: env.ADMIN_PASSWORD || "",
+      superadminPassword: env.SUPERADMIN_PASSWORD || ""
     });
     // Accounts, sessions and bans live in Durable Object storage, so a reload,
     // a reconnect or a Durable Object restart sees the same room. The old
     // pre-accounts build stored just the chat under "history"; carry it over.
     this.ready = Promise.all([
-      this.state.storage.get("callsState"),
+      loadCallsState(this.state.storage),
       this.state.storage.get("history")
     ]).then(([saved, legacy]) => {
       if (saved && typeof saved === "object") this.room.restore(saved);
       else if (Array.isArray(legacy)) this.room.restore({ history: legacy });
-    }, () => {});
+    });
+    // A load failure must not be treated as an empty room: the first join would
+    // persist over good state. Keep the rejection observable and fail requests.
+    this.ready.catch(error => {
+      if (typeof console !== "undefined") console.error("Seuss Calls state load failed:", String(error));
+    });
   }
 
   async fetch(request) {
     if ((request.headers.get("Upgrade") || "").toLowerCase() !== "websocket") {
       return new Response("Expected a WebSocket upgrade\n", { status: 426 });
     }
-    await this.ready;
+    try {
+      await this.ready;
+    } catch {
+      return new Response("Calls state is temporarily unavailable\n", { status: 503, headers: { "Retry-After": "30" } });
+    }
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     server.accept();

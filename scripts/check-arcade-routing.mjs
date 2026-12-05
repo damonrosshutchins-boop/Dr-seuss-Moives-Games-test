@@ -361,13 +361,13 @@ for(const relative of gatedPages){
   if(!page.includes("seuss-gate-locked")||!page.includes("gate.js"))
     errors.push("Published game page is not password-gated: "+relative);
 }
-// Seuss Calls: one global room served by the Worker's CallsRoomServer, with the
-// same protocol available from the local dev server. The retired Supabase
-// project and its private invite rooms must not come back.
+// Seuss Calls: the Seuss Lounge plus custom servers served by the Worker's
+// CallsRoomServer, with the same protocol from the local dev server. The
+// retired Supabase project and its private invite rooms must not come back.
 if(!html.includes('id="callsOverlay"'))errors.push("Seuss Calls overlay is missing from index.html");
-if(!html.includes('data-calls-view="global"'))errors.push("Seuss Calls has no #global channel");
-if(!html.includes('data-calls-view="announcements"'))errors.push("Seuss Calls has no announcements channel");
-if(!html.includes('data-calls-view="voice"'))errors.push("Seuss Calls has no voice channel");
+if(!html.includes('id="callsChannelList"'))errors.push("Seuss Calls has no dynamic channel list");
+if(!callsJs.includes("LOBBY_CHANNELS"))errors.push("calls.js has no fallback channel set");
+if(!callsRoom.includes("CUSTOM_CHANNELS")||!callsRoom.includes('id: "general"')||!callsRoom.includes('id: "announcements"')||!callsRoom.includes('id: "voice"'))errors.push("calls-room.js has no default server channels");
 if(!html.includes('id="callsMini"'))errors.push("Seuss Calls minimised dock is missing");
 if(!html.includes('id="callsNameGate"'))errors.push("Seuss Calls username gate is missing");
 if(!html.includes('id="callsMessages"'))errors.push("Seuss Calls chat log is missing");
@@ -401,7 +401,7 @@ if(!callsRoom.includes("PBKDF2")||!callsRoom.includes("crypto.subtle"))errors.pu
 if(!callsRoom.includes("clientBans")||!callsRoom.includes("account.banned"))errors.push("Seuss Calls does not enforce account and browser bans");
 if(!callsRoom.includes('role === "admin"')||!callsRoom.includes("announce"))errors.push("announcements are not admin-only");
 if(!callsRoom.includes("timeoutUntil"))errors.push("Seuss Calls has no server-side mute");
-if(!arcadeWorker.includes("callsState"))errors.push("the Worker does not persist accounts and bans");
+if(!arcadeWorker.includes("saveCallsState")||!arcadeWorker.includes("loadCallsState"))errors.push("the Worker does not persist accounts, servers and bans");
 if(/cf-connecting-ip/i.test(callsRoom))errors.push("Seuss Calls appears to ban by IP address");
 if(!callsJs.includes("calls-admin")||!callsCss.includes(".calls-announcement"))errors.push("Seuss Calls admin or announcement UI is missing");
 if(!callsCss.includes(".calls-mod-menu"))errors.push("Seuss Calls moderation menu is unstyled");
