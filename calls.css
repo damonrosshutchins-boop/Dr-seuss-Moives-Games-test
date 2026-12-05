@@ -2496,3 +2496,29 @@ body.calls-no-select {
     display: none;
   }
 }
+
+/* While a message is being edited the form owns the row; the floating
+   controls and the compact hover timestamp would otherwise sit on its text. */
+#callsOverlay .calls-msg.calls-msg-editing .calls-msg-actions,
+#callsOverlay .calls-msg.calls-msg-editing .calls-msg-hover-time {
+  display: none;
+}
+
+/* Tombstones have no controls, so they do not need the control gutter. */
+#callsOverlay .calls-msg.calls-msg-deleted {
+  padding-right: 16px;
+}
+
+#callsOverlay .calls-msg.calls-msg-deleted > header {
+  padding-right: 0;
+}
+
+#callsOverlay .calls-msg.calls-msg-deleted .calls-msg-hover-time {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  #callsOverlay .calls-msg.calls-msg-deleted {
+    padding-right: 10px;
+  }
+}

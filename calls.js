@@ -2146,7 +2146,9 @@
           openMessageEditor(message, message.channel || state.view, button);
         }));
       }
-      if (mine || isAdmin()) {
+      // A muted admin can still remove their own message, but the server refuses
+      // anybody else's, so do not offer that action while timed out.
+      if (mine || (isAdmin() && !isTimedOut())) {
         actions.append(messageAction("calls-msg-action calls-msg-action-danger", "🗑", "Delete message", () => {
           confirmDeleteMessage(message, message.channel || state.view);
         }));
