@@ -81,7 +81,7 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
     <div class="calls-messages" id="callsMessages" aria-live="polite"></div>
     <form class="calls-composer" id="callsComposer">
      <label class="calls-sr" for="callsInput">Message #global</label>
-     <textarea id="callsInput" rows="1" maxlength="500" placeholder="Message #global" autocomplete="off"></textarea>
+     <textarea id="callsInput" rows="1" maxlength="500" placeholder="Message #global · @all / @admin" autocomplete="off"></textarea>
      <div class="calls-composer-bar"><span id="callsCounter">0/500</span><button type="submit" class="calls-send" id="callsSend">Send</button></div>
     </form>
    </section>
@@ -127,12 +127,14 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
  <form id="callsNameGate" class="calls-gate hidden" aria-labelledby="callsGateTitle">
   <div class="calls-gate-card">
    <h2 id="callsGateTitle">Join Seuss Calls</h2>
-   <p id="callsGateCopy">Pick the name people will see. Add a password to claim it as yours.</p>
+   <p id="callsGateCopy">Pick the name people will see. A password is required and keeps this name yours on every device.</p>
    <label for="callsNameInput">Username</label>
    <input id="callsNameInput" name="username" maxlength="24" minlength="2" required autocomplete="nickname" placeholder="e.g. Sam">
-   <label for="callsPasswordInput" class="calls-password-label">Password <span>optional</span></label>
-   <input id="callsPasswordInput" name="password" type="password" maxlength="64" autocomplete="current-password" placeholder="Claim this name or sign back in">
-   <p class="calls-gate-hint" id="callsGateHint">2–24 characters.</p>
+   <label for="callsPasswordInput" class="calls-password-label">Password</label>
+   <input id="callsPasswordInput" name="password" type="password" maxlength="64" minlength="6" required autocomplete="current-password" placeholder="At least 6 characters">
+   <label for="callsCodeInput" class="calls-code-label">Extra code <span>optional</span></label>
+   <input id="callsCodeInput" name="code" type="password" maxlength="64" autocomplete="one-time-code" placeholder="Owner access code, if you have one">
+   <p class="calls-gate-hint" id="callsGateHint">Usernames are 2–24 characters. Passwords are at least 6.</p>
    <p class="calls-gate-error" id="callsGateError" hidden></p>
    <button type="submit" class="calls-primary" id="callsGateSubmit">Join Seuss Calls</button>
    <button type="button" id="callsGateCancel" class="calls-gate-cancel">Cancel</button>

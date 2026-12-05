@@ -3,13 +3,15 @@
 // Durable Object in cloudflare/arcade and the local dev server in server.mjs
 // both drive this module, so rooms behave the same in production and locally.
 //
-// Accounts are server-side. A name may be claimed with an optional password;
-// claimed names can only be used again with that password (or a session token
-// the room issued on sign-in). Bans attach to the account AND to the random
-// client id the browser keeps in localStorage, so reloading or picking another
-// name in the same browser cannot shake a ban. There is deliberately no IP or
-// hardware fingerprinting: a brand-new browser with a brand-new name is a new
-// person as far as this room can tell.
+// Accounts are server-side. Every name is claimed with a required password;
+// only that password (or a session token the room issued on sign-in) can use it
+// again. Names are unique and compared case-insensitively. The optional extra
+// code at sign-in is a separate, server-checked owner access code, never the
+// account password. Bans attach to the account AND to the random client id the
+// browser keeps in localStorage, so reloading or picking another name in the
+// same browser cannot shake a ban. There is deliberately no IP or hardware
+// fingerprinting: a brand-new browser with a brand-new name is a new person as
+// far as this room can tell.
 //
 // The module never touches a socket itself: the host passes `send` and `close`
 // callbacks plus optional `saveState`, then forwards each socket message to
@@ -23,12 +25,11 @@
 const ADMIN_PASSWORD_SALT = "9f2c4b6d8e0a1c3e5f7b9d2a4c6e8f01";
 const ADMIN_PASSWORD_HASH = "90fd650ee8da4a1921198931deaba1689b4738be98a28342305a380269d037f8";
 
-// The owner's requested override is stored as a salted PBKDF2 hash, not in
-// plaintext, because this repository is public. Set SUPERADMIN_PASSWORD on the
-// Worker (or in the local environment) to override or rotate it. Per-server
-// admin codes are stored the same way.
+// The optional owner access code is supplied at sign-in and checked against a
+// salted PBKDF2 hash. Set SUPERADMIN_PASSWORD on the Worker (or in the local
+// environment); there is deliberately no baked-in fallback. Per-server admin
+// codes are stored the same way.
 const SUPERADMIN_PASSWORD_SALT = "0f38c779b4fa31d166f53e224c961d1e";
-const SUPERADMIN_PASSWORD_HASH = "c6f309d2b2449d1453b0eb00deef43d8d026ce9cd740b54e699ac0843f67668f";
 
 export const CALLS_LIMITS = Object.freeze({
   nameMin: 2,
@@ -55,6 +56,8 @@ export const CALLS_LIMITS = Object.freeze({
   authWindowMs: 60000,
   passwordLockTries: 8,
   passwordLockWindowMs: 600000,
+  accessCodeTries: 5,
+  accessCodeWindowMs: 600000,
   timeoutMinutes: 10,
   timeoutMaxMinutes: 1440,
   iterations: 80000,
@@ -174,6 +177,11 @@ export function cleanText(value) {
     .slice(0, CALLS_LIMITS.textMax);
 }
 
+function rankMentions(value) {
+  const found = String(value ?? "").matchAll(/(?:^|\s)@(all|owner|admin|member)\b/gi);
+  return [...new Set([...found].map(match => match[1].toLowerCase()))];
+}
+
 function cleanPassword(value) {
   const password = String(value ?? "").slice(0, CALLS_LIMITS.passwordMax);
   return /[\u0000-\u001f]/.test(password) ? "" : password;
@@ -253,6 +261,10 @@ function cleanHistory(list, max) {
       name: String(message.name).slice(0, CALLS_LIMITS.nameMax),
       role: message.role === "admin" ? "admin" : "member",
       text: String(message.text).slice(0, CALLS_LIMITS.textMax),
+      mention: ["all", "owner", "admin", "member"].includes(message.mention) ? message.mention : "",
+      mentions: Array.isArray(message.mentions)
+        ? [...new Set(message.mentions.filter(rank => ["all", "owner", "admin", "member"].includes(rank)))]
+        : (["all", "owner", "admin", "member"].includes(message.mention) ? [message.mention] : []),
       ts: Number(message.ts) || Date.now()
     }));
 }
@@ -266,14 +278,16 @@ export class CallsRoom {
     this.adminHashPromise = adminPassword
       ? pbkdf2Hex(String(adminPassword), ADMIN_PASSWORD_SALT, CALLS_LIMITS.iterations)
       : Promise.resolve(ADMIN_PASSWORD_HASH);
+    this.superadminConfigured = Boolean(superadminPassword);
     this.superadminHashPromise = superadminPassword
       ? pbkdf2Hex(String(superadminPassword), SUPERADMIN_PASSWORD_SALT, CALLS_LIMITS.iterations)
-      : Promise.resolve(SUPERADMIN_PASSWORD_HASH);
+      : Promise.resolve("");
 
     this.members = new Map();
     this.authTimes = new Map();
     this.clientAuth = new Map();
     this.passwordFailures = new Map();
+    this.accessCodeFailures = new Map();
     this.adminCodeFailures = new Map();
     this.departed = new Set();
     this.history = [];
@@ -332,9 +346,12 @@ export class CallsRoom {
         hash,
         role: value.role === "admin" ? "admin" : "member",
         superadmin: value.superadmin === true,
-        superadminEpoch: typeof value.superadminEpoch === "string" ? value.superadminEpoch : (value.superadmin === true ? SUPERADMIN_PASSWORD_HASH : ""),
+        // Accounts promoted by the old baked-in code have no valid epoch until
+        // they present the configured access code again.
+        superadminEpoch: typeof value.superadminEpoch === "string" ? value.superadminEpoch : "",
         adminEpoch: typeof value.adminEpoch === "string" ? value.adminEpoch : "",
         createdAt: Number(value.createdAt) || Date.now(),
+        lastSeenAt: Number(value.lastSeenAt) || Number(value.createdAt) || Date.now(),
         claimedAt: Number(value.claimedAt) || 0,
         timeoutUntil: Math.max(0, Number(value.timeoutUntil) || 0),
         claiming: false,
@@ -444,7 +461,7 @@ export class CallsRoom {
         if (!account || !rawMember || typeof rawMember !== "object") continue;
         const role = rawMember.role === "owner" || rawMember.role === "admin" ? rawMember.role : "member";
         members[rawKey] = { role, joinedAt: Number(rawMember.joinedAt) || Date.now() };
-        if (rawMember.source === "code") members[rawKey].source = "code";
+        if (rawMember.source === "code" || rawMember.source === "owner") members[rawKey].source = rawMember.source;
       }
       let ownerKey = typeof value.ownerKey === "string" && this.accounts[value.ownerKey] ? value.ownerKey : "";
       if (!ownerKey) ownerKey = Object.keys(members).find(key => members[key].role === "owner") || "";
@@ -466,8 +483,12 @@ export class CallsRoom {
       // second owner role in stored state is never valid.
       for (const [key, member] of Object.entries(members)) {
         if (key !== ownerKey && member.role === "owner") member.role = "member";
-        if (member.role === "admin" && member.source !== "code") member.role = "member";
+        if (member.role === "admin" && member.source !== "code" && member.source !== "owner") member.role = "member";
         if (member.role !== "admin") delete member.source;
+      }
+      const rankBlocked = Object.create(null);
+      for (const [key, at] of Object.entries(value.rankBlocked || {})) {
+        if (members[key] && members[key].role === "member") rankBlocked[key] = Number(at) || Date.now();
       }
 
       const histories = Object.create(null);
@@ -493,6 +514,7 @@ export class CallsRoom {
         adminCodeIterations: Math.min(200000, Math.max(10000, Number(value.adminCodeIterations) || CALLS_LIMITS.iterations)),
         channels,
         members,
+        rankBlocked,
         bans: (Array.isArray(value.bans) ? value.bans : [])
           .filter(entry => entry && this.accounts[entry.key])
           .slice(0, CALLS_LIMITS.bansMax)
@@ -599,6 +621,26 @@ export class CallsRoom {
     const role = this.serverRole(server, account);
     const joined = Boolean(role) || server.id === DEFAULT_SERVER_ID;
     const owner = server.ownerKey && this.accounts[server.ownerKey] ? this.accounts[server.ownerKey].name : "";
+    // Only owners and site admins get the account list used by the rank
+    // manager. Ordinary members still receive the public server metadata.
+    const managesRanks = Boolean(account && server.id !== DEFAULT_SERVER_ID &&
+      (server.ownerKey === account.key || account.superadmin || account.role === "admin"));
+    const rankMembers = managesRanks
+      ? Object.entries(server.members)
+        .map(([key, membership]) => {
+          const memberAccount = this.accounts[key];
+          if (!memberAccount) return null;
+          return {
+            key,
+            name: memberAccount.name,
+            role: membership.role === "owner" ? "owner" : membership.role === "admin" ? "admin" : "member",
+            superadmin: Boolean(memberAccount.superadmin),
+            globalAdmin: memberAccount.role === "admin"
+          };
+        })
+        .filter(Boolean)
+        .sort((left, right) => String(left.name).localeCompare(String(right.name), "en", { sensitivity: "base" }))
+      : undefined;
     return {
       id: server.id,
       name: server.name,
@@ -612,6 +654,7 @@ export class CallsRoom {
       memberCount: this.serverMemberCount(server),
       role,
       joined,
+      rankMembers,
       isOwner: Boolean(server.ownerKey && account && server.ownerKey === account.key),
       superadmin: Boolean(account && account.superadmin),
       adminCodeSet: Boolean(server.adminCodeHash),
@@ -675,29 +718,41 @@ export class CallsRoom {
     }
 
     const accountKeys = Object.keys(this.accounts);
-    if (accountKeys.length > CALLS_LIMITS.accountsMax - 20) {
-      // Only a live connection protects an unclaimed guest name. A session
-      // alone lets 120 sequential guest joins close the room to new names for
-      // 30 days, so inactive guests are pruned near the cap.
+    if (accountKeys.length >= CALLS_LIMITS.accountsMax) {
+      // Passwords made names permanent, so a full room must be able to reclaim
+      // a dormant account for a new signup. Keep admins, banned/muted accounts
+      // and anyone with a custom-server membership; reclaim the least recently
+      // seen default-only member. Legacy password-less guests are removable too.
       const live = new Set([...this.members.values()].map(member => member.key));
       const removable = accountKeys
         .filter(key => {
           const account = this.accounts[key];
-          return !account.hash && !account.banned && (Number(account.timeoutUntil) || 0) <= Date.now() &&
-            !live.has(key) && !this.serverModerated(key);
+          return !account.banned && (Number(account.timeoutUntil) || 0) <= Date.now() &&
+            account.role === "member" && !account.superadmin && !live.has(key) &&
+            !this.serverModerated(key) && !this.serverMember(key);
         })
-        .sort((left, right) => this.accounts[left].createdAt - this.accounts[right].createdAt);
+        .sort((left, right) => (Number(this.accounts[left].lastSeenAt) || Number(this.accounts[left].createdAt) || 0) -
+          (Number(this.accounts[right].lastSeenAt) || Number(this.accounts[right].createdAt) || 0));
       for (const key of removable) {
-        if (Object.keys(this.accounts).length <= CALLS_LIMITS.accountsMax - 20) break;
+        if (Object.keys(this.accounts).length < CALLS_LIMITS.accountsMax) break;
         delete this.accounts[key];
+        for (const [token, session] of Object.entries(this.sessions)) {
+          if (session.key === key) delete this.sessions[token];
+        }
         this.removeAccountFromServers(key);
       }
     }
   }
 
+  serverMember(key) {
+    return Object.values(this.servers).some(server =>
+      server.ownerKey === key || Boolean(server.members[key])
+    );
+  }
+
   // A server-only ban or mute is independent of the lobby account flag. Keep
-  // such a guest account alive so pruning cannot erase moderation or let the
-  // name return after the next account sweep.
+  // such an account alive so pruning cannot erase moderation or let the name
+  // return after the next account sweep.
   serverModerated(key) {
     return Object.values(this.servers).some(server =>
       server.bans.some(entry => entry.key === key) ||
@@ -712,6 +767,7 @@ export class CallsRoom {
   removeAccountFromServers(key) {
     for (const [serverId, server] of Object.entries(this.servers)) {
       delete server.members[key];
+      if (server.rankBlocked) delete server.rankBlocked[key];
       delete server.timeouts[key];
       server.bans = server.bans.filter(entry => entry.key !== key);
       const listedClients = new Set(server.bans.map(entry => entry.clientId).filter(Boolean));
@@ -737,25 +793,30 @@ export class CallsRoom {
     return timingSafeEqualHex(hash, await this.adminHashPromise);
   }
 
-  async isSuperadminPassword(password) {
-    const hash = await pbkdf2Hex(password, SUPERADMIN_PASSWORD_SALT, CALLS_LIMITS.iterations);
+  async isSuperadminCode(code) {
+    if (!this.superadminConfigured) return false;
+    const hash = await pbkdf2Hex(code, SUPERADMIN_PASSWORD_SALT, CALLS_LIMITS.iterations);
     return timingSafeEqualHex(hash, await this.superadminHashPromise);
+  }
+
+  async grantSuperadmin(account) {
+    account.superadmin = true;
+    account.superadminEpoch = await this.superadminHashPromise;
+    account.role = "admin";
+    // Keep a valid admin-password epoch. If the owner code is later rotated,
+    // the account should remain an admin when its password still matches the
+    // current ADMIN_PASSWORD; an ordinary superadmin has no epoch to keep.
   }
 
   async setPassword(account, password) {
     // A claim always starts as a member; the admin digest is what promotes it.
     account.role = "member";
-    account.superadmin = await this.isSuperadminPassword(password);
-    account.superadminEpoch = account.superadmin ? await this.superadminHashPromise : "";
+    account.superadmin = false;
+    account.superadminEpoch = "";
     account.salt = randomHex(16);
     account.iterations = CALLS_LIMITS.iterations;
     account.hash = await pbkdf2Hex(password, account.salt, account.iterations);
-    if (account.superadmin) {
-      account.role = "admin";
-      // A superadmin is not automatically a permanent admin once the owner
-      // rotates SUPERADMIN_PASSWORD; only the admin password can keep that.
-      account.adminEpoch = "";
-    } else if (await this.isAdminPassword(password)) {
+    if (await this.isAdminPassword(password)) {
       account.role = "admin";
       // The epoch lets a later admin-password change demote this account.
       account.adminEpoch = await this.adminHashPromise;
@@ -871,6 +932,7 @@ export class CallsRoom {
       adminCodeIterations: CALLS_LIMITS.iterations,
       channels,
       members: Object.create(null),
+      rankBlocked: Object.create(null),
       bans: [],
       clientBans: Object.create(null),
       timeouts: Object.create(null),
@@ -998,6 +1060,10 @@ export class CallsRoom {
     }
     if (!server.adminCodeHash) {
       this.send(member.id, { t: "error", message: "This server has no admin code." });
+      return;
+    }
+    if (server.rankBlocked && server.rankBlocked[account.key]) {
+      this.send(member.id, { t: "error", message: "The owner removed your admin rank. Ask the owner to restore it." });
       return;
     }
     const attemptKey = server.id + ":" + account.key;
@@ -1237,11 +1303,16 @@ export class CallsRoom {
     let token = "";
     if (requestedToken && this.sessions[requestedToken]) {
       account = this.accounts[this.sessions[requestedToken].key] || null;
+      // Accounts created by an older guest build have no password yet. Do not
+      // let an old session token keep using a name after passwords became
+      // required; the owner claims it once by signing in with a password.
+      if (account && !account.hash) account = null;
       if (account) token = requestedToken;
       else delete this.sessions[requestedToken];
     }
 
     let createdToken = false;
+    let accessCodeGrant = false;
     if (!account) {
       const name = cleanName(payload.name);
       if (!name) {
@@ -1249,7 +1320,11 @@ export class CallsRoom {
         return;
       }
       const password = cleanPassword(payload.password);
-      if (password && password.length < CALLS_LIMITS.passwordMin) {
+      if (!password) {
+        this.deny(id, "invalid", "A password is required. Pick a password to protect this username.", { name });
+        return;
+      }
+      if (password.length < CALLS_LIMITS.passwordMin) {
         this.deny(id, "invalid", "Passwords need at least " + CALLS_LIMITS.passwordMin + " characters.", { name });
         return;
       }
@@ -1288,10 +1363,6 @@ export class CallsRoom {
           this.deny(id, "password", "Too many failed password attempts. Wait a few minutes.", { name: account.name });
           return;
         }
-        if (!password) {
-          this.deny(id, "password", "That username is claimed. Enter its password.", { name: account.name });
-          return;
-        }
         const ok = await verifyPassword(password, account);
         // The socket may have closed while PBKDF2 was running. Never leave a
         // ghost member behind for a connection that is already gone.
@@ -1308,15 +1379,37 @@ export class CallsRoom {
           return;
         }
         this.passwordFailures.delete(key);
-        if (await this.isSuperadminPassword(password)) {
-          account.superadmin = true;
-          account.superadminEpoch = await this.superadminHashPromise;
-          account.role = "admin";
-          account.adminEpoch = "";
-        } else if (await this.isAdminPassword(password)) {
+        if (await this.isAdminPassword(password)) {
           account.role = "admin";
           account.adminEpoch = await this.adminHashPromise;
         }
+      }
+
+      // Validate the optional owner code before allocating a new account. A
+      // wrong guess must not create a claimed name that can exhaust the cap.
+      const accessCode = cleanPassword(payload.accessCode);
+      const codeKey = account ? account.key : key;
+      if (accessCode) {
+        const codeFailures = (this.accessCodeFailures.get(codeKey) || [])
+          .filter(at => now - at < CALLS_LIMITS.accessCodeWindowMs);
+        if (codeFailures.length >= CALLS_LIMITS.accessCodeTries) {
+          this.deny(id, "invalid", "Too many extra code attempts. Wait a few minutes.", { name: account ? account.name : name });
+          return;
+        }
+        if (!(await this.isSuperadminCode(accessCode))) {
+          codeFailures.push(now);
+          this.accessCodeFailures.set(codeKey, codeFailures);
+          if (this.accessCodeFailures.size > 300) {
+            for (const [failedKey, times] of this.accessCodeFailures) {
+              if (!times.some(at => now - at < CALLS_LIMITS.accessCodeWindowMs)) this.accessCodeFailures.delete(failedKey);
+            }
+          }
+          this.deny(id, "invalid", "That extra code is not valid.", { name: account ? account.name : name });
+          return;
+        }
+        this.accessCodeFailures.delete(codeKey);
+        accessCodeGrant = true;
+        if (!this.socketOpen(id)) return;
       }
 
       if (!account) {
@@ -1335,6 +1428,7 @@ export class CallsRoom {
           role: "member",
           superadmin: false,
           createdAt: now,
+          lastSeenAt: now,
           claimedAt: 0,
           timeoutUntil: 0,
           claiming: false,
@@ -1362,9 +1456,6 @@ export class CallsRoom {
         createdToken = true;
         this.sessions[token] = { key: account.key, at: now };
         this.revokeOthers(account.key, token);
-      } else if (!account.hash) {
-        // An unclaimed guest name: reconnecting needs no password.
-        account.claimedAt = 0;
       }
     }
 
@@ -1377,6 +1468,13 @@ export class CallsRoom {
       return;
     }
 
+    // The optional extra code is separate from the account password. It was
+    // validated above, before a new account was allocated.
+    if (accessCodeGrant) {
+      await this.grantSuperadmin(account);
+      if (!this.socketOpen(id)) return;
+    }
+
     // An admin role only survives while the password that minted it is still
     // current. A superadmin rotation revokes both its superadmin flag and any
     // admin role it alone minted; a real admin-password holder can sign in to
@@ -1385,16 +1483,18 @@ export class CallsRoom {
     const adminEpoch = await this.adminHashPromise;
     const superadminEpoch = await this.superadminHashPromise;
     if (!this.socketOpen(id)) return;
-    if (account.superadmin && account.superadminEpoch !== superadminEpoch) {
+    if (account.superadmin && (!this.superadminConfigured || account.superadminEpoch !== superadminEpoch)) {
+      const keepsAdmin = Boolean(account.adminEpoch && account.adminEpoch === adminEpoch);
       account.superadmin = false;
       account.superadminEpoch = "";
-      account.role = "member";
-      account.adminEpoch = "";
+      account.role = keepsAdmin ? "admin" : "member";
+      if (!keepsAdmin) account.adminEpoch = "";
     }
     if (account.role === "admin" && !account.superadmin && account.adminEpoch !== adminEpoch) {
       account.role = "member";
       account.adminEpoch = "";
     }
+    account.lastSeenAt = now;
 
     if (!token) {
       token = randomHex(24);
@@ -1486,6 +1586,7 @@ export class CallsRoom {
       case "mute": return this.mute(member, data.muted === true);
       case "signal": return this.signal(member, data);
       case "moderate": return this.moderate(member, data);
+      case "setServerRank": return this.setServerRank(member, data);
       case "createServer": return this.createServer(member, data);
       case "updateServer": return this.updateServer(member, data);
       case "resetServerInvite": return this.resetServerInvite(member);
@@ -1528,6 +1629,7 @@ export class CallsRoom {
       return;
     }
     member.chatTimes.push(now);
+    const mentions = rankMentions(text);
     const message = {
       id: newId(),
       from: member.key,
@@ -1535,6 +1637,8 @@ export class CallsRoom {
       role: member.role,
       channel: channel.id,
       text,
+      mention: mentions[0] || "",
+      mentions,
       ts: now
     };
     if (server.id === DEFAULT_SERVER_ID) {
@@ -1637,6 +1741,78 @@ export class CallsRoom {
   }
 
   /* ------------------------------------------------------------ moderation */
+  // Server owners can promote a member to the server admin rank or return them
+  // to member. Site admins can do the same. Server admins created by a code
+  // cannot mint ranks of their own.
+  setServerRank(actor, data) {
+    const server = this.currentServer(actor);
+    const account = this.accounts[actor.key];
+    if (!account) return;
+    if (!server || server.id === DEFAULT_SERVER_ID) {
+      this.send(actor.id, { t: "error", message: "Ranks are available inside a custom server." });
+      return;
+    }
+    if (!server.rankBlocked) server.rankBlocked = Object.create(null);
+    const canRank = server.ownerKey === account.key || account.superadmin || account.role === "admin";
+    if (!canRank) {
+      this.send(actor.id, { t: "error", message: "Only the server owner or a site admin can change ranks." });
+      return;
+    }
+    const requested = typeof data.target === "string" ? data.target : "";
+    const liveTarget = this.members.get(requested);
+    const liveTargetHere = liveTarget && liveTarget.serverId === server.id ? liveTarget : null;
+    const targetAccount = liveTargetHere ? this.accounts[liveTargetHere.key] : this.accounts[requested];
+    if (!targetAccount) {
+      this.send(actor.id, { t: "error", message: "That account does not exist." });
+      return;
+    }
+    if (targetAccount.superadmin || targetAccount.role === "admin") {
+      this.send(actor.id, { t: "error", message: "Site admins keep their access in every server." });
+      return;
+    }
+    const membership = server.members[targetAccount.key];
+    if (!membership) {
+      this.send(actor.id, { t: "error", message: "That account does not belong to this server." });
+      return;
+    }
+    if (server.ownerKey === targetAccount.key || membership.role === "owner") {
+      this.send(actor.id, { t: "error", message: "The server owner cannot be demoted." });
+      return;
+    }
+    const targetName = targetAccount.name;
+    const role = data.role === "admin" ? "admin" : "member";
+    if (membership.role === role) {
+      this.send(actor.id, { t: "notice", message: targetName + " already has the " + role + " rank." });
+      return;
+    }
+    const previousRole = membership.role;
+    membership.role = role;
+    if (role === "admin") {
+      membership.source = "owner";
+      delete server.rankBlocked[targetAccount.key];
+    } else {
+      delete membership.source;
+      if (previousRole === "admin") server.rankBlocked[targetAccount.key] = Date.now();
+    }
+    const affected = [...this.members.values()].filter(live => live.serverId === server.id && live.key === targetAccount.key);
+    for (const live of affected) {
+      live.role = role;
+      this.send(live.id, {
+        t: "moderated",
+        action: "rank",
+        role,
+        by: actor.name,
+        message: role === "admin" ? "You are now a server admin." : "Your server admin rank was removed."
+      });
+      this.sendServerList(live);
+    }
+    this.announceUsers(server.id);
+    this.persist();
+    // Refresh the owner/site-admin settings list and every open rank view.
+    this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, account) });
+    this.send(actor.id, { t: "notice", message: targetName + (role === "admin" ? " is now a server admin." : " is now a member.") });
+  }
+
   moderate(admin, data) {
     if (admin.role !== "admin" && admin.role !== "owner") {
       this.send(admin.id, { t: "error", message: "Only admins can moderate the room." });
@@ -1848,14 +2024,19 @@ export class CallsRoom {
   users(serverId = DEFAULT_SERVER_ID) {
     return [...this.members.values()]
       .filter(member => member.serverId === serverId)
-      .map(member => ({
-        id: member.id,
-        name: member.name,
-        role: member.role,
-        voice: member.voice,
-        muted: member.muted,
-        timeoutUntil: member.timeoutUntil > Date.now() ? member.timeoutUntil : 0
-      }))
+      .map(member => {
+        const account = this.accounts[member.key];
+        return {
+          id: member.id,
+          name: member.name,
+          role: member.role,
+          superadmin: Boolean(account && account.superadmin),
+          globalAdmin: Boolean(account && account.role === "admin"),
+          voice: member.voice,
+          muted: member.muted,
+          timeoutUntil: member.timeoutUntil > Date.now() ? member.timeoutUntil : 0
+        };
+      })
       .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "en", { sensitivity: "base" }) || String(a.id).localeCompare(String(b.id)));
   }
 

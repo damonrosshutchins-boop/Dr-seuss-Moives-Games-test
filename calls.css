@@ -573,6 +573,15 @@ body.calls-no-select {
   background: rgba(4, 4, 5, 0.07);
 }
 
+#callsOverlay .calls-msg-mentioned {
+  background: rgba(240, 178, 50, 0.1);
+  box-shadow: inset 3px 0 #f0b232;
+}
+
+#callsOverlay .calls-msg-mentioned:hover {
+  background: rgba(240, 178, 50, 0.16);
+}
+
 #callsOverlay .calls-msg-avatar {
   grid-row: 1 / span 2;
   margin-top: 2px;
@@ -969,12 +978,17 @@ body.calls-no-select {
   display: grid;
   place-items: center;
   padding: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: rgba(10, 11, 16, 0.72);
 }
 
 #callsOverlay .calls-gate-card {
   width: min(380px, 100%);
+  max-height: calc(100% - 8px);
   padding: 24px;
+  overflow-y: auto;
+  scrollbar-color: #1a1b1e transparent;
   border: 1px solid #232428;
   border-radius: 12px;
   background: #313338;
@@ -1521,7 +1535,12 @@ body.calls-no-select {
   margin-top: 12px;
 }
 
-#callsOverlay .calls-password-label span {
+#callsOverlay .calls-code-label {
+  margin-top: 12px;
+}
+
+#callsOverlay .calls-password-label span,
+#callsOverlay .calls-code-label span {
   color: #949ba4;
   font-size: 10px;
   font-weight: 600;

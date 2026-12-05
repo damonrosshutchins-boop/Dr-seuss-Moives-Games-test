@@ -214,13 +214,17 @@ page and closes either kind of floating window.
 
 ### Accounts
 
-Pick a username (2–24 characters) and, optionally, a password. A password claims
-the name: only that password (or the session token this browser keeps) can use it
-again. Leaving the password blank creates an unclaimed guest name; anyone can put
-a password on an unclaimed name later, which signs out the old guest session. Two
-guests can use the same unclaimed name at once; it only becomes exclusive when
-someone claims it. The room keeps up to 120 accounts and 50 people online; when
-they fill, new usernames are refused until old guest names are pruned. The power
+Pick a username (2–24 characters) and a password (at least 6 characters). The
+password claims the name and is required for every account: only that password
+(or the session token this browser keeps) can use it again. Usernames are unique
+and compared case-insensitively, so `Ada` and `ada` reach the same account; a
+second account cannot take a name that already exists. The optional **extra
+code** under the password is the site owner's access code. It is checked by the
+server against `SUPERADMIN_PASSWORD` and is never stored as the account
+password; a valid code makes the account a superadmin, while the password alone
+does not. The room keeps up to 120 accounts and 50 people online; when they fill,
+the least recently seen account without a custom-server membership is reclaimed
+for the new signup, so a full room cannot permanently close its doors. The power
 button in the user panel signs out and lets someone else pick a name.
 
 Announcements are restricted to admins. The account claimed with the admin
@@ -256,13 +260,29 @@ change the code. State written by an earlier build where an unclaimed guest
 "owned" a server is migrated to the earliest claimed member; if none exists the
 server is dropped, because that guest name could otherwise be claimed later.
 
-An account whose password matches the owner override in `calls-room.js` is a
-superadmin in every server. Superadmins can join private servers, cannot be
-muted, kicked or banned by server admins, and keep their admin controls across
-servers. The override is stored as a salted PBKDF2 hash, never as plaintext;
-set `SUPERADMIN_PASSWORD` as a Worker secret or local environment variable to
-rotate it. It is compared only on the server; per-server admin codes are stored
-the same way, and repeated wrong guesses are rate-limited.
+The optional extra code at sign-in is the site owner access code. The server
+checks it against `SUPERADMIN_PASSWORD`; the account password is a separate
+credential. A valid code makes that account a superadmin in every server.
+Superadmins can join private servers, cannot be muted, kicked or banned by
+server admins, and keep their admin controls across servers. The code is stored
+as a salted PBKDF2 hash, never as plaintext; set `SUPERADMIN_PASSWORD` as a
+Worker secret or local environment variable, and leave it unset to disable the
+option entirely. It is compared only on the server; per-server admin codes are
+stored the same way, and repeated wrong guesses are rate-limited. Changing
+`SUPERADMIN_PASSWORD` revokes superadmin sessions created with the old code.
+
+Server owners can assign the **server admin** rank to a member from the member
+menu, and remove it again. That rank is saved with the server membership, so it
+survives reloads and reaches every tab of the account. A rank granted by the
+owner cannot be changed by that server admin; a site admin can also promote or
+demote members. The owner cannot be demoted. An owner's demotion also blocks
+that account from reclaiming admin with the shared server code until the owner
+promotes it again.
+
+In every text channel, `@all`, `@owner`, `@admin` and `@member` are rank
+mentions. The server records the mention with the message, and the matching
+rank sees the message highlighted. `@admin` includes owners and site admins;
+`@member` is for accounts without an admin rank.
 
 Set `ADMIN_PASSWORD` as a Worker secret (or an environment variable for
 `server.mjs`) to rotate the admin password. Without it the room checks a salted
@@ -493,9 +513,10 @@ other branches.
 
 Without the secret the job prints a notice and the Worker is not updated. The
 new `/calls/ws` room then will not answer until `npx wrangler deploy` is run by
-hand in `cloudflare/arcade/`. `ADMIN_PASSWORD` is a separate Worker secret and
-must be set before opening the room; otherwise the committed default admin
-hash is used.
+hand in `cloudflare/arcade/`. `ADMIN_PASSWORD` and `SUPERADMIN_PASSWORD` are
+separate Worker secrets and must be set before relying on admin and owner access;
+otherwise the committed default admin hash is used and the extra owner access
+code is disabled.
 
 ## Seuss Search v2
 

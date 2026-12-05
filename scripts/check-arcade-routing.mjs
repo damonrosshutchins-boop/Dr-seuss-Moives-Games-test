@@ -380,7 +380,10 @@ if(!callsJs.includes("RTCPeerConnection"))errors.push("calls.js does not build t
 if(!callsJs.includes("calls-minimized")||!callsCss.includes("calls-minimized"))errors.push("Seuss Calls minimise mode is not wired");
 if(!html.includes('id="callsRetry"'))errors.push("Seuss Calls has no retry action when the room is unreachable");
 if(!html.includes('id="callsGateCancel"'))errors.push("Seuss Calls username gate cannot be dismissed");
-if(!html.includes('id="callsPasswordInput"'))errors.push("Seuss Calls gate has no optional password");
+if(!html.includes('id="callsPasswordInput"')||!/id="callsPasswordInput"[^>]*required/.test(html)||!/id="callsPasswordInput"[^>]*minlength="6"/.test(html))errors.push("Seuss Calls gate does not require a six-character password");
+if(!html.includes('id="callsCodeInput"')||!callsJs.includes("pendingAccessCode")||!callsRoom.includes("accessCodeTries"))errors.push("Seuss Calls gate has no optional owner access code");
+if(!callsRoom.includes("setServerRank")||!callsJs.includes("callsSettingsRanks"))errors.push("server owners cannot manage member ranks");
+if(!callsRoom.includes("rankMentions")||!callsJs.includes("calls-msg-mentioned"))errors.push("Seuss Calls rank mentions are not wired");
 if(!html.includes('id="callsModMenu"')||!html.includes('id="callsBans"'))errors.push("Seuss Calls admin moderation controls are missing");
 if(!callsRoom.includes("export class CallsRoom"))errors.push("calls-room.js does not export the shared room");
 if(!/nameMin:\s*2/.test(callsRoom)||!/voiceMax:\s*8/.test(callsRoom))errors.push("Seuss Calls limits are missing from the shared room");

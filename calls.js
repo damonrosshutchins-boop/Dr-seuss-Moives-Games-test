@@ -110,6 +110,7 @@
     gateError: $("callsGateError"),
     nameInput: $("callsNameInput"),
     passwordInput: $("callsPasswordInput"),
+    codeInput: $("callsCodeInput"),
     screen: $("callsScreen"),
     screenTitle: $("callsScreenTitle"),
     screenCopy: $("callsScreenCopy"),
@@ -141,6 +142,7 @@
     serverDialogOpen: false,
     serverDialogMode: "",
     pendingPassword: "",
+    pendingAccessCode: "",
     blocked: "",
     mutedUntil: 0,
     me: null,
@@ -331,6 +333,7 @@
         t: "join",
         name: state.name,
         password: state.pendingPassword,
+        accessCode: state.pendingAccessCode,
         token: state.token,
         clientId: state.clientId,
         serverId: state.serverId,
@@ -485,6 +488,7 @@
         state.connected = true;
         state.retry = 0;
         state.pendingPassword = "";
+        state.pendingAccessCode = "";
         state.pendingInvite = "";
         closeServerDialog();
         renderHistory(Array.isArray(state.histories[state.view]) ? state.histories[state.view] : []);
@@ -539,9 +543,16 @@
           if (history.length > 50) history.splice(0, history.length - 50);
         }
         if (channel === state.view) appendMessage(data.msg);
+        const mentioned = messageMentionsMe(data.msg);
         if (channel !== state.view || state.minimized || overlay.classList.contains("hidden")) {
           state.unread = Math.min(99, state.unread + 1);
           updateMini();
+          if (mentioned) {
+            const target = state.server && Array.isArray(state.server.channels)
+              ? state.server.channels.find(item => item.id === channel)
+              : null;
+            notify((data.msg.name || "Someone") + " mentioned you in " + (target ? "#" + target.name : "chat") + ".", false);
+          }
         }
         break;
       }
@@ -561,7 +572,11 @@
       }
       case "serverList": {
         state.servers = Array.isArray(data.servers) ? data.servers : [];
+        const current = state.server ? state.servers.find(server => server.id === state.server.id) : null;
+        if (current) state.server = current;
         renderServerList();
+        renderServerChrome();
+        renderIdentity();
         if (state.serverDialogOpen) renderServerDialog();
         break;
       }
@@ -610,6 +625,10 @@
           state.mutedUntil = 0;
           renderMuteState();
           notify(String(data.message || "An admin removed your mute."), false);
+        } else if (data.action === "rank") {
+          state.role = data.role === "admin" ? "admin" : "member";
+          if (state.server) state.server.role = state.role;
+          notify(String(data.message || "Your server rank changed."), false);
         }
         renderAll();
         break;
@@ -660,6 +679,7 @@
         state.users = [];
         dropPeers();
         state.pendingPassword = "";
+        state.pendingAccessCode = "";
         state.retry = 0;
         renderAll();
         if (reason === "server") {
@@ -754,13 +774,14 @@
     requestAnimationFrame(positionCallsWindow);
     els.gate.classList.remove("hidden");
     els.gateTitle.textContent = "Join Seuss Calls";
-    els.gateCopy.textContent = "Pick the name people will see. Add a password to claim it as yours.";
+    els.gateCopy.textContent = "Pick the name people will see. A password is required and keeps this name yours on every device.";
     els.gateSubmit.textContent = "Join Seuss Calls";
     els.nameInput.value = nameOverride || state.name || "";
     els.passwordInput.value = "";
+    els.codeInput.value = "";
     els.gateError.hidden = !error;
     els.gateError.textContent = error || "";
-    els.gateHint.textContent = "Passwords are optional. A claimed name asks for it next time.";
+    els.gateHint.textContent = "Usernames are 2–24 characters. Passwords are at least 6.";
     els.gateHint.classList.remove("calls-error-text");
     setTimeout(() => {
       if (error) els.passwordInput.focus();
@@ -777,26 +798,34 @@
     event.preventDefault();
     const name = els.nameInput.value.replace(/\s+/g, " ").trim();
     const password = els.passwordInput.value;
+    const accessCode = els.codeInput.value.trim();
     if (name.length < NAME_MIN || name.length > NAME_MAX) {
       els.gateHint.textContent = "Use 2–24 characters.";
       els.gateHint.classList.add("calls-error-text");
       els.nameInput.focus();
       return;
     }
-    if (password && password.length < PASSWORD_MIN) {
+    if (!password) {
+      els.gateHint.textContent = "A password is required.";
+      els.gateHint.classList.add("calls-error-text");
+      els.passwordInput.focus();
+      return;
+    }
+    if (password.length < PASSWORD_MIN) {
       els.gateHint.textContent = "Passwords need at least " + PASSWORD_MIN + " characters.";
       els.gateHint.classList.add("calls-error-text");
       els.passwordInput.focus();
       return;
     }
-    if (password.length > PASSWORD_MAX) {
-      els.gateHint.textContent = "Passwords are at most " + PASSWORD_MAX + " characters.";
+    if (password.length > PASSWORD_MAX || accessCode.length > PASSWORD_MAX) {
+      els.gateHint.textContent = "Passwords and codes are at most " + PASSWORD_MAX + " characters.";
       els.gateHint.classList.add("calls-error-text");
       els.passwordInput.focus();
       return;
     }
     saveName(name);
     state.pendingPassword = password;
+    state.pendingAccessCode = accessCode;
     saveToken("");
     hideGate();
     dropSocket();
@@ -1298,6 +1327,7 @@
     disconnect();
     saveToken("");
     state.pendingPassword = "";
+    state.pendingAccessCode = "";
     state.role = "member";
     state.superadmin = false;
     state.claimed = false;
@@ -1363,7 +1393,8 @@
     const muted = isTimedOut();
     const channel = currentChannel();
     els.input.disabled = muted || !state.connected;
-    els.input.placeholder = muted ? "Muted by an admin until " + muteLabel() : "Message " + (channel ? (channel.kind === "announcements" ? "📢 " : "#") + channel.name : "#global");
+    els.input.placeholder = muted ? "Muted by an admin until " + muteLabel() : "Message " + (channel ? (channel.kind === "announcements" ? "📢 " : "#") + channel.name : "#global") + " · @all / @admin";
+    els.input.title = "Use @all, @owner, @admin or @member to mention a rank.";
     els.announceInput.disabled = muted || !state.connected;
     els.announceSend.disabled = muted || !state.connected || !isAdmin();
     els.joinVoice.disabled = muted;
@@ -1716,6 +1747,20 @@
     scrollToBottom(true);
   }
 
+  function messageMentionsMe(message) {
+    if (!message) return false;
+    const ranks = Array.isArray(message.mentions) && message.mentions.length
+      ? message.mentions
+      : (message.mention ? [message.mention] : []);
+    return ranks.some(rank => {
+      if (rank === "all") return true;
+      if (rank === "owner") return state.role === "owner";
+      if (rank === "admin") return state.role === "admin" || state.role === "owner" || state.superadmin || state.globalAdmin;
+      if (rank === "member") return state.role === "member" && !state.superadmin && !state.globalAdmin;
+      return false;
+    });
+  }
+
   function appendMessage(message, quiet) {
     if (!message || typeof message.text !== "string") return;
     const time = Number(message.ts) || Date.now();
@@ -1723,8 +1768,9 @@
     state.lastGroup = { from: message.from, ts: time };
 
     const row = document.createElement("article");
-    row.className = "calls-msg" + (compact ? " calls-msg-compact" : "");
+    row.className = "calls-msg" + (compact ? " calls-msg-compact" : "") + (messageMentionsMe(message) ? " calls-msg-mentioned" : "");
     row.dataset.messageId = message.id || "";
+    if (message.mention) row.dataset.mention = message.mention;
     row.dataset.role = message.role === "admin" || message.role === "owner" ? "admin" : "member";
     row.style.setProperty("--msg-hue", hueFor(message.name));
     if (!compact) {
@@ -1862,6 +1908,11 @@
       button.addEventListener("click", () => moderate(user, action));
       els.modMenu.append(button);
     };
+    const canManageRanks = isOwner() || state.superadmin || state.globalAdmin;
+    if (canManageRanks && user.id !== state.me?.id && user.role !== "owner" && !user.superadmin && !user.globalAdmin) {
+      if (user.role === "admin") add("Remove admin rank", "demote");
+      else add("Make server admin", "promote");
+    }
     if (user.timeoutUntil > Date.now()) add("Remove mute", "unmute");
     else add("Mute for 10 minutes", "mute");
     add("Kick (can rejoin)", "kick");
@@ -1882,7 +1933,13 @@
     if (!isAdmin()) return;
     if (action === "ban" && !window.confirm("Ban " + user.name + "? They will not be able to rejoin from this browser or account.")) return;
     if (action === "kick" && !window.confirm("Kick " + user.name + "? They can join again.")) return;
-    send({ t: "moderate", action, target: user.id, minutes: 10 });
+    if (action === "promote" && !window.confirm("Make " + user.name + " a server admin?")) return;
+    if (action === "demote" && !window.confirm("Remove " + user.name + "'s server admin rank?")) return;
+    if (action === "promote" || action === "demote") {
+      send({ t: "setServerRank", target: user.id, role: action === "promote" ? "admin" : "member" });
+    } else {
+      send({ t: "moderate", action, target: user.id, minutes: 10 });
+    }
     closeModMenu();
   }
 
@@ -2348,6 +2405,11 @@
     event.preventDefault();
     submitGate(event);
   });
+  els.codeInput.addEventListener("keydown", event => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    submitGate(event);
+  });
   els.membersToggle.addEventListener("click", toggleMembers);
   els.popOut.addEventListener("click", togglePopOut);
   els.createServer.addEventListener("click", () => openServerDialog("create"));
@@ -2454,6 +2516,8 @@
     state.serverDialogMode = mode;
     state.serverDialogOpen = true;
     els.serverDialog.classList.remove("hidden");
+    // Refresh the owner/site-admin rank list, including accounts that are offline.
+    if (mode === "settings" && isCustomServer()) send({ t: "serverList" });
     renderServerDialog();
   }
 
@@ -2635,6 +2699,11 @@
           <form class="calls-invite-box" id="callsAdminCodeForm"><input id="callsAdminCode" maxlength="64" placeholder="Set a new admin code" autocomplete="off"><button type="submit" class="calls-form-button">Set code</button></form>
           ${server.adminCodeSet ? `<div class="calls-form-actions"><button type="button" class="calls-form-button danger" id="callsClearAdminCode">Remove code</button></div>` : ""}
         </section>` : ""}
+        ${canManageCode ? `<section class="calls-server-section">
+          <h3>Member ranks</h3>
+          <p>Promote or demote an account here. The change is saved with its membership, so it also works while the person is offline.</p>
+          <div id="callsSettingsRanks"></div>
+        </section>` : ""}
         ${admin || !server.adminCodeSet ? "" : `<section class="calls-server-section">
           <h3>Become an admin</h3>
           <p>Have an admin code for this server? Enter it here.</p>
@@ -2738,6 +2807,48 @@
         if (!window.confirm("Reset the invite link? The old link will stop working.")) return;
         send({ t: "resetServerInvite" });
       });
+    }
+    const rankList = $("callsSettingsRanks");
+    if (rankList) {
+      const members = Array.isArray(server.rankMembers) ? server.rankMembers : [];
+      if (!members.length) {
+        const empty = document.createElement("p");
+        empty.className = "calls-empty-note";
+        empty.textContent = "No accounts in this server yet.";
+        rankList.append(empty);
+      }
+      for (const member of members) {
+        const row = document.createElement("div");
+        row.className = "calls-channel-row";
+        const label = document.createElement("span");
+        const name = document.createElement("b");
+        name.textContent = member.name;
+        const note = document.createElement("small");
+        note.textContent = member.role === "owner"
+          ? " server owner"
+          : member.superadmin
+            ? " site superadmin"
+            : member.globalAdmin
+              ? " site admin"
+              : member.role === "admin"
+                ? " server admin"
+                : " member";
+        label.append(name, note);
+        row.append(label);
+        if (member.role !== "owner" && !member.superadmin && !member.globalAdmin) {
+          const action = document.createElement("button");
+          action.type = "button";
+          action.className = "calls-form-button" + (member.role === "admin" ? " danger" : "");
+          action.textContent = member.role === "admin" ? "Remove admin" : "Make admin";
+          action.addEventListener("click", () => {
+            const nextRole = member.role === "admin" ? "member" : "admin";
+            if (!window.confirm((nextRole === "admin" ? "Make " : "Remove the admin rank for ") + member.name + (nextRole === "admin" ? " a server admin?" : "?"))) return;
+            send({ t: "setServerRank", target: member.key, role: nextRole });
+          });
+          row.append(action);
+        }
+        rankList.append(row);
+      }
     }
     const claimForm = $("callsClaimCodeForm");
     if (claimForm) claimForm.addEventListener("submit", event => {
