@@ -560,6 +560,12 @@ async function act(context, id, type, extra = {}) {
   assert.equal(friendWelcomeBackground.message.server.background, background, "the background follows the welcome in its own frame");
   const memberBackground = await act(context, "friend", "updateServer", { background: "data:image/png;base64,BBBB" });
   assert.equal(memberBackground.t, "error", "an ordinary member cannot change the server background");
+  const serverName = context.room.servers[serverId].name;
+  const halfServer = await act(context, "owner-tab", "updateServer", {
+    name: "Not Saved", background: "data:image/jpeg;base64,AAAA"
+  });
+  assert.equal(halfServer.t, "error", "a non-PNG background is refused");
+  assert.equal(context.room.servers[serverId].name, serverName, "a refused background does not half-apply the server name");
   const nextBackground = "data:image/png;base64,CCCC";
   await act(context, "owner-tab", "updateServer", { background: nextBackground });
   const friendBackground = context.outbox.filter(entry => entry.id === "friend" && entry.message.t === "serverUpdated").at(-1);

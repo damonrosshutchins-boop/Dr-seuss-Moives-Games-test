@@ -518,9 +518,9 @@ export class CallsRoom {
   // the Durable Object memory limit. The message stays, with a marker the
   // client renders as an expired-image note.
   trimImageBudget() {
-    // Group images by server so a busy public room cannot evict pictures from a
-    // quiet private server. When the room as a whole is over budget, trim the
-    // server holding the most image bytes first, oldest image first.
+    // Group images by server so a smaller quiet server is not starved by a busy
+    // public room. When the room as a whole is over budget, trim the server
+    // holding the most image bytes first, oldest image first.
     const groups = new Map();
     const add = (id, history) => {
       if (!Array.isArray(history)) return;
@@ -1149,30 +1149,34 @@ export class CallsRoom {
       this.send(member.id, { t: "error", message: "Only the owner or an admin can change this server." });
       return;
     }
+    // Validate every field that can fail before assigning any of them, so a
+    // rejected background cannot leave a half-saved name or visibility behind.
+    let name;
     if (Object.prototype.hasOwnProperty.call(data, "name")) {
-      const name = cleanServerName(data.name);
+      name = cleanServerName(data.name);
       if (!name) {
         this.send(member.id, { t: "error", message: "Server names need 2–32 characters." });
         return;
       }
-      server.name = name;
     }
-    if (Object.prototype.hasOwnProperty.call(data, "icon")) server.icon = cleanServerIcon(data.icon);
-    if (Object.prototype.hasOwnProperty.call(data, "color")) server.color = cleanServerColor(data.color);
-    if (Object.prototype.hasOwnProperty.call(data, "description")) server.description = cleanServerDescription(data.description);
-    if (Object.prototype.hasOwnProperty.call(data, "visibility")) server.visibility = data.visibility === "private" ? "private" : "public";
+    let background;
     if (Object.prototype.hasOwnProperty.call(data, "background")) {
       if (data.background === "") {
-        server.background = "";
+        background = "";
       } else {
-        const background = cleanServerBackground(data.background);
+        background = cleanServerBackground(data.background);
         if (!background) {
           this.send(member.id, { t: "error", message: "Server backgrounds must be a PNG under the size limit." });
           return;
         }
-        server.background = background;
       }
     }
+    if (name !== undefined) server.name = name;
+    if (background !== undefined) server.background = background;
+    if (Object.prototype.hasOwnProperty.call(data, "icon")) server.icon = cleanServerIcon(data.icon);
+    if (Object.prototype.hasOwnProperty.call(data, "color")) server.color = cleanServerColor(data.color);
+    if (Object.prototype.hasOwnProperty.call(data, "description")) server.description = cleanServerDescription(data.description);
+    if (Object.prototype.hasOwnProperty.call(data, "visibility")) server.visibility = data.visibility === "private" ? "private" : "public";
     server.updatedAt = Date.now();
     this.persist();
     this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, account) });

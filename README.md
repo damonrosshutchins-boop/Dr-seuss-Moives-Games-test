@@ -260,7 +260,7 @@ five more text channels (eight channels total), edit the server's name, icon,
 colour and description, and
 switch between invite-only and public discovery. Private servers do not appear in
 Discover; their invite link looks like `?callsInvite=<code>#library`. Owners and
-server admins can also upload a PNG server background: the browser compresses
+admins of a custom server can also upload a PNG server background: the browser compresses
 it, the room stores it with the server, and it appears behind the chat for every
 member. Owners can reset the invite, set a salted per-server admin code, and
 delete the server.
@@ -347,8 +347,8 @@ way (80,000 iterations), and the server stores only the hashes.
   accompany them, and clicking an image opens a full-size lightbox. Welcome
   payloads carry only an `hasImage` flag, so images load lazily when a channel is
   opened. The 🗑 action also wipes the stored image. A room-wide image budget
-  retires the oldest stored image bytes first on a very busy room, leaving the
-  message text in place with an "image expired" note.
+  trims the server holding the most image bytes first on a very busy room,
+  leaving the message text in place with an "image expired" note.
 - The composer's 😊 button opens a 36-emoji picker and inserts at the caret; the
   reaction picker uses the room's twelve-emoji allowlist.
 - Hover a text-channel message for its action bar: ✎ on your own messages and

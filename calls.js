@@ -208,6 +208,7 @@
     pendingImage: "",
     images: new Map(),
     imageRequests: new Set(),
+    imageTimers: new Map(),
     typing: new Map(),
     typingTimer: 0,
     typingSent: 0,
@@ -487,7 +488,34 @@
     const key = imageKey(channel, message.id);
     if (state.images.has(key) || state.imageRequests.has(key)) return;
     state.imageRequests.add(key);
-    if (!send({ t: "image", channel, id: message.id })) state.imageRequests.delete(key);
+    const timer = setTimeout(() => {
+      if (!state.imageRequests.has(key)) return;
+      state.imageRequests.delete(key);
+      state.imageTimers.delete(key);
+      if (channel !== state.view) return;
+      const holder = findMessageRow(message.id)?.querySelector(".calls-msg-media");
+      const note = holder?.querySelector(".calls-media-loading");
+      if (note && !holder.querySelector(".calls-msg-image")) note.textContent = "Image didn't load. Switch channels to retry.";
+    }, 12000);
+    state.imageTimers.set(key, timer);
+    if (!send({ t: "image", channel, id: message.id })) {
+      clearTimeout(timer);
+      state.imageTimers.delete(key);
+      state.imageRequests.delete(key);
+    }
+  }
+
+  function clearImageRequests() {
+    for (const timer of state.imageTimers.values()) clearTimeout(timer);
+    state.imageTimers.clear();
+    state.imageRequests.clear();
+  }
+
+  function finishImageRequest(key) {
+    const timer = state.imageTimers.get(key);
+    if (timer) clearTimeout(timer);
+    state.imageTimers.delete(key);
+    state.imageRequests.delete(key);
   }
 
   let imageLightbox = null;
@@ -694,7 +722,7 @@
     if (!id || !src) return;
     const key = imageKey(channel, id);
     state.images.set(key, src);
-    state.imageRequests.delete(key);
+    finishImageRequest(key);
     if (channel !== state.view) return;
     const row = findMessageRow(id);
     if (!row) return;
@@ -714,7 +742,7 @@
     if (!id) return;
     const key = imageKey(channel, id);
     state.images.delete(key);
-    state.imageRequests.delete(key);
+    finishImageRequest(key);
     const message = (state.histories[channel] || []).find(item => item.id === id);
     if (message && !deleted) message.imageEvicted = true;
     if (channel !== state.view) return;
@@ -847,6 +875,7 @@
         state.socket = null;
         state.connected = false;
         state.me = null;
+        clearImageRequests();
         dropPeers();
         setGuildStatus("Reconnecting…");
         renderAll();
@@ -924,7 +953,7 @@
     state.retry = 0;
     state.lastGroup = null;
     state.images.clear();
-    state.imageRequests.clear();
+    clearImageRequests();
     els.messages.replaceChildren();
   }
 
@@ -969,7 +998,7 @@
     state.server = null;
     state.histories = {};
     state.images.clear();
-    state.imageRequests.clear();
+    clearImageRequests();
     state.typing.clear();
     clearPendingImage();
     state.announcements = [];
@@ -989,6 +1018,7 @@
     switch (data.t) {
       case "welcome": {
         clearTimeout(state.welcomeTimer);
+        clearImageRequests();
         state.retry = 0;
         state.me = data.you;
         state.role = data.you && (data.you.role === "admin" || data.you.role === "owner") ? data.you.role : "member";
@@ -1146,7 +1176,7 @@
           message.image = "";
           message.hasImage = false;
           state.images.delete(imageKey(channel, data.id));
-          state.imageRequests.delete(imageKey(channel, data.id));
+          finishImageRequest(imageKey(channel, data.id));
           message.mention = "";
           message.mentions = [];
           message.reactions = [];
@@ -2184,7 +2214,7 @@
     state.profileDisplayName = "";
     state.profileAvatar = "";
     state.images.clear();
-    state.imageRequests.clear();
+    clearImageRequests();
     clearPendingImage();
     state.bans = [];
     state.announcements = [];
