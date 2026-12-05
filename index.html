@@ -58,6 +58,7 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
      <button type="button" id="callsMic" class="calls-icon" aria-pressed="false" title="Mute microphone">🎙️</button>
      <button type="button" id="callsCamera" class="calls-icon" aria-pressed="false" title="Turn on camera">📷</button>
      <button type="button" id="callsCameraFlip" class="calls-icon" aria-pressed="false" aria-label="Switch to back camera" title="Switch to back camera" hidden>🔄</button>
+     <button type="button" id="callsScreenShare" class="calls-icon" aria-pressed="false" title="Share your screen">🖥️</button>
      <button type="button" id="callsDeafen" class="calls-icon" aria-pressed="false" title="Deafen">🎧</button>
      <button type="button" id="callsLeaveVoice" class="calls-icon calls-danger" title="Leave voice">⏏</button>
     </div>
@@ -87,7 +88,7 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
      <label class="calls-sr" for="callsInput">Message #global</label>
      <div class="calls-image-preview" id="callsImagePreview" hidden><img id="callsImagePreviewImg" alt="Image ready to send"><span id="callsImagePreviewMeta">Image ready</span><button type="button" id="callsImageRemove" title="Remove image" aria-label="Remove image">✕</button></div>
      <textarea id="callsInput" rows="1" maxlength="500" placeholder="Message #global · @all / @admin" autocomplete="off"></textarea>
-     <div class="calls-composer-bar"><div class="calls-composer-tools"><button type="button" id="callsImageButton" class="calls-composer-tool" title="Upload an image" aria-label="Upload an image">🖼️</button><button type="button" id="callsEmojiButton" class="calls-composer-tool" title="Insert an emoji" aria-label="Insert an emoji">😊</button><input id="callsImageInput" type="file" accept="image/png,image/jpeg,image/webp" hidden></div><span id="callsCounter">0/500</span><button type="submit" class="calls-send" id="callsSend">Send</button></div>
+    <div class="calls-composer-bar"><div class="calls-composer-tools"><button type="button" id="callsImageButton" class="calls-composer-tool" title="Upload an image" aria-label="Upload an image">🖼️</button><button type="button" id="callsPollButton" class="calls-composer-tool" title="Create a poll" aria-label="Create a poll">🗳️</button><button type="button" id="callsEmojiButton" class="calls-composer-tool" title="Insert an emoji" aria-label="Insert an emoji">😊</button><input id="callsImageInput" type="file" accept="image/png,image/jpeg,image/webp" hidden></div><span id="callsCounter">0/500</span><button type="submit" class="calls-send" id="callsSend">Send</button></div>
     </form>
    </section>
    <section class="calls-announce-view" id="callsAnnounceView" aria-label="Announcements" hidden>
@@ -127,6 +128,8 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
    <button type="button" id="callsMiniMic" class="calls-icon" aria-pressed="false" title="Mute microphone">🎙️</button>
    <button type="button" id="callsMiniCamera" class="calls-icon" aria-pressed="false" title="Turn on camera">📷</button>
    <button type="button" id="callsMiniCameraFlip" class="calls-icon" aria-pressed="false" aria-label="Switch to back camera" title="Switch to back camera" hidden>🔄</button>
+   <button type="button" id="callsMiniScreenShare" class="calls-icon" aria-pressed="false" aria-label="Share your screen" title="Share your screen">🖥️</button>
+   <button type="button" id="callsMiniDeafen" class="calls-icon" aria-pressed="false" aria-label="Deafen" title="Deafen">🎧</button>
    <button type="button" id="callsMiniLeave" class="calls-icon" title="Leave voice">⏏</button>
    <button type="button" id="callsMiniClose" class="calls-icon" title="Close Seuss Calls">✕</button>
   </div>
@@ -184,6 +187,20 @@ html[data-ui="glass"] .cloak-pop{background:rgba(14,20,32,.94);border-color:rgba
     <label class="calls-profile-check"><input type="checkbox" id="callsPrefClock"> 24-hour timestamps</label>
     <button type="button" class="calls-primary" id="callsProfileSave">Save profile</button>
    </div>
+  </div>
+ </div>
+ <div id="callsPollDialog" class="calls-server-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="callsPollTitle">
+  <div class="calls-server-dialog-card">
+   <header class="calls-server-dialog-head"><div><span class="calls-kicker">SEUSS CALLS</span><h2 id="callsPollTitle">Create a poll</h2></div><button type="button" id="callsPollClose" class="calls-icon" title="Close" aria-label="Close">✕</button></header>
+   <form class="calls-server-dialog-body calls-poll-form" id="callsPollForm">
+    <label class="calls-profile-field" for="callsPollQuestion">Question<small>Up to 120 characters</small></label>
+    <input id="callsPollQuestion" class="calls-profile-input" maxlength="120" placeholder="What should we play next?" autocomplete="off" required>
+    <p class="calls-profile-label">Options <small>2–6 choices</small></p>
+    <div class="calls-poll-options" id="callsPollOptions"></div>
+    <button type="button" class="calls-form-button" id="callsPollAddOption">＋ Add option</button>
+    <p class="calls-poll-error" id="callsPollError" role="alert" hidden></p>
+    <button type="submit" class="calls-primary" id="callsPollSubmit">Post poll</button>
+   </form>
   </div>
  </div>
  <div id="callsModMenu" class="calls-mod-menu hidden" role="menu" aria-label="Moderation"></div>

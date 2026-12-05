@@ -5,6 +5,7 @@
   "compatibility_date": "2025-03-10",
   "observability": { "enabled": true },
   "durable_objects": {
+    "code_update_strategy": { "mode": "immediate" },
     "bindings": [
       { "name": "WISP_RELAY", "class_name": "WispRelay" },
       { "name": "CALLS", "class_name": "CallsRoomServer" }

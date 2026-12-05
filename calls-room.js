@@ -41,12 +41,18 @@ export const CALLS_LIMITS = Object.freeze({
   nameMin: 2,
   nameMax: 24,
   textMax: 500,
+  pollQuestionMax: 120,
+  pollOptionMax: 60,
+  pollOptionsMin: 2,
+  pollOptionsMax: 6,
   passwordMin: 6,
   passwordMax: 64,
   historyMax: 50,
   announcementsMax: 30,
   voiceMax: 8,
   chatPerWindow: 5,
+  votePerWindow: 12,
+  voteWindowMs: 10 * 1000,
   chatWindowMs: 4000,
   announcePerWindow: 3,
   announceWindowMs: 20000,
@@ -211,6 +217,43 @@ export function cleanText(value) {
     .slice(0, CALLS_LIMITS.textMax);
 }
 
+// Polls are stored with their messages. Options and the question are flattened
+// so a line break cannot break the poll card, and every vote is an account key
+// rather than a display name, so a rename does not duplicate or lose a vote.
+function cleanPollQuestion(value) {
+  return String(value ?? "")
+    .replace(CONTROL, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, CALLS_LIMITS.pollQuestionMax);
+}
+
+function cleanPollOption(value) {
+  return String(value ?? "")
+    .replace(CONTROL, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, CALLS_LIMITS.pollOptionMax);
+}
+
+function cleanPoll(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const question = cleanPollQuestion(raw.question);
+  const options = Array.isArray(raw.options) ? raw.options.slice(0, CALLS_LIMITS.pollOptionsMax) : [];
+  const cleaned = [];
+  for (const option of options) {
+    const text = cleanPollOption(option && option.text);
+    if (!text) continue;
+    const votes = Array.isArray(option.votes)
+      ? [...new Set(option.votes.filter(key => typeof key === "string" && key.length >= 2 && key.length <= 96))]
+        .slice(0, CALLS_LIMITS.accountsMax)
+      : [];
+    cleaned.push({ id: String((option && option.id) || cleaned.length), text, votes });
+  }
+  if (question.length < 2 || cleaned.length < CALLS_LIMITS.pollOptionsMin) return null;
+  return { question, options: cleaned, closed: raw.closed === true };
+}
+
 function rankMentions(value) {
   const found = String(value ?? "").matchAll(/(?:^|\s)@(all|owner|admin|member)\b/gi);
   return [...new Set([...found].map(match => match[1].toLowerCase()))];
@@ -357,17 +400,35 @@ function cleanHistory(list, max) {
       editedAt: Number(message.editedAt) || 0,
       deleted: message.deleted === true,
       deletedBy: message.deleted === true ? String(message.deletedBy || "").slice(0, CALLS_LIMITS.nameMax) : "",
-      reactions: message.deleted === true ? [] : cleanReactions(message.reactions)
+      reactions: message.deleted === true ? [] : cleanReactions(message.reactions),
+      poll: message.deleted === true ? null : cleanPoll(message.poll)
     }));
 }
 
 // Welcome payloads strip image bytes and carry a flag instead; the client asks
 // for one image only when its channel is opened. Live chat frames still carry
 // the image so the sender and everyone in the room see it immediately.
-function historyTransportMessage(message) {
-  if (!message || !message.image) return message;
-  const copy = { ...message, hasImage: true };
-  delete copy.image;
+function pollTransport(poll, viewerKey) {
+  if (!poll) return null;
+  return {
+    question: poll.question,
+    closed: Boolean(poll.closed),
+    total: poll.options.reduce((sum, option) => sum + option.votes.length, 0),
+    options: poll.options.map(option => ({
+      id: option.id,
+      text: option.text,
+      count: option.votes.length,
+      voted: Boolean(viewerKey && option.votes.includes(viewerKey))
+    }))
+  };
+}
+
+function historyTransportMessage(message, viewerKey) {
+  if (!message) return message;
+  let copy = message;
+  if (message.poll) copy = { ...copy, poll: pollTransport(message.poll, viewerKey) };
+  if (message.image) copy = { ...copy, hasImage: true };
+  if (copy !== message) delete copy.image;
   return copy;
 }
 
@@ -874,9 +935,14 @@ export class CallsRoom {
       // Role, ownership and invite fields are per account. Rebuilding the
       // payload for each recipient keeps a member from inheriting the
       // sender's owner/admin flags after a settings or channel update.
-      const outgoing = message && message.t === "serverUpdated" && server
-        ? { ...message, server: this.publicServer(server, this.accounts[member.key], { background: true }) }
-        : message;
+      let outgoing = message;
+      if (message && message.t === "serverUpdated" && server) {
+        outgoing = { ...message, server: this.publicServer(server, this.accounts[member.key], { background: true }) };
+      } else if (message && message.t === "chat" && message.msg && message.msg.poll) {
+        outgoing = { ...message, msg: { ...message.msg, poll: pollTransport(message.msg.poll, member.key) } };
+      } else if (message && message.t === "pollUpdated" && message.poll) {
+        outgoing = { ...message, poll: pollTransport(message.poll, member.key) };
+      }
       this.send(member.id, outgoing);
     }
   }
@@ -916,6 +982,11 @@ export class CallsRoom {
         this.removeAccountFromServers(key);
       }
     }
+  }
+
+  hasSession(token) {
+    const key = typeof token === "string" ? token.slice(0, 96) : "";
+    return Boolean(key && this.sessions[key]);
   }
 
   serverMember(key) {
@@ -1743,6 +1814,7 @@ export class CallsRoom {
       voice: false,
       muted: false,
       camera: false,
+      screen: false,
       timeoutUntil,
       joined: now,
       chatTimes: [],
@@ -1752,7 +1824,7 @@ export class CallsRoom {
     this.members.set(id, member);
     const histories = Object.create(null);
     for (const channel of this.channelsFor(server)) {
-      if (channel.kind === "text") histories[channel.id] = this.historyFor(server, channel.id).map(historyTransportMessage);
+      if (channel.kind === "text") histories[channel.id] = this.historyFor(server, channel.id).map(message => historyTransportMessage(message, member.key));
     }
     const currentChannel = this.firstTextChannel(server);
     this.send(id, {
@@ -1781,7 +1853,7 @@ export class CallsRoom {
       servers: this.serverListFor(account),
       channel: currentChannel ? currentChannel.id : "",
       histories,
-      history: currentChannel ? this.historyFor(server, currentChannel.id).map(historyTransportMessage) : [],
+      history: currentChannel ? this.historyFor(server, currentChannel.id).map(message => historyTransportMessage(message, member.key)) : [],
       announcements: this.announcementsFor(server),
       users: this.users(server.id, CALLS_LIMITS.welcomeAvatarMax),
       bans: member.role === "admin" || member.role === "owner" ? this.banEntries(server) : []
@@ -1822,6 +1894,8 @@ export class CallsRoom {
 
     switch (data.t) {
       case "chat": return this.chat(member, data);
+      case "poll": return this.createPoll(member, data);
+      case "vote": return this.vote(member, data);
       case "image": return this.sendImage(member, data);
       case "edit": return this.editMessage(member, data);
       case "delete": return this.deleteMessage(member, data);
@@ -1831,7 +1905,7 @@ export class CallsRoom {
       case "profile": return this.setProfile(member, data);
       case "voice": return this.voice(member, data.on === true);
       case "mute": return this.mute(member, data.muted === true);
-      case "camera": return this.camera(member, data.on === true);
+      case "camera": return this.camera(member, data.on === true, data.screen === true);
       case "signal": return this.signal(member, data);
       case "moderate": return this.moderate(member, data);
       case "setServerRank": return this.setServerRank(member, data);
@@ -1911,6 +1985,109 @@ export class CallsRoom {
     this.persist();
   }
 
+  createPoll(member, data) {
+    if (!this.canSpeak(member)) return;
+    const server = this.currentServer(member);
+    if (!server) return;
+    const channel = this.channelById(server, String(data.channel || ""));
+    if (!channel || channel.kind !== "text") {
+      this.send(member.id, { t: "error", message: "Polls can only be posted in a text channel." });
+      return;
+    }
+    const question = cleanPollQuestion(data.question);
+    const rawOptions = Array.isArray(data.options) ? data.options : [];
+    const options = [];
+    for (const raw of rawOptions.slice(0, CALLS_LIMITS.pollOptionsMax)) {
+      const text = cleanPollOption(raw);
+      if (!text) continue;
+      if (options.some(option => option.text.toLowerCase() === text.toLowerCase())) {
+        this.send(member.id, { t: "error", message: "Poll options must be different." });
+        return;
+      }
+      options.push({ id: String(options.length), text, votes: [] });
+    }
+    if (question.length < 2) {
+      this.send(member.id, { t: "error", message: "Poll questions need at least 2 characters." });
+      return;
+    }
+    if (options.length < CALLS_LIMITS.pollOptionsMin) {
+      this.send(member.id, { t: "error", message: "Polls need at least two options." });
+      return;
+    }
+    const now = Date.now();
+    member.chatTimes = member.chatTimes.filter(at => now - at < CALLS_LIMITS.chatWindowMs);
+    if (member.chatTimes.length >= CALLS_LIMITS.chatPerWindow) {
+      this.send(member.id, { t: "error", message: "You are sending messages too quickly. Wait a moment." });
+      return;
+    }
+    member.chatTimes.push(now);
+    const message = {
+      id: newId(),
+      from: member.key,
+      name: member.name,
+      displayName: (this.accounts[member.key] && this.accounts[member.key].displayName) || member.name,
+      role: member.role,
+      headDev: Boolean(this.accounts[member.key] && this.accounts[member.key].headDev),
+      channel: channel.id,
+      text: question,
+      poll: { question, options, closed: false },
+      mention: "",
+      mentions: [],
+      ts: now,
+      reactions: []
+    };
+    if (server.id === DEFAULT_SERVER_ID) {
+      this.history.push(message);
+      if (this.history.length > CALLS_LIMITS.historyMax) this.history = this.history.slice(-CALLS_LIMITS.historyMax);
+    } else {
+      const history = server.histories[channel.id] || (server.histories[channel.id] = []);
+      history.push(message);
+      if (history.length > CALLS_LIMITS.historyMax) server.histories[channel.id] = history.slice(-CALLS_LIMITS.historyMax);
+    }
+    this.broadcastServer(server.id, { t: "chat", msg: message });
+    this.persist();
+  }
+
+  vote(member, data) {
+    if (!this.canSpeak(member)) return;
+    const server = this.currentServer(member);
+    if (!server) return;
+    const channel = this.channelById(server, String(data.channel || ""));
+    if (!channel || channel.kind !== "text") return;
+    const message = this.messageById(server, channel.id, String(data.id || ""));
+    if (!message || message.deleted || !message.poll) {
+      this.send(member.id, { t: "error", message: "That poll is no longer available." });
+      return;
+    }
+    if (message.poll.closed) {
+      this.send(member.id, { t: "error", message: "That poll has ended." });
+      return;
+    }
+    const option = message.poll.options.find(item => item.id === String(data.option || ""));
+    if (!option) return;
+    const now = Date.now();
+    member.voteTimes = (Array.isArray(member.voteTimes) ? member.voteTimes : []).filter(at => now - at < CALLS_LIMITS.voteWindowMs);
+    if (member.voteTimes.length >= CALLS_LIMITS.votePerWindow) {
+      this.send(member.id, { t: "error", message: "You are voting too quickly. Wait a moment." });
+      return;
+    }
+    member.voteTimes.push(now);
+    const hadVote = option.votes.includes(member.key);
+    for (const item of message.poll.options) {
+      const at = item.votes.indexOf(member.key);
+      if (at >= 0) item.votes.splice(at, 1);
+    }
+    // One choice per account. Clicking the selected choice again removes it.
+    if (!hadVote) option.votes.push(member.key);
+    this.persist();
+    this.broadcastServer(server.id, {
+      t: "pollUpdated",
+      channel: channel.id,
+      id: message.id,
+      poll: message.poll
+    });
+  }
+
   // Images stay in the room's stored history but are fetched one at a time.
   // Only current members of this server can read a channel's image bytes.
   sendImage(member, data) {
@@ -1959,6 +2136,10 @@ export class CallsRoom {
     }
     if (message.deleted) {
       this.send(member.id, { t: "error", message: "That message was deleted." });
+      return;
+    }
+    if (message.poll) {
+      this.send(member.id, { t: "error", message: "Poll questions cannot be edited. Delete it and start a new poll." });
       return;
     }
     if (message.from !== member.key) {
@@ -2020,6 +2201,7 @@ export class CallsRoom {
     message.mention = "";
     message.mentions = [];
     message.reactions = [];
+    message.poll = null;
     message.editedAt = 0;
     this.persist();
     this.broadcastServer(server.id, {
@@ -2194,14 +2376,16 @@ export class CallsRoom {
     if (!on) {
       member.muted = false;
       member.camera = false;
+      member.screen = false;
     }
     this.announceUsers(member.serverId);
   }
 
-  camera(member, on) {
+  camera(member, on, screen = false) {
     if (!member.voice) return;
-    if (member.camera === on) return;
+    if (member.camera === on && member.screen === (on && screen)) return;
     member.camera = on;
+    member.screen = on && screen;
     this.announceUsers(member.serverId);
   }
 
@@ -2360,6 +2544,7 @@ export class CallsRoom {
           member.voice = false;
           member.muted = false;
           member.camera = false;
+          member.screen = false;
         }
         this.send(member.id, {
           t: "moderated",
@@ -2530,6 +2715,7 @@ export class CallsRoom {
           voice: member.voice,
           muted: member.muted,
           camera: Boolean(member.camera),
+          screen: Boolean(member.screen),
           timeoutUntil: member.timeoutUntil > Date.now() ? member.timeoutUntil : 0,
           color: (account && account.color) || "",
           status: (account && account.status) || ""

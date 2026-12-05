@@ -233,6 +233,19 @@ export class CallsRoomServer {
   }
 
   async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/session") {
+      try {
+        await this.ready;
+      } catch {
+        return new Response("unavailable", { status: 503, headers: { "cache-control": "no-store" } });
+      }
+      const token = url.searchParams.get("token") || "";
+      return new Response(JSON.stringify({ ok: this.room.hasSession(token) }), {
+        status: 200,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+      });
+    }
     if ((request.headers.get("Upgrade") || "").toLowerCase() !== "websocket") {
       return new Response("Expected a WebSocket upgrade\n", { status: 426 });
     }
@@ -311,11 +324,16 @@ function withCors(request, response) {
 function preflight(request) {
   const headers = corsHeaders(request, {
     "access-control-allow-methods": "GET, HEAD, OPTIONS",
-    "access-control-allow-headers": "Range, Content-Type",
+    "access-control-allow-headers": "Range, Content-Type, Authorization",
     "access-control-max-age": "3600"
   });
   headers.set("cache-control", "no-store");
   return new Response(null, { status: 204, headers });
+}
+
+function bearerToken(request) {
+  const match = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") || "");
+  return match ? match[1].trim() : "";
 }
 
 function textError(status, message) {
@@ -330,6 +348,90 @@ function json(body, status = 200) {
     status,
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
   });
+}
+
+/* ------------------------------------------------------------- TURN relay --- */
+
+// Cloudflare Realtime TURN credentials are short-lived (48 hours maximum). The
+// TURN key stays in Worker secrets; only the generated username/credential goes
+// to the browser. TURN_ICE_SERVERS can also hold a JSON array for a self-hosted
+// coturn deployment. STUN is always included so a room still works when TURN is
+// not configured.
+const TURN_STUN = [
+  { urls: "stun:stun.cloudflare.com:3478" },
+  { urls: "stun:stun.l.google.com:19302" }
+];
+let turnCache = null;
+
+function normalizeIceServers(value) {
+  const list = Array.isArray(value) ? value : (value && Array.isArray(value.iceServers) ? value.iceServers : []);
+  return list.filter(entry => entry && (typeof entry === "string" || Array.isArray(entry.urls) || typeof entry.urls === "string"))
+    .map(entry => typeof entry === "string" ? { urls: entry } : {
+      urls: entry.urls,
+      ...(entry.username ? { username: String(entry.username) } : {}),
+      ...(entry.credential ? { credential: String(entry.credential) } : {})
+    });
+}
+
+async function turnServers(env) {
+  if (turnCache && turnCache.until > Date.now()) return turnCache.servers;
+  const configured = (() => {
+    if (env.TURN_ICE_SERVERS) {
+      try { return normalizeIceServers(JSON.parse(env.TURN_ICE_SERVERS)); } catch { return []; }
+    }
+    if (env.TURN_URL) {
+      return [{ urls: env.TURN_URL, username: env.TURN_USERNAME || "", credential: env.TURN_CREDENTIAL || "" }];
+    }
+    return [];
+  })();
+  const servers = [...TURN_STUN, ...configured];
+  let until = Date.now() + 60 * 1000;
+  if (env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN) {
+    try {
+      const response = await fetch(
+        "https://rtc.live.cloudflare.com/v1/turn/keys/" + encodeURIComponent(env.TURN_KEY_ID) + "/credentials/generate-ice-servers",
+        {
+          method: "POST",
+          headers: { authorization: "Bearer " + env.TURN_KEY_API_TOKEN, "content-type": "application/json" },
+          body: JSON.stringify({ ttl: 7200 }),
+          signal: AbortSignal.timeout(4500)
+        }
+      );
+      if (response.ok) {
+        const generated = normalizeIceServers(await response.json());
+        // Port 53 is blocked by Chrome and many ISPs; do not advertise it.
+        const usable = generated.filter(entry => !JSON.stringify(entry.urls).includes(":53"));
+        if (usable.length) {
+          servers.push(...usable);
+          // Refresh a little before the two-hour credential expires.
+          until = Date.now() + 90 * 60 * 1000;
+        }
+      } else {
+        console.warn("TURN credential request failed", response.status);
+      }
+    } catch (error) {
+      console.warn("TURN credential request failed", String(error));
+    }
+  }
+  turnCache = { servers, until };
+  return servers;
+}
+
+async function turnResponse(request, env) {
+  const servers = await turnServers(env);
+  const headers = new Headers({
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff"
+  });
+  const origin = request.headers.get("Origin");
+  if (origin && isAllowedOrigin(origin, env)) {
+    headers.set("access-control-allow-origin", origin);
+    headers.set("vary", "Origin");
+  }
+  const hasRelay = servers.some(entry => (Array.isArray(entry.urls) ? entry.urls : [entry.urls])
+    .some(url => typeof url === "string" && /^turns?:/i.test(url)));
+  return new Response(JSON.stringify({ iceServers: servers, relay: hasRelay }), { status: 200, headers });
 }
 
 function mimeFor(file, fallback = "application/octet-stream") {
@@ -2420,6 +2522,28 @@ export default {
       const denied = denyOrigin(request, env);
       if (denied) return denied;
       return env.WISP_RELAY.get(env.WISP_RELAY.idFromName("seuss")).fetch(request);
+    }
+    if (pathname === "/calls/turn") {
+      const denied = denyOrigin(request, env);
+      if (denied) return denied;
+      if (request.method === "OPTIONS") return preflight(request);
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return new Response("Method not allowed\n", { status: 405, headers: { Allow: "GET, HEAD, OPTIONS" } });
+      }
+      const turnToken = bearerToken(request) || new URL(request.url).searchParams.get("token") || "";
+      if (!turnToken) return textError(401, "Sign in to Seuss Calls before requesting relay credentials.");
+      // Sessions live in the same Durable Object instance that serves
+      // /calls/ws; looking in a different name always reports 401.
+      const stub = env.CALLS.get(env.CALLS.idFromName("global"));
+      let authorized = false;
+      try {
+        const check = await stub.fetch("https://calls/session?token=" + encodeURIComponent(turnToken));
+        authorized = check.ok && (await check.json()).ok === true;
+      } catch {
+        authorized = false;
+      }
+      if (!authorized) return textError(401, "The Seuss Calls session has expired. Reconnect and try again.");
+      return turnResponse(request, env);
     }
     if (pathname === "/calls/ws") {
       if ((request.headers.get("Upgrade") || "").toLowerCase() !== "websocket") {

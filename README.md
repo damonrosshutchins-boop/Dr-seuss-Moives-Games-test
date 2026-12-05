@@ -252,6 +252,12 @@ password demotes the old admin the next time that account joins.
   when it is full, a new ban is refused rather than silently orphaned. Admins can
   unban from the member list.
 
+Clicking anywhere on a member row opens the same moderation menu as its `⋯`
+button, so a Head Dev or admin can mute, kick or ban from the profile itself.
+The row is keyboard-accessible (Enter or Space) and the menu names the account
+before the actions. Ranking controls stay in the server settings; the owner and
+Head Dev accounts remain protected from server-admin moderation.
+
 ### Servers
 
 Create a server from the `+` in the rail. It starts with `#general`,
@@ -328,7 +334,7 @@ way (80,000 iterations), and the server stores only the hashes.
   so restarting `server.mjs` clears local accounts and bans; the Durable Object is
   the persistent copy.
 - Voice is WebRTC between the people in the channel (up to 8), with microphone
-  audio plus an optional camera. The browser asks for a microphone on join; if
+  audio plus an optional camera or screen share. The browser asks for a microphone on join; if
   permission is refused you join muted and can allow the microphone later. The
   camera is off until the camera button is pressed, so joining never asks for
   camera access. On Chromebooks (ChromeOS) the camera request prefers the
@@ -340,6 +346,16 @@ way (80,000 iterations), and the server stores only the hashes.
   its labelled device, then by any other enumerated device, and refuses a
   stream it cannot prove is a different camera, so it still works when the
   browser ignores `facingMode`. Seuss Calls does not record audio or video.
+  The 🖥️ button shares the current tab, window or screen through the same video
+  sender as the camera, so enabling one replaces the other without renegotiating.
+  The sharing tab's browser chrome owns the stop-sharing control; the button and
+  the member's 🖥️ badge also show who is sharing. Headphones (🎧) deafen locally
+  and mute the microphone; unmuting also undeafens. Both controls are also in the
+  minimised dock.
+- The composer's 🗳️ button posts a poll in the current text channel: a question
+  and 2–6 options. One vote per account; clicking your choice again removes the
+  vote. Results are live for everyone, survive reloads with the message history,
+  and the poll is removed with its message. Polls are text-channel only.
 - Hover a message and press ＋ to add one of twelve reactions; counts and your
   own highlight update for everyone, and reactions are stored with the history.
 - The composer's 🖼️ button attaches a PNG, JPG or WebP image. Large images are
@@ -370,6 +386,19 @@ way (80,000 iterations), and the server stores only the hashes.
 - Production needs the Worker deployed: the Pages workflow does it on push when
   `CLOUDFLARE_API_TOKEN` is set, and `npx wrangler deploy` in `cloudflare/arcade/`
   adds the `/calls/ws` route and its v4 Durable Object migration.
+- `/calls/turn` on the Worker mints short-lived Cloudflare Realtime TURN
+  credentials; the browser never sees the TURN key. It requires a signed-in
+  Calls session, so an anonymous request cannot spend relay quota. Create a TURN key under
+  **Cloudflare Dashboard → Realtime → TURN**, then set the two Worker secrets
+  (`npx wrangler secret put TURN_KEY_ID` and `npx wrangler secret put
+  TURN_KEY_API_TOKEN`). The same names work in `server.mjs`'s environment for a
+  local test. The Worker caches credentials for 90 minutes and always includes
+  STUN. If the key is absent, the room falls back to STUN only and the original
+  "TURN relay may be needed" message still applies on restrictive networks.
+  For a self-hosted coturn or another provider, set `TURN_ICE_SERVERS` to a JSON
+  array of ICE-server objects (or `TURN_URL`, `TURN_USERNAME` and
+  `TURN_CREDENTIAL`) instead of the Cloudflare key; the endpoint validates and
+  serves those entries. Never put TURN credentials in `calls.js`.
 
 ## Compatibility
 

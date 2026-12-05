@@ -148,6 +148,8 @@ jobs:
             fi
           }
           check /health 200
+          # The TURN credential endpoint is session-protected; 401 proves it exists.
+          check /calls/turn 401
           # Both websocket routes answer 426 to a plain GET when they exist.
           check /calls/ws 426
           check /wisp/ 426

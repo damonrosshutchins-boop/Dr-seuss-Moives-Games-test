@@ -59,6 +59,48 @@ app.get("/speedtest",(req,res)=>{
 });
 app.get("/health",(req,res)=>res.json({ok:true,service:"seuss-cinema-scramjet-wisp",restricted:false,coep:"credentialless",relayOriginPolicy:"any-public-host",privateRanges:"blocked",search:true}));
 
+// Keep the local voice path identical to the Worker: mint the same Cloudflare
+// Realtime TURN credentials, or return STUN-only when no relay is configured.
+let localTurnCache=null;
+function localIceList(value){
+ const list=Array.isArray(value)?value:(value&&Array.isArray(value.iceServers)?value.iceServers:[]);
+ return list.filter(entry=>entry&&entry.urls).map(entry=>({urls:entry.urls,...(entry.username?{username:String(entry.username)}:{}),...(entry.credential?{credential:String(entry.credential)}:{})}));
+}
+async function localTurnServers(){
+ if(localTurnCache&&localTurnCache.until>Date.now())return localTurnCache.servers;
+ const servers=[{urls:"stun:stun.cloudflare.com:3478"},{urls:"stun:stun.l.google.com:19302"}];
+ let until=Date.now()+60000;
+ const keyId=process.env.TURN_KEY_ID;const token=process.env.TURN_KEY_API_TOKEN;
+ if(keyId&&token){
+  try{
+   const response=await fetch("https://rtc.live.cloudflare.com/v1/turn/keys/"+encodeURIComponent(keyId)+"/credentials/generate-ice-servers",{
+    method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},
+    body:JSON.stringify({ttl:7200}),signal:AbortSignal.timeout(4500)
+   });
+   if(response.ok){
+    const generated=localIceList(await response.json());
+    const usable=generated.filter(entry=>!JSON.stringify(entry.urls).includes(":53"));
+    if(usable.length){servers.push(...usable);until=Date.now()+90*60*1000;}
+   }else console.warn("TURN credential request failed",response.status);
+  }catch(error){console.warn("TURN credential request failed",String(error));}
+ }
+ if(process.env.TURN_ICE_SERVERS){try{servers.push(...localIceList(JSON.parse(process.env.TURN_ICE_SERVERS)));}catch{}}
+ else if(process.env.TURN_URL)servers.push({urls:process.env.TURN_URL,username:process.env.TURN_USERNAME||"",credential:process.env.TURN_CREDENTIAL||""});
+ localTurnCache={servers,until};return servers;
+}
+app.get("/calls/turn",async(req,res)=>{
+ res.setHeader("Cache-Control","private, no-store");
+ res.setHeader("X-Content-Type-Options","nosniff");
+ const origin=req.headers.origin;
+ if(origin&&allowedOrigin.has(origin))res.setHeader("Access-Control-Allow-Origin",origin);
+ const match=/^Bearer\s+(.+)$/i.exec(req.headers.authorization||"");
+ const token=(match?match[1].trim():"")||String(req.query.token||"");
+ if(!token||!callsRoom.hasSession(token)){res.status(401).json({error:"Sign in to Seuss Calls before requesting relay credentials."});return;}
+ const servers=await localTurnServers();
+ const relay=servers.some(entry=>(Array.isArray(entry.urls)?entry.urls:[entry.urls]).some(url=>typeof url==="string"&&/^turns?:/i.test(url)));
+ res.json({iceServers:servers,relay});
+});
+
 // Two pinned, path-restricted approved game resource routes. This is NOT a
 // general-purpose HTTP proxy: client-supplied hostnames, URLs and redirects
 // are never accepted. The Render connection is reused without adding domains

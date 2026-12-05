@@ -36,7 +36,17 @@
   const PASSWORD_MAX = 64;
   const VOICE_LIMIT = 8;
   const WORKER_ROOM = "wss://seuss-arcade-relay.damonrosshutchins.workers.dev/calls/ws";
-  const RTC_CONFIG = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+  const WORKER_ORIGIN = "https://seuss-arcade-relay.damonrosshutchins.workers.dev";
+  const STUN_ONLY = { iceServers: [
+    { urls: "stun:stun.cloudflare.com:3478" },
+    { urls: "stun:stun.l.google.com:19302" }
+  ] };
+  let RTC_CONFIG = STUN_ONLY;
+  let rtcConfigAt = 0;
+  let rtcConfigRequest = null;
+  const POLL_QUESTION_MAX = 120;
+  const POLL_OPTION_MAX = 60;
+  const POLL_OPTIONS_MAX = 6;
   const LOBBY_CHANNELS = [
     { id: "global", name: "global", kind: "text", topic: "Everyone in the server sees this channel." },
     { id: "announcements", name: "announcements", kind: "announcements", topic: "Server updates from admins." },
@@ -111,6 +121,15 @@
     imagePreviewImg: $("callsImagePreviewImg"),
     imagePreviewMeta: $("callsImagePreviewMeta"),
     imageRemove: $("callsImageRemove"),
+    pollButton: $("callsPollButton"),
+    pollDialog: $("callsPollDialog"),
+    pollClose: $("callsPollClose"),
+    pollForm: $("callsPollForm"),
+    pollQuestion: $("callsPollQuestion"),
+    pollOptions: $("callsPollOptions"),
+    pollAddOption: $("callsPollAddOption"),
+    pollError: $("callsPollError"),
+    pollSubmit: $("callsPollSubmit"),
     emojiButton: $("callsEmojiButton"),
     announceDot: $("callsAnnounceDot"),
     announcements: $("callsAnnouncements"),
@@ -126,6 +145,7 @@
     mic: $("callsMic"),
     camera: $("callsCamera"),
     cameraFlip: $("callsCameraFlip"),
+    screenShare: $("callsScreenShare"),
     deafen: $("callsDeafen"),
     members: $("callsMembers"),
     membersToggle: $("callsMembersToggle"),
@@ -143,6 +163,8 @@
     miniMic: $("callsMiniMic"),
     miniCamera: $("callsMiniCamera"),
     miniCameraFlip: $("callsMiniCameraFlip"),
+    miniScreenShare: $("callsMiniScreenShare"),
+    miniDeafen: $("callsMiniDeafen"),
     miniLeave: $("callsMiniLeave"),
     miniClose: $("callsMiniClose"),
     expand: $("callsExpand"),
@@ -225,6 +247,10 @@
       cameraStream: null,
       cameraFacing: "user",
       cameraCount: 0,
+      screenOn: false,
+      screenPending: false,
+      screenRequest: 0,
+      screenStream: null,
       peers: new Map(),
       queues: new Map(),
       audio: new Map(),
@@ -797,6 +823,71 @@
     return (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/calls/ws";
   }
 
+  function turnUrl() {
+    const local = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname);
+    if (!local) return WORKER_ORIGIN + "/calls/turn";
+    return (location.protocol === "https:" ? "https://" : "http://") + location.host + "/calls/turn";
+  }
+
+  function iceUrlList(value) {
+    const list = Array.isArray(value) ? value : [value];
+    return list.filter(url => typeof url === "string" && /^(stun|turn|turns):[a-z0-9.:[\]-]+(?:\?transport=(?:udp|tcp))?$/i.test(url));
+  }
+
+  function validIceServers(value) {
+    if (!Array.isArray(value)) return [];
+    const checked = [];
+    for (const entry of value.slice(0, 8)) {
+      if (!entry || typeof entry !== "object") continue;
+      const urls = iceUrlList(entry.urls);
+      if (!urls.length) continue;
+      const server = { urls };
+      if (typeof entry.username === "string" && entry.username) server.username = entry.username.slice(0, 256);
+      if (typeof entry.credential === "string" && entry.credential) server.credential = entry.credential.slice(0, 512);
+      checked.push(server);
+    }
+    return checked;
+  }
+
+  function hasTurnRelay() {
+    return RTC_CONFIG.iceServers.some(server => iceUrlList(server.urls).some(url => /^turns?:/i.test(url)));
+  }
+
+  // TURN credentials are minted by the Worker (Cloudflare Realtime TURN, or a
+  // configured static relay). A network that blocks direct UDP cannot carry a
+  // voice call with STUN alone, so fetch them before the first offer. Keep the
+  // request bounded: joining the call matters more than waiting on a slow API.
+  async function refreshIceServers(force) {
+    if (!force && rtcConfigAt && Date.now() - rtcConfigAt < 15 * 60 * 1000) return RTC_CONFIG;
+    if (rtcConfigRequest) return rtcConfigRequest;
+    rtcConfigRequest = (async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      try {
+        const response = await fetch(turnUrl(), {
+          cache: "no-store",
+          headers: state.token ? { authorization: "Bearer " + state.token } : {},
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error("relay service unavailable");
+        const data = await response.json();
+        const servers = validIceServers(data && data.iceServers);
+        if (servers.length) RTC_CONFIG = { iceServers: servers };
+        rtcConfigAt = Date.now();
+      } catch {
+        // STUN still works on most networks; the join path reports the relay
+        // limitation only if ICE actually fails.
+        RTC_CONFIG = STUN_ONLY;
+        rtcConfigAt = Date.now();
+      } finally {
+        clearTimeout(timer);
+        rtcConfigRequest = null;
+      }
+      return RTC_CONFIG;
+    })();
+    return rtcConfigRequest;
+  }
+
   function send(message) {
     if (!state.socket || state.socket.readyState !== 1) return false;
     try {
@@ -1070,9 +1161,10 @@
           // Re-assert a local self-mute after a reconnect; the fresh server
           // member starts unmuted even though the mic track is still disabled.
           if (state.voice.muted) send({ t: "mute", muted: true });
-          if (state.voice.cameraOn) send({ t: "camera", on: true });
+          if (state.voice.screenOn) send({ t: "camera", on: true, screen: true });
+          else if (state.voice.cameraOn) send({ t: "camera", on: true, screen: false });
           if (state.voice.stream) applyLocalTrack();
-          if (state.voice.cameraStream) applyLocalCameraTrack();
+          if (state.voice.cameraStream) applyLocalVideoTrack();
         }
         break;
       }
@@ -1145,6 +1237,14 @@
         updateReactionRow({ id: String(data.id || ""), reactions }, channel);
         break;
       }
+      case "pollUpdated": {
+        const channel = String(data.channel || "");
+        const history = state.histories[channel];
+        const message = Array.isArray(history) ? history.find(item => item.id === data.id) : null;
+        if (message) message.poll = data.poll;
+        if (channel === state.view) applyPollUpdate({ id: data.id, poll: data.poll }, channel);
+        break;
+      }
       case "messageEdit": {
         const channel = String(data.channel || "");
         const history = state.histories[channel];
@@ -1180,6 +1280,7 @@
           message.mention = "";
           message.mentions = [];
           message.reactions = [];
+          message.poll = null;
           message.editedAt = 0;
         }
         applyDeletedMessage(message || { id: data.id, deletedBy }, channel);
@@ -1972,7 +2073,7 @@
       });
       win.document.addEventListener("click", event => {
         if (els.modMenu.classList.contains("hidden")) return;
-        if (els.modMenu.contains(event.target) || (event.target && event.target.closest && event.target.closest(".calls-member-menu"))) return;
+        if (els.modMenu.contains(event.target) || (event.target && event.target.closest && event.target.closest(".calls-member-menu, .calls-member-clickable"))) return;
         closeModMenu();
       });
       win.addEventListener("resize", () => {
@@ -2424,6 +2525,7 @@
     els.announceView.hidden = kind !== "announcements";
     els.voiceView.hidden = kind !== "voice";
     els.viewIcon.textContent = kind === "voice" ? "🔊" : kind === "announcements" ? "📢" : "#";
+    if (els.pollButton) els.pollButton.hidden = kind !== "text";
     els.viewTitle.textContent = channel ? channel.name : "global";
     els.viewTopic.textContent = kind === "voice"
       ? "Voice channel — " + (state.voice.on ? "you are connected" : "join to talk")
@@ -2462,6 +2564,11 @@
     for (const user of users) els.memberList.append(memberRow(user));
   }
 
+  function canModerateUser(user) {
+    return Boolean(isAdmin() && state.me && user.id !== state.me.id &&
+      user.role !== "owner" && !user.superadmin && !user.headDev);
+  }
+
   function memberRow(user) {
     const item = document.createElement("li");
     item.className = "calls-member";
@@ -2490,10 +2597,24 @@
     if (user.headDev) badges.append(roleBadge("headdev"));
     else if (user.role === "admin" || user.role === "owner") badges.append(roleBadge(user.role));
     if (user.voice) badges.append(badge("voice", "In voice"));
+    if (user.screen && user.voice) badges.append(badge("screen", "Sharing screen"));
     if (user.camera && user.voice) badges.append(badge("camera", "Camera on"));
     if (user.muted && user.voice) badges.append(badge("muted", "Muted"));
     if (user.timeoutUntil > Date.now()) badges.append(badge("timeout", "Muted by an admin"));
-    if (isAdmin() && state.me && user.id !== state.me.id && user.role !== "owner" && !user.superadmin && !user.headDev) {
+    const manageable = canModerateUser(user);
+    if (manageable) {
+      item.classList.add("calls-member-clickable");
+      item.tabIndex = 0;
+      item.title = "Open moderation for " + user.name;
+      item.addEventListener("click", event => {
+        if (event.target.closest("button")) return;
+        openModMenu(user, item);
+      });
+      item.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        openModMenu(user, item);
+      });
       const menu = document.createElement("button");
       menu.type = "button";
       menu.className = "calls-member-menu";
@@ -2541,7 +2662,7 @@
     span.className = "calls-badge calls-badge-" + kind;
     span.title = label;
     span.setAttribute("aria-label", label);
-    span.textContent = kind === "muted" ? "🔇" : kind === "timeout" ? "⏳" : kind === "camera" ? "📷" : "🔊";
+    span.textContent = kind === "muted" ? "🔇" : kind === "timeout" ? "⏳" : kind === "screen" ? "🖥️" : kind === "camera" ? "📷" : "🔊";
     return span;
   }
 
@@ -2609,6 +2730,13 @@
         camera.title = "Camera on";
         row.append(camera);
       }
+      if (user.screen) {
+        const sharing = document.createElement("span");
+        sharing.className = "calls-voice-user-flag";
+        sharing.textContent = "🖥️";
+        sharing.title = "Sharing screen";
+        row.append(sharing);
+      }
       els.voiceUsers.append(row);
     }
   }
@@ -2626,6 +2754,15 @@
     els.camera.setAttribute("aria-pressed", String(state.voice.cameraOn));
     els.camera.textContent = state.voice.cameraOn ? "📹" : "📷";
     els.camera.title = state.voice.cameraOn ? "Turn off camera" : "Turn on camera";
+    if (els.screenShare) {
+      els.screenShare.classList.toggle("active", state.voice.screenOn);
+      els.screenShare.setAttribute("aria-pressed", String(state.voice.screenOn));
+      els.screenShare.textContent = state.voice.screenOn ? "🛑" : "🖥️";
+      els.screenShare.title = state.voice.screenPending
+        ? "Choose a screen to share…"
+        : state.voice.screenOn ? "Stop sharing your screen" : "Share your screen";
+      els.screenShare.setAttribute("aria-busy", String(state.voice.screenPending));
+    }
     els.deafen.classList.toggle("active", state.voice.deafened);
     els.deafen.setAttribute("aria-pressed", String(state.voice.deafened));
     els.deafen.textContent = state.voice.deafened ? "🔇" : "🎧";
@@ -2674,7 +2811,7 @@
     for (const user of inVoice) {
       const self = Boolean(state.me && user.id === state.me.id);
       const stream = self
-        ? (state.voice.cameraOn ? state.voice.cameraStream : null)
+        ? (state.voice.screenOn ? state.voice.screenStream : state.voice.cameraOn ? state.voice.cameraStream : null)
         : (user.camera ? state.voice.videoStreams.get(user.id) : null);
       const hasVideo = Boolean(stream && stream.getVideoTracks().some(track => track.readyState === "live"));
       const tile = document.createElement("div");
@@ -2683,8 +2820,10 @@
       const meta = document.createElement("small");
       if (!state.connected) meta.textContent = "Offline";
       else if (user.muted) meta.textContent = "Muted";
-      else if (self) meta.textContent = state.voice.cameraOn ? "Camera on" : state.voice.stream ? "Microphone live" : "Listening";
+      else if (self) meta.textContent = state.voice.screenOn ? "Sharing your screen" : state.voice.cameraOn ? "Camera on" : state.voice.stream ? "Microphone live" : "Listening";
+      else if (user.screen && hasVideo) meta.textContent = "Screen sharing";
       else if (hasVideo) meta.textContent = "Camera on";
+      else if (user.screen) meta.textContent = "Screen connecting…";
       else if (user.camera) meta.textContent = "Camera connecting…";
       else if (state.voice.peers.has(user.id)) {
         const pcState = state.voice.peers.get(user.id).connectionState;
@@ -2694,7 +2833,7 @@
       }
       if (hasVideo) {
         const video = videoForTile(user.id, stream);
-        video.setAttribute("aria-label", user.name + (self ? " (your camera)" : "'s camera"));
+        video.setAttribute("aria-label", user.name + (user.screen ? (self ? " (your screen)" : "'s screen") : (self ? " (your camera)" : "'s camera")));
         seenVideos.add(user.id);
         const caption = document.createElement("span");
         caption.className = "calls-tile-caption";
@@ -2748,7 +2887,7 @@
   }
 
   function appendMessage(message, quiet) {
-    if (!message || typeof message.text !== "string") return;
+    if (!message || (typeof message.text !== "string" && !message.poll)) return;
     const time = Number(message.ts) || Date.now();
     const compact = state.lastGroup && state.lastGroup.from === message.from && time - state.lastGroup.ts < 5 * 60 * 1000;
     state.lastGroup = { from: message.from, ts: time };
@@ -2792,6 +2931,9 @@
     } else {
       text.textContent = message.text;
     }
+    // A poll carries its question in the poll card; the message copy would
+    // otherwise show the same question twice.
+    if (message.poll) text.hidden = true;
     if (compact) {
       const stamp = document.createElement("time");
       stamp.className = "calls-msg-hover-time";
@@ -2800,6 +2942,10 @@
       row.append(stamp);
     }
     row.append(text);
+    if (!deleted && message.poll) {
+      const poll = pollNode(message, message.channel || state.view);
+      if (poll) row.append(poll);
+    }
     if (!deleted) addMessageMedia(row, message, message.channel || state.view);
     if (!deleted) {
       const reactions = document.createElement("div");
@@ -2826,7 +2972,7 @@
       });
       actions.append(add);
       const mine = isMine(message);
-      if (mine && !isTimedOut()) {
+      if (mine && !isTimedOut() && !message.poll) {
         actions.append(messageAction("calls-msg-action", "✎", "Edit message", button => {
           openMessageEditor(message, message.channel || state.view, button);
         }));
@@ -2849,6 +2995,89 @@
   let reactionPicker = null;
   let pickerCleanup = null;
   let pickerAnchor = null;
+
+  function pollNode(message, channel) {
+    const poll = message && message.poll;
+    if (!poll || !Array.isArray(poll.options) || poll.options.length < 2) return null;
+    const box = document.createElement("section");
+    box.className = "calls-poll" + (poll.closed ? " calls-poll-closed" : "");
+    box.dataset.pollId = message.id || "";
+    const head = document.createElement("div");
+    head.className = "calls-poll-head";
+    const title = document.createElement("b");
+    title.textContent = "Poll";
+    const countOf = option => Number.isFinite(Number(option.count))
+      ? Number(option.count)
+      : (Array.isArray(option.votes) ? option.votes.length : 0);
+    const total = poll.options.reduce((sum, option) => sum + countOf(option), 0);
+    const meta = document.createElement("small");
+    meta.textContent = total === 1 ? "1 vote" : total + " votes";
+    head.append(title, meta);
+    box.append(head);
+    if (poll.question) {
+      const question = document.createElement("p");
+      question.className = "calls-poll-question";
+      question.textContent = poll.question;
+      box.append(question);
+    }
+    const list = document.createElement("div");
+    list.className = "calls-poll-options";
+    const myKey = state.me && state.me.key;
+    for (const option of poll.options) {
+      const votes = Array.isArray(option.votes) ? option.votes : [];
+      const countValue = countOf(option);
+      const selected = option.voted === true || Boolean(myKey && votes.includes(myKey));
+      const choice = document.createElement("button");
+      choice.type = "button";
+      choice.className = "calls-poll-option" + (selected ? " selected" : "");
+      choice.disabled = !state.connected || poll.closed;
+      choice.setAttribute("aria-pressed", String(selected));
+      const fill = document.createElement("span");
+      fill.className = "calls-poll-fill";
+      fill.style.width = total ? Math.round(countValue / total * 100) + "%" : "0%";
+      const text = document.createElement("span");
+      text.className = "calls-poll-text";
+      text.textContent = option.text;
+      const count = document.createElement("span");
+      count.className = "calls-poll-count";
+      count.textContent = String(countValue);
+      choice.append(fill, text, count);
+      choice.title = countValue + (countValue === 1 ? " vote" : " votes") + (selected ? " — click to remove your vote" : " — click to vote");
+      choice.addEventListener("click", () => {
+        if (!state.connected) {
+          notify("Reconnect to vote in this poll.", true);
+          return;
+        }
+        if (send({ t: "vote", id: message.id, channel, option: option.id })) {
+          choice.disabled = true;
+          // If the server rejects the vote (mute or rate limit) there is no
+          // pollUpdated frame; unlock the choice again instead of leaving the
+          // card permanently unclickable.
+          setTimeout(() => {
+            if (choice.isConnected && !poll.closed && state.connected) choice.disabled = false;
+          }, 1000);
+        } else {
+          notify("The chat connection dropped. Reconnecting…", true);
+        }
+      });
+      list.append(choice);
+    }
+    box.append(list);
+    return box;
+  }
+
+  function applyPollUpdate(data, channel) {
+    if (!data || channel !== state.view) return;
+    const row = findMessageRow(String(data.id || ""));
+    if (!row) return;
+    const old = row.querySelector(".calls-poll");
+    const next = pollNode({ id: data.id, poll: data.poll }, channel);
+    if (old && next) old.replaceWith(next);
+    else if (!old && next) {
+      const text = row.querySelector("p");
+      if (text) text.after(next);
+    }
+  }
 
   function closeReactionPicker(restoreFocus) {
     if (reactionPicker) reactionPicker.remove();
@@ -3087,7 +3316,7 @@
     row.classList.remove("calls-msg-mentioned", "calls-msg-controls");
     delete row.dataset.mention;
     for (const marker of row.querySelectorAll(".calls-msg-edited")) marker.remove();
-    for (const node of row.querySelectorAll(".calls-msg-actions, .calls-reactions, .calls-msg-media")) node.remove();
+    for (const node of row.querySelectorAll(".calls-msg-actions, .calls-reactions, .calls-msg-media, .calls-poll")) node.remove();
     const text = row.querySelector("p");
     if (text) {
       text.hidden = false;
@@ -3294,7 +3523,10 @@
       parts.push(state.retry >= 3 ? "Offline" : "Reconnecting…");
     } else if (state.voice.on) {
       parts.push(inVoice === 1 ? "1 in voice" : inVoice + " in voice");
-      parts.push(state.voice.muted ? "muted" : state.voice.stream ? "mic live" : "listening");
+      if (state.voice.screenOn) parts.push("sharing screen");
+      else if (state.voice.cameraOn) parts.push("camera on");
+      else parts.push(state.voice.stream ? "mic live" : "listening");
+      if (state.voice.muted) parts.push("muted");
     } else if (isTimedOut()) {
       parts.push("Muted by an admin");
     } else {
@@ -3311,6 +3543,20 @@
     els.miniCamera.textContent = state.voice.cameraOn ? "📹" : "📷";
     els.miniCamera.setAttribute("aria-pressed", String(state.voice.cameraOn));
     els.miniCamera.title = state.voice.cameraOn ? "Turn off camera" : "Turn on camera";
+    if (els.miniScreenShare) {
+      els.miniScreenShare.hidden = !state.voice.on;
+      els.miniScreenShare.classList.toggle("active", state.voice.screenOn);
+      els.miniScreenShare.setAttribute("aria-pressed", String(state.voice.screenOn));
+      els.miniScreenShare.textContent = state.voice.screenOn ? "🛑" : "🖥️";
+      els.miniScreenShare.title = state.voice.screenOn ? "Stop sharing your screen" : "Share your screen";
+    }
+    if (els.miniDeafen) {
+      els.miniDeafen.hidden = !state.voice.on;
+      els.miniDeafen.classList.toggle("active", state.voice.deafened);
+      els.miniDeafen.setAttribute("aria-pressed", String(state.voice.deafened));
+      els.miniDeafen.textContent = state.voice.deafened ? "🔇" : "🎧";
+      els.miniDeafen.title = state.voice.deafened ? "Undeafen" : "Deafen";
+    }
     els.miniLeave.hidden = !state.voice.on;
     updateCameraFlip();
     els.mini.querySelector(".calls-mini-dot").dataset.state = !state.connected ? "off" : state.voice.on ? "voice" : "ok";
@@ -3319,10 +3565,22 @@
   /* ------------------------------------------------------------ moderation */
   function openModMenu(user, anchor) {
     els.modMenu.replaceChildren();
+    const profile = document.createElement("div");
+    profile.className = "calls-mod-profile";
+    const avatar = document.createElement("span");
+    avatar.className = "calls-avatar calls-avatar-sm";
+    applyAvatar(avatar, displayNameFor(user), user.avatar, user.color);
+    const copy = document.createElement("span");
+    const label = document.createElement("b");
+    label.textContent = displayNameFor(user);
+    const account = document.createElement("small");
+    account.textContent = "@" + user.name + (user.status ? " · " + user.status : "");
+    copy.append(label, account);
+    profile.append(avatar, copy);
     const title = document.createElement("p");
     title.className = "calls-mod-title";
-    title.textContent = "Moderate " + user.name;
-    els.modMenu.append(title);
+    title.textContent = "Moderate";
+    els.modMenu.append(profile, title);
     const add = (label, action, danger) => {
       const button = document.createElement("button");
       button.type = "button";
@@ -3343,9 +3601,9 @@
     els.modMenu.classList.remove("hidden");
     const rect = anchor.getBoundingClientRect();
     const ownerWindow = els.modMenu.ownerDocument.defaultView || window;
-    const width = 190;
+    const width = 210;
     els.modMenu.style.left = Math.max(8, Math.min(rect.left - width + rect.width, ownerWindow.innerWidth - width - 8)) + "px";
-    els.modMenu.style.top = Math.min(rect.bottom + 4, ownerWindow.innerHeight - 180) + "px";
+    els.modMenu.style.top = Math.min(rect.bottom + 4, Math.max(8, ownerWindow.innerHeight - 300)) + "px";
   }
 
   function closeModMenu() {
@@ -3436,7 +3694,9 @@
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") state.voice.retried.delete(id);
       if (pc.connectionState === "failed") {
-        notify("Voice connection failed. A TURN relay may be needed on this network.", true);
+        notify(hasTurnRelay()
+          ? "Voice connection lost. Retrying through the relay…"
+          : "Voice connection failed. This network needs a TURN relay, but the room has none configured.", true);
         // A network change usually needs a brand-new peer; rebuild once.
         if (!state.voice.retried.has(id)) {
           state.voice.retried.add(id);
@@ -3460,8 +3720,8 @@
     const videoTransceiver = pc.addTransceiver("video", { direction: "sendrecv" });
     const track = state.voice.stream && state.voice.stream.getAudioTracks()[0];
     if (track) audioTransceiver.sender.replaceTrack(track).catch(() => {});
-    const cameraTrack = state.voice.cameraStream && state.voice.cameraStream.getVideoTracks()[0];
-    if (cameraTrack) videoTransceiver.sender.replaceTrack(cameraTrack).catch(() => {});
+    const videoTrack = localVideoTrack();
+    if (videoTrack) videoTransceiver.sender.replaceTrack(videoTrack).catch(() => {});
   }
 
   function addAnswerMedia(pc) {
@@ -3475,7 +3735,7 @@
       transceiver.direction = "sendrecv";
       const track = kind === "audio"
         ? state.voice.stream && state.voice.stream.getAudioTracks()[0]
-        : state.voice.cameraStream && state.voice.cameraStream.getVideoTracks()[0];
+        : localVideoTrack();
       transceiver.sender.replaceTrack(track || null).catch(() => {});
     }
   }
@@ -3744,7 +4004,7 @@
       state.voice.cameraStream = null;
       state.voice.cameraOn = false;
       state.voice.cameraSwitching = false;
-      applyLocalCameraTrack();
+      applyLocalVideoTrack();
       if (state.voice.on) send({ t: "camera", on: false });
       renderVoiceCard();
       renderVoiceStage();
@@ -3779,7 +4039,7 @@
       state.voice.cameraFacing = cameraFacingOf(track) || state.voice.cameraFacing;
       track.addEventListener("ended", cameraEnded(stream));
       state.voice.cameraOn = true;
-      applyLocalCameraTrack();
+      applyLocalVideoTrack();
       refreshCameraCount();
       return true;
     } finally {
@@ -3787,8 +4047,15 @@
     }
   }
 
-  function applyLocalCameraTrack() {
-    const track = state.voice.cameraStream && state.voice.cameraStream.getVideoTracks()[0] || null;
+  function localVideoTrack() {
+    if (state.voice.screenOn && state.voice.screenStream) {
+      return state.voice.screenStream.getVideoTracks()[0] || null;
+    }
+    return state.voice.cameraStream && state.voice.cameraStream.getVideoTracks()[0] || null;
+  }
+
+  function applyLocalVideoTrack() {
+    const track = localVideoTrack();
     for (const pc of state.voice.peers.values()) {
       const transceiver = pc.getTransceivers().find(item => item.receiver && item.receiver.track && item.receiver.track.kind === "video");
       if (transceiver) transceiver.sender.replaceTrack(track).catch(() => {});
@@ -3803,8 +4070,111 @@
     state.voice.cameraStream = null;
     state.voice.cameraOn = false;
     if (stream) for (const track of stream.getTracks()) track.stop();
-    applyLocalCameraTrack();
+    applyLocalVideoTrack();
     if (announce !== false && state.voice.on) send({ t: "camera", on: false });
+    renderVoiceCard();
+    renderVoiceStage();
+    updateMini();
+  }
+
+  function screenMedia() {
+    try {
+      const view = overlay.ownerDocument && overlay.ownerDocument.defaultView;
+      if (view && view.navigator && view.navigator.mediaDevices && view.navigator.mediaDevices.getDisplayMedia) {
+        return view.navigator.mediaDevices;
+      }
+    } catch {
+      // Fall back to the opener's media stack.
+    }
+    return navigator.mediaDevices;
+  }
+
+  function screenEnded(stream) {
+    return () => {
+      if (state.voice.screenStream !== stream) return;
+      state.voice.screenStream = null;
+      state.voice.screenOn = false;
+      state.voice.screenPending = false;
+      state.voice.screenRequest += 1;
+      applyLocalVideoTrack();
+      if (state.voice.on) send({ t: "camera", on: false });
+      renderVoiceCard();
+      renderVoiceStage();
+      updateMini();
+    };
+  }
+
+  function stopScreenShare(announce) {
+    const stream = state.voice.screenStream;
+    state.voice.screenRequest += 1;
+    state.voice.screenPending = false;
+    state.voice.screenStream = null;
+    state.voice.screenOn = false;
+    if (stream) for (const track of stream.getTracks()) track.stop();
+    applyLocalVideoTrack();
+    if (announce !== false && state.voice.on) send({ t: "camera", on: false });
+    renderVoiceCard();
+    renderVoiceStage();
+    updateMini();
+  }
+
+  async function startScreenShare() {
+    if (!state.voice.on) {
+      notify("Join the voice channel before sharing your screen.", false);
+      return;
+    }
+    if (state.voice.screenOn) {
+      stopScreenShare(true);
+      return;
+    }
+    if (state.voice.screenPending) return;
+    // A camera request that is still waiting on permission must not finish
+    // after the screen picker and replace the shared screen with the camera.
+    if (state.voice.cameraPending) {
+      state.voice.cameraRequest += 1;
+      state.voice.cameraPending = false;
+    }
+    const media = screenMedia();
+    if (!media || !media.getDisplayMedia) {
+      notify("Screen sharing is not available in this browser. Use Chrome, Edge or Firefox on a desktop.", true);
+      return;
+    }
+    const request = ++state.voice.screenRequest;
+    state.voice.screenPending = true;
+    renderVoiceCard();
+    updateMini();
+    let stream = null;
+    try {
+      stream = await media.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false });
+    } catch (error) {
+      if (request === state.voice.screenRequest) {
+        notify(error && error.name === "NotAllowedError"
+          ? "Screen sharing was cancelled or blocked by the browser."
+          : "The screen could not be shared. Check the browser's screen-sharing permission.", true);
+      }
+    } finally {
+      if (request === state.voice.screenRequest) state.voice.screenPending = false;
+    }
+    if (!stream) {
+      renderVoiceCard();
+      updateMini();
+      return;
+    }
+    const track = stream.getVideoTracks()[0];
+    if (!track || track.readyState !== "live" || request !== state.voice.screenRequest || !state.voice.on || !state.voice.want) {
+      for (const item of stream.getTracks()) item.stop();
+      renderVoiceCard();
+      updateMini();
+      return;
+    }
+    // One video m-line carries either the camera or the screen. Stopping the
+    // camera keeps both peers on the same transceiver and needs no renegotiation.
+    if (state.voice.cameraStream) stopCamera(false);
+    state.voice.screenStream = stream;
+    state.voice.screenOn = true;
+    track.addEventListener("ended", screenEnded(stream));
+    applyLocalVideoTrack();
+    send({ t: "camera", on: true, screen: true });
     renderVoiceCard();
     renderVoiceStage();
     updateMini();
@@ -3820,13 +4190,14 @@
       return;
     }
     if (state.voice.cameraPending) return;
+    if (state.voice.screenOn) stopScreenShare(true);
     const live = await enableCamera();
     if (!state.voice.on) return;
     if (!live) {
       notify("Camera unavailable — allow camera access in the browser, then try again.", true);
       return;
     }
-    send({ t: "camera", on: true });
+    send({ t: "camera", on: true, screen: false });
     renderVoiceCard();
     renderVoiceStage();
     updateMini();
@@ -3858,7 +4229,7 @@
       state.voice.cameraStream = stream;
       state.voice.cameraFacing = cameraFacingOf(track) || next;
       track.addEventListener("ended", cameraEnded(stream));
-      applyLocalCameraTrack();
+      applyLocalVideoTrack();
       if (previous) for (const item of previous.getTracks()) item.stop();
       renderVoiceStage();
       refreshCameraCount();
@@ -3879,9 +4250,14 @@
       return;
     }
     if (state.voice.on) return;
+    // Fetch TURN credentials before creating the first peer. A failure is not
+    // fatal: STUN still connects on the majority of home and office networks.
+    await refreshIceServers();
+    if (state.voice.on || !state.connected) return;
     state.voice.on = true;
     state.voice.want = true;
     state.voice.muted = false;
+    state.voice.deafened = false;
     state.voice.retried.clear();
     send({ t: "voice", on: true });
     renderVoiceCard();
@@ -3918,10 +4294,14 @@
     state.voice.on = false;
     state.voice.want = false;
     state.voice.muted = false;
+    state.voice.deafened = false;
     state.voice.cameraRequest += 1;
     state.voice.cameraPending = false;
     state.voice.cameraSwitching = false;
     state.voice.cameraOn = false;
+    state.voice.screenRequest += 1;
+    state.voice.screenPending = false;
+    state.voice.screenOn = false;
     // The next join starts on the selfie camera again, the Chromebook default.
     state.voice.cameraFacing = "user";
     state.voice.cameraCount = 0;
@@ -3934,6 +4314,10 @@
     if (state.voice.cameraStream) {
       for (const track of state.voice.cameraStream.getTracks()) track.stop();
       state.voice.cameraStream = null;
+    }
+    if (state.voice.screenStream) {
+      for (const track of state.voice.screenStream.getTracks()) track.stop();
+      state.voice.screenStream = null;
     }
     for (const video of state.voice.videos.values()) {
       video.srcObject = null;
@@ -4154,6 +4538,93 @@
     if (els.profileDialog) els.profileDialog.classList.add("hidden");
   }
 
+  function pollError(text) {
+    if (!els.pollError) return;
+    els.pollError.textContent = text || "";
+    els.pollError.hidden = !text;
+  }
+
+  function addPollOption(value) {
+    if (!els.pollOptions || els.pollOptions.children.length >= POLL_OPTIONS_MAX) return;
+    const row = document.createElement("div");
+    row.className = "calls-poll-option-field";
+    const input = document.createElement("input");
+    input.className = "calls-profile-input";
+    input.maxLength = POLL_OPTION_MAX;
+    input.placeholder = "Option " + (els.pollOptions.children.length + 1);
+    input.setAttribute("aria-label", "Poll option " + (els.pollOptions.children.length + 1));
+    input.value = value || "";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "calls-poll-option-remove";
+    remove.title = "Remove option";
+    remove.setAttribute("aria-label", "Remove option");
+    remove.textContent = "✕";
+    remove.addEventListener("click", () => {
+      if (els.pollOptions.children.length <= 2) return;
+      row.remove();
+      if (els.pollAddOption) els.pollAddOption.disabled = false;
+    });
+    row.append(input, remove);
+    els.pollOptions.append(row);
+    if (els.pollAddOption) els.pollAddOption.disabled = els.pollOptions.children.length >= POLL_OPTIONS_MAX;
+  }
+
+  function openPollDialog() {
+    if (!els.pollDialog) return;
+    const channel = currentChannel();
+    if (!state.connected || !channel || channel.kind !== "text") {
+      notify("Choose a text channel before creating a poll.", true);
+      return;
+    }
+    els.pollQuestion.value = "";
+    els.pollOptions.replaceChildren();
+    addPollOption();
+    addPollOption();
+    pollError("");
+    els.pollDialog.classList.remove("hidden");
+    els.pollQuestion.focus();
+  }
+
+  function closePollDialog() {
+    if (els.pollDialog) els.pollDialog.classList.add("hidden");
+  }
+
+  function submitPoll(event) {
+    event.preventDefault();
+    if (!state.connected) {
+      pollError("Reconnect to Seuss Calls before posting a poll.");
+      return;
+    }
+    const question = els.pollQuestion.value.replace(/\s+/g, " ").trim().slice(0, POLL_QUESTION_MAX);
+    if (question.length < 2) {
+      pollError("Write a question first.");
+      els.pollQuestion.focus();
+      return;
+    }
+    const options = [...els.pollOptions.querySelectorAll("input")]
+      .map(input => input.value.replace(/\s+/g, " ").trim().slice(0, POLL_OPTION_MAX))
+      .filter(Boolean);
+    if (options.length < 2) {
+      pollError("Add at least two options.");
+      return;
+    }
+    if (new Set(options.map(option => option.toLowerCase())).size !== options.length) {
+      pollError("Every option needs different text.");
+      return;
+    }
+    const channel = currentChannel();
+    if (!channel || channel.kind !== "text") {
+      pollError("Polls can only be posted in a text channel.");
+      return;
+    }
+    if (!send({ t: "poll", channel: channel.id, question, options })) {
+      pollError("The chat connection dropped. Reconnecting…");
+      return;
+    }
+    closePollDialog();
+  }
+
   function saveProfile() {
     if (!els.profileDialog) return;
     const displayName = (els.displayNameInput ? els.displayNameInput.value : state.profileDisplayName)
@@ -4247,7 +4718,10 @@
   els.leaveVoice.addEventListener("click", () => leaveVoice(true));
   els.mic.addEventListener("click", toggleMic);
   els.camera.addEventListener("click", toggleCamera);
+  if (els.screenShare) els.screenShare.addEventListener("click", startScreenShare);
   if (els.cameraFlip) els.cameraFlip.addEventListener("click", switchCamera);
+  if (els.miniScreenShare) els.miniScreenShare.addEventListener("click", startScreenShare);
+  if (els.miniDeafen) els.miniDeafen.addEventListener("click", toggleDeafen);
   if (els.miniCameraFlip) els.miniCameraFlip.addEventListener("click", switchCamera);
   els.deafen.addEventListener("click", toggleDeafen);
   els.miniMic.addEventListener("click", toggleMic);
@@ -4266,6 +4740,13 @@
   els.profile.addEventListener("click", openProfile);
   els.profileClose.addEventListener("click", closeProfile);
   els.profileSave.addEventListener("click", saveProfile);
+  if (els.pollButton) els.pollButton.addEventListener("click", openPollDialog);
+  if (els.pollClose) els.pollClose.addEventListener("click", closePollDialog);
+  if (els.pollAddOption) els.pollAddOption.addEventListener("click", () => addPollOption());
+  if (els.pollForm) els.pollForm.addEventListener("submit", submitPoll);
+  if (els.pollDialog) els.pollDialog.addEventListener("click", event => {
+    if (event.target === els.pollDialog) closePollDialog();
+  });
   els.profileStatus.addEventListener("input", renderProfileEditor);
   els.profileDialog.addEventListener("click", event => {
     if (event.target === els.profileDialog) closeProfile();
@@ -4823,12 +5304,31 @@
     body.querySelector("[data-server-close]").addEventListener("click", closeServerDialog);
   }
 
-  const opener = document.getElementById("callsOpen");
-  if (opener) opener.addEventListener("click", openPanel);
+  // The library can repaint its navigation after this script boots, which
+  // replaces the original button node. Delegate the open action so a repaint
+  // can never leave the Calls button inert.
+  let openedFromPointer = 0;
+  const openFromEvent = event => {
+    const target = event.target instanceof Element ? event.target.closest("#callsOpen") : null;
+    return Boolean(target);
+  };
+  // The library can replace the navigation button while handling the same
+  // press. Capture pointerdown so the first press still reaches Calls even if
+  // that replacement means no click event is ever dispatched.
+  document.addEventListener("pointerdown", event => {
+    if (!openFromEvent(event)) return;
+    openedFromPointer = Date.now();
+    openPanel();
+  }, true);
+  document.addEventListener("click", event => {
+    if (!openFromEvent(event)) return;
+    if (Date.now() - openedFromPointer < 500) return;
+    openPanel();
+  }, true);
 
   document.addEventListener("click", event => {
     if (els.modMenu.classList.contains("hidden")) return;
-    if (els.modMenu.contains(event.target) || (event.target.closest && event.target.closest(".calls-member-menu"))) return;
+    if (els.modMenu.contains(event.target) || (event.target.closest && event.target.closest(".calls-member-menu, .calls-member-clickable"))) return;
     closeModMenu();
   });
 
@@ -4852,6 +5352,10 @@
     }
     if (!els.profileDialog.classList.contains("hidden")) {
       closeProfile();
+      return;
+    }
+    if (els.pollDialog && !els.pollDialog.classList.contains("hidden")) {
+      closePollDialog();
       return;
     }
     if (!els.serverDialog.classList.contains("hidden")) {

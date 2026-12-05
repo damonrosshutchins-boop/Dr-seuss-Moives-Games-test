@@ -809,6 +809,75 @@ async function act(context, id, type, extra = {}) {
   console.log("custom servers, invites, admin codes and superadmin: ok");
 }
 
+/* ---------------------------------------------------------------- polls */
+{
+  const context = makeRoom();
+  const ada = await join(context, "poll-ada", { name: "Ada", password: "poll-ada-pass", clientId: "client-poll-ada" });
+  const bo = await join(context, "poll-bo", { name: "Bo", password: "poll-bo-pass", clientId: "client-poll-bo" });
+  assert.equal(ada.t, "welcome");
+  assert.equal(bo.t, "welcome");
+  assert.equal(context.room.hasSession(ada.you.token), true, "a signed-in calls session can request relay credentials");
+  assert.equal(context.room.hasSession("not-a-token"), false, "an invented token cannot request relay credentials");
+
+  context.outbox.length = 0;
+  await context.room.handle("poll-ada", JSON.stringify({
+    t: "poll", channel: "global", question: "Lunch?", options: ["Pizza", "Tacos"]
+  }));
+  const created = context.outbox.find(entry => entry.id === "poll-bo" && entry.message.t === "chat").message;
+  assert.equal(created.msg.poll.question, "Lunch?");
+  assert.equal(created.msg.poll.options.length, 2, "a poll carries its options");
+  const pollId = created.msg.id;
+
+  context.outbox.length = 0;
+  await context.room.handle("poll-bo", JSON.stringify({ t: "vote", channel: "global", id: pollId, option: "1" }));
+  const voted = context.outbox.find(entry => entry.id === "poll-ada" && entry.message.t === "pollUpdated").message;
+  assert.deepEqual(voted.poll.options.map(option => option.count), [0, 1], "a vote is counted for the chosen option");
+  assert.ok(voted.poll.options.every(option => !("votes" in option)), "poll broadcasts expose counts, not voter account keys");
+  const ownVote = context.outbox.find(entry => entry.id === "poll-bo" && entry.message.t === "pollUpdated").message;
+  assert.equal(ownVote.poll.options[1].voted, true, "only the voter's own payload marks their choice");
+  assert.equal(voted.poll.options[1].voted, false, "another member does not learn who voted");
+
+  context.outbox.length = 0;
+  await context.room.handle("poll-bo", JSON.stringify({ t: "vote", channel: "global", id: pollId, option: "0" }));
+  const moved = context.outbox.find(entry => entry.id === "poll-ada" && entry.message.t === "pollUpdated").message;
+  assert.deepEqual(moved.poll.options.map(option => option.count), [1, 0], "a second vote moves the single choice");
+
+  await context.room.handle("poll-bo", JSON.stringify({ t: "vote", channel: "global", id: pollId, option: "0" }));
+  assert.deepEqual(context.room.history.find(message => message.id === pollId).poll.options.map(option => option.votes.length), [0, 0], "clicking the selected option removes the vote");
+
+  const boMember = context.room.members.get("poll-bo");
+  boMember.timeoutUntil = Date.now() + 60_000;
+  context.outbox.length = 0;
+  await context.room.handle("poll-bo", JSON.stringify({ t: "vote", channel: "global", id: pollId, option: "1" }));
+  assert.equal(context.outbox.filter(entry => entry.message.t === "pollUpdated").length, 0, "a muted account cannot vote");
+  assert.ok(context.outbox.some(entry => entry.message.t === "error" && /muted/i.test(entry.message.message)), "a muted voter gets an explanation");
+  boMember.timeoutUntil = 0;
+
+  boMember.voteTimes = [];
+  for (let index = 0; index < 12; index += 1) {
+    await context.room.handle("poll-bo", JSON.stringify({ t: "vote", channel: "global", id: pollId, option: String(index % 2) }));
+  }
+  context.outbox.length = 0;
+  await context.room.handle("poll-bo", JSON.stringify({ t: "vote", channel: "global", id: pollId, option: "1" }));
+  assert.equal(context.outbox.filter(entry => entry.message.t === "pollUpdated").length, 0, "rapid poll votes are rate-limited");
+  assert.ok(context.outbox.some(entry => entry.message.t === "error" && /voting too quickly/i.test(entry.message.message)), "a rapid voter is told to wait");
+
+  const duplicate = await act(context, "poll-ada", "poll", { channel: "global", question: "Again?", options: ["Same", "same"] });
+  assert.equal(duplicate.t, "error", "duplicate poll options are refused");
+  const edit = await act(context, "poll-ada", "edit", { channel: "global", id: pollId, text: "Changed?" });
+  assert.equal(edit.t, "error", "a poll question cannot be edited into a normal message");
+
+  const snapshot = JSON.parse(JSON.stringify(context.room.snapshot()));
+  const restored = makeRoom({ state: snapshot });
+  const restoredPoll = restored.room.history.find(message => message.id === pollId);
+  assert.equal(restoredPoll.poll.question, "Lunch?", "polls survive a room restart");
+
+  const deleted = await act(context, "poll-ada", "delete", { channel: "global", id: pollId });
+  assert.equal(deleted.t, "messageDelete");
+  assert.equal(context.room.history.find(message => message.id === pollId).poll, null, "deleting a poll removes its votes too");
+  console.log("polls and votes: ok");
+}
+
 /* ------------------------------------------------------- voice and camera */
 {
   const context = makeRoom();
@@ -827,6 +896,12 @@ async function act(context, id, type, extra = {}) {
   assert.equal(context.room.users().find(user => user.id === "camera-user").camera, true, "camera presence is broadcast to the server");
   assert.equal(context.room.users().find(user => user.id === "camera-other").camera, false);
 
+  await act(context, "camera-user", "camera", { on: true, screen: true });
+  assert.equal(context.room.users().find(user => user.id === "camera-user").screen, true, "screen sharing is broadcast as a video presence");
+  await act(context, "camera-user", "camera", { on: false });
+  assert.equal(context.room.users().find(user => user.id === "camera-user").screen, false, "stopping a screen share clears the screen flag");
+  await act(context, "camera-user", "camera", { on: true });
+
   await act(context, "camera-user", "camera", { on: false });
   assert.equal(context.room.members.get("camera-user").camera, false, "camera can be switched off without leaving voice");
   assert.equal(context.room.members.get("camera-user").voice, true, "switching the camera does not leave voice");
@@ -834,6 +909,7 @@ async function act(context, id, type, extra = {}) {
   await act(context, "camera-user", "camera", { on: true });
   await act(context, "camera-user", "voice", { on: false });
   assert.equal(context.room.members.get("camera-user").camera, false, "leaving voice clears an active camera");
+  assert.equal(context.room.members.get("camera-user").screen, false, "leaving voice clears an active screen share");
   await act(context, "camera-user", "camera", { on: true });
   assert.equal(context.room.members.get("camera-user").camera, false, "camera cannot be announced after leaving voice");
 
@@ -842,6 +918,7 @@ async function act(context, id, type, extra = {}) {
   await act(context, "camera-user", "camera", { on: true });
   await act(context, "camera-admin", "moderate", { action: "mute", target: "camera-user", minutes: 1 });
   assert.equal(context.room.members.get("camera-user").camera, false, "an admin mute clears camera presence");
+  assert.equal(context.room.members.get("camera-user").screen, false, "an admin mute clears screen presence");
   assert.equal(context.room.members.get("camera-user").voice, false, "an admin mute disconnects voice");
 
   console.log("voice and camera presence: ok");
