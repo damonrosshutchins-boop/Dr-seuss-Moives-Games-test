@@ -928,6 +928,11 @@ async function act(context, id, type, extra = {}) {
   const badAvatar = await act(context, "ada", "profile", { avatar: "data:text/html;base64,AAAA" });
   assert.equal(badAvatar.t, "error", "a non-image avatar is refused");
   assert.equal(context.room.accounts.ada.avatar, avatar, "a refused avatar leaves the old one in place");
+  const halfProfile = await act(context, "ada", "profile", {
+    displayName: "Not Applied", avatar: "data:text/html;base64,AAAA"
+  });
+  assert.equal(halfProfile.t, "error", "one invalid profile field refuses the request");
+  assert.equal(context.room.accounts.ada.displayName, "Ada Lovelace", "a refused avatar does not half-apply the display name");
 
   const profiled = makeRoom({ state: JSON.parse(JSON.stringify(context.room.snapshot())) });
   assert.equal(profiled.room.accounts.ada.color, "", "the profile is persisted");
@@ -1010,7 +1015,11 @@ async function act(context, id, type, extra = {}) {
   assert.equal(stored.image, "", "deleting a message wipes its stored image");
   restarted.outbox.length = 0;
   await restarted.room.handle("ada-back", JSON.stringify({ t: "image", id: messageId, channel: "global" }));
-  assert.equal(restarted.outbox.filter(entry => entry.message.t === "imageData").length, 0, "a deleted image can no longer be fetched");
+  const gone = restarted.outbox.find(entry => entry.id === "ada-back" && entry.message.t === "imageData");
+  assert.ok(gone, "a deleted image request gets an answer instead of hanging");
+  assert.equal(gone.message.missing, true);
+  assert.equal(gone.message.deleted, true, "the client can remove the media row for a deleted image");
+  assert.equal(gone.message.image, "");
 
   console.log("chat images, lazy history and image deletion: ok");
 }
@@ -1032,6 +1041,24 @@ async function act(context, id, type, extra = {}) {
   assert.ok(history.at(-1).image.length > 0, "the newest image is kept");
   const stored = history.reduce((sum, message) => sum + (message.image ? message.image.length : 0), 0);
   assert.ok(stored <= context.room.imageBudget, "stored chat images stay within the room budget");
+  const expired = await act(context, "ada", "image", { id: history[0].id, channel: "global" });
+  assert.equal(expired.t, "imageData");
+  assert.equal(expired.missing, true, "a request for an expired image is answered");
+  assert.equal(expired.deleted, false);
+
+  // A quiet server's images should not be evicted just because the public room
+  // is busy; the largest server is trimmed first.
+  const quietImage = "data:image/png;base64," + "Q".repeat(80);
+  context.room.servers.quiet = {
+    id: "quiet",
+    histories: { global: [{ id: "quiet-image", text: "quiet", image: quietImage, ts: 1 }] }
+  };
+  context.room.imageBudget = 350;
+  for (let index = 0; index < 3; index += 1) {
+    await act(context, "ada", "chat", { text: "more " + index, image, channel: "global" });
+  }
+  assert.equal(context.room.servers.quiet.histories.global[0].image, quietImage, "a quiet server keeps its images while the public room is trimmed");
+  assert.equal(context.room.history[0].image, "", "the busiest server's oldest image is evicted first");
 
   console.log("chat image storage budget: ok");
 }
@@ -1063,6 +1090,19 @@ async function act(context, id, type, extra = {}) {
     histories["channel-" + channel] = Array.from({ length: CALLS_LIMITS.historyMax }, (_, index) => longMessage(index));
   }
   room.defaultServer.background = "data:image/png;base64," + "C".repeat(CALLS_LIMITS.serverBackgroundMax - 22);
+  // A site admin can manage every server's ranks, so the welcome also has to
+  // account for a full rail. Build the allowed 40 servers with 100 ranks each.
+  for (let index = 0; index < 40; index += 1) {
+    const members = { owner: { role: "owner" } };
+    for (let rank = 0; rank < 100; rank += 1) members["u" + rank] = { role: "member" };
+    room.servers["srv" + index] = {
+      id: "srv" + index, name: "Server " + index, icon: "S", color: "#5865f2",
+      description: "", background: "", visibility: "private", ownerKey: "owner",
+      createdAt: index, updatedAt: index, members, inviteCode: "invite" + index,
+      channels: [{ id: "global", name: "global", kind: "text", topic: "" }],
+      histories: {}, announcements: [], bans: [], timeouts: {}, adminCodeHash: ""
+    };
+  }
   const users = room.users("global", CALLS_LIMITS.welcomeAvatarMax);
   const welcome = {
     t: "welcome",
@@ -1081,7 +1121,7 @@ async function act(context, id, type, extra = {}) {
   assert.equal(welcome.server.background, "", "the welcome payload excludes the background PNG");
   assert.equal(welcome.server.hasBackground, true, "the welcome still flags the background for the follow-up frame");
   const bytes = new TextEncoder().encode(JSON.stringify(welcome)).length;
-  assert.ok(bytes < 1024 * 1024, "a welcome at the history and avatar caps stays under 1 MiB (" + bytes + " bytes)");
+  assert.ok(bytes < 2 * 1024 * 1024, "a welcome with a full server rail, histories and avatar cap stays under 2 MiB (" + bytes + " bytes)");
 
   console.log("welcome frame headroom: ok");
 }

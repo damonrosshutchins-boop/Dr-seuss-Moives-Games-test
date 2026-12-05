@@ -210,9 +210,11 @@ The **PiP** button toggles Document Picture-in-Picture on Chrome/Edge desktop
 builds that support it, which keeps Seuss Calls above other tabs. Electron is
 excluded because its advertised PiP API can throw and unload the opener; it and
 other browsers keep the same-origin popup. **Dock** moves the lobby back into the
-page and closes either kind of floating window. The bottom-right grip resizes
-the popped-out window (and the in-page window); the floating window's size is
-remembered for the next PiP or popup session.
+page and closes either kind of floating window. The bottom-right grip drags a
+normal popped-out window (and the in-page window). Chrome's Document PiP allows
+one programmatic resize per user gesture, so its grip offers Compact, Medium and
+Large sizes, while the PiP window border can still be dragged freely. The
+floating window's size is remembered for the next PiP or popup session.
 
 ### Accounts
 

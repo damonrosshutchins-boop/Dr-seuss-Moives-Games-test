@@ -710,6 +710,28 @@
     fillMessageMedia(holder, src, "Image shared by " + displayNameFor(message));
   }
 
+  function applyImageMissing(id, channel, deleted) {
+    if (!id) return;
+    const key = imageKey(channel, id);
+    state.images.delete(key);
+    state.imageRequests.delete(key);
+    const message = (state.histories[channel] || []).find(item => item.id === id);
+    if (message && !deleted) message.imageEvicted = true;
+    if (channel !== state.view) return;
+    const row = findMessageRow(id);
+    const holder = row && row.querySelector(".calls-msg-media");
+    if (!holder) return;
+    if (deleted) {
+      holder.remove();
+      return;
+    }
+    holder.replaceChildren();
+    const note = document.createElement("span");
+    note.className = "calls-media-loading calls-media-expired";
+    note.textContent = "Image expired to make room for newer ones";
+    holder.append(note);
+  }
+
   function isAdmin() {
     return state.connected && (state.role === "admin" || state.role === "owner");
   }
@@ -1054,7 +1076,11 @@
         break;
       }
       case "imageData": {
-        applyImageData(String(data.id || ""), String(data.image || ""), String(data.channel || ""));
+        if (data.missing) {
+          applyImageMissing(String(data.id || ""), String(data.channel || ""), data.deleted === true);
+        } else {
+          applyImageData(String(data.id || ""), String(data.image || ""), String(data.channel || ""));
+        }
         break;
       }
       case "chat": {
@@ -1511,6 +1537,15 @@
   const MIN_WINDOW_HEIGHT = 380;
   const POPUP_MIN_WIDTH = 420;
   const POPUP_MIN_HEIGHT = 320;
+  // Chrome's Document PiP grants one programmatic resize per user gesture, so
+  // the grip opens these clickable sizes inside PiP instead of trying to
+  // resize on every pointermove. The OS border still resizes freely.
+  const PIP_SIZES = [
+    { label: "Compact", width: 480, height: 600 },
+    { label: "Medium", width: 700, height: 760 },
+    { label: "Large", width: 980, height: 840 }
+  ];
+  let pipResizeMenu = null;
   const phoneLayout = () => window.matchMedia("(max-width: 640px)").matches;
   let floatingWindow = null;
   let floatingHide = null;
@@ -1557,20 +1592,29 @@
     }
   }
 
-  function popupDimensions(win) {
+  function cachePopupFrame(win, width, height) {
     // resizeTo takes the window's outer size, but Electron can report an outer
-    // size in physical pixels (or a tiny frame) while innerWidth is the real
-    // content size. Remember the size the popup was asked to open at, then use
-    // the gap to that size as the frame allowance. This keeps the first grip
-    // drag anchored to what the user actually sees.
+    // size in physical pixels while innerWidth is the real content size. Record
+    // the gap once when the window opens. Recomputing it from the last requested
+    // size made an OS-border resize store inner dimensions and shrink the next
+    // window a little more each time.
     const contentWidth = Number(win && win.innerWidth) || 0;
     const contentHeight = Number(win && win.innerHeight) || 0;
-    const requested = win && win.__seussCallsOuterSize;
-    const frameWidth = requested && requested.width > contentWidth ? requested.width - contentWidth : 0;
-    const frameHeight = requested && requested.height > contentHeight ? requested.height - contentHeight : 0;
+    const frameWidth = width - contentWidth;
+    const frameHeight = height - contentHeight;
+    win.__seussCallsFrame = {
+      width: frameWidth >= 0 && frameWidth < 200 ? Math.round(frameWidth) : 0,
+      height: frameHeight >= 0 && frameHeight < 200 ? Math.round(frameHeight) : 0
+    };
+  }
+
+  function popupDimensions(win) {
+    const contentWidth = Number(win && win.innerWidth) || 0;
+    const contentHeight = Number(win && win.innerHeight) || 0;
+    const frame = win && win.__seussCallsFrame;
     return {
-      width: Math.round(contentWidth + frameWidth),
-      height: Math.round(contentHeight + frameHeight)
+      width: Math.round(contentWidth + (frame ? frame.width : 0)),
+      height: Math.round(contentHeight + (frame ? frame.height : 0))
     };
   }
 
@@ -1666,10 +1710,70 @@
     saveWindowBounds();
   }
 
+  function closePipResizeMenu() {
+    if (pipResizeMenu) pipResizeMenu.remove();
+    pipResizeMenu = null;
+  }
+
+  function resizePipWindow(win, width, height) {
+    closePipResizeMenu();
+    if (!win || win.closed) return;
+    const screenWidth = Number(win.screen && win.screen.availWidth) || 1600;
+    const screenHeight = Number(win.screen && win.screen.availHeight) || 1000;
+    const nextWidth = Math.min(Math.max(POPUP_MIN_WIDTH, Math.round(width)), Math.max(POPUP_MIN_WIDTH, screenWidth - 24));
+    const nextHeight = Math.min(Math.max(POPUP_MIN_HEIGHT, Math.round(height)), Math.max(POPUP_MIN_HEIGHT, screenHeight - 24));
+    try {
+      // This click is the user gesture Chrome requires for a Document PiP
+      // resize, so one call per chosen size is the reliable interaction.
+      win.__seussCallsOuterSize = { width: nextWidth, height: nextHeight };
+      win.resizeTo(nextWidth, nextHeight);
+    } catch {
+      notify("That size could not be applied. Drag the PiP window border to resize it.", true);
+    }
+  }
+
+  function openPipResizeMenu(win) {
+    if (pipResizeMenu) {
+      closePipResizeMenu();
+      return;
+    }
+    const menu = document.createElement("div");
+    menu.className = "calls-pip-sizes";
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", "Resize the picture-in-picture window");
+    const heading = document.createElement("span");
+    heading.textContent = "Resize PiP";
+    menu.append(heading);
+    for (const size of PIP_SIZES) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("role", "menuitem");
+      button.textContent = size.label;
+      button.title = size.width + " × " + size.height;
+      button.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        resizePipWindow(win, size.width, size.height);
+      });
+      menu.append(button);
+    }
+    const hint = document.createElement("small");
+    hint.textContent = "or drag the window border";
+    menu.append(hint);
+    overlay.append(menu);
+    pipResizeMenu = menu;
+  }
+
   function startResize(event) {
     if (event.button !== 0) return;
     if (phoneLayout() && !floatingWindow) return;
     const win = floatingWindow;
+    if (win && win.__seussCallsPip) {
+      openPipResizeMenu(win);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (!win && !els.app.classList.contains("calls-positioned")) positionCallsWindow();
     const popupSize = win ? popupDimensions(win) : null;
     const rect = win
@@ -1804,6 +1908,10 @@
   function setFloatingWindow(win) {
     floatingWindow = win;
     overlay.classList.add("calls-in-popup");
+    overlay.classList.toggle("calls-pip", Boolean(win && win.__seussCallsPip));
+    if (els.resize) els.resize.title = win && win.__seussCallsPip
+      ? "Choose a PiP size, or drag the window border"
+      : "Drag to resize Seuss Calls";
     try {
       win.document.body.className = "calls-popup";
       win.document.title = "Seuss Calls";
@@ -1857,6 +1965,16 @@
         try { els.input.focus(); } catch {}
       }
     }, 60);
+    // innerWidth is not final until the browser has applied resizeTo. Measure
+    // the frame after that turn so a later OS-border resize saves the outer
+    // size instead of shrinking by the browser chrome each time.
+    setTimeout(() => {
+      if (floatingWindow !== win || win.__seussCallsPip) return;
+      const requested = win.__seussCallsOuterSize;
+      if (!requested) return;
+      cachePopupFrame(win, requested.width, requested.height);
+      savePopupSize(win);
+    }, 120);
     return true;
   }
 
@@ -1864,6 +1982,9 @@
     const win = floatingWindow;
     if (!win) return false;
     floatingWindow = null;
+    closePipResizeMenu();
+    overlay.classList.remove("calls-pip");
+    if (els.resize) els.resize.title = "Drag to resize Seuss Calls";
     clearInterval(floatingTimer);
     floatingTimer = 0;
     const hide = floatingHide;
@@ -1976,6 +2097,10 @@
       }
       try {
         win.__seussCallsOuterSize = { width, height };
+        win.__seussCallsPip = true;
+        // requestWindow takes the content size, so a remembered PiP size must
+        // stay in those units instead of growing by a window frame each time.
+        win.__seussCallsFrame = { width: 0, height: 0 };
         copyCallsStyles(win.document);
         if (!setFloatingWindow(win)) {
           try { win.close(); } catch {}

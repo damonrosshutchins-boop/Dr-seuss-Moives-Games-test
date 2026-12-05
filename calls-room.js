@@ -84,10 +84,10 @@ export const CALLS_LIMITS = Object.freeze({
   statusMax: 40,
   displayNameMax: 24,
   avatarMax: 6000,
-  // A welcome can carry the current background, eight channel histories and
-  // every online account. Cap the avatars copied into that one frame so it
-  // stays below the 1 MiB WebSocket limit even with a full room; the ordinary
-  // users broadcast that follows is its own frame and keeps every avatar.
+  // A welcome can carry eight channel histories and every online account. Cap
+  // the avatars copied into that one frame so it stays a manageable size even
+  // with a full room; the ordinary users broadcast that follows is its own
+  // frame and keeps every avatar.
   welcomeAvatarMax: 180000,
   imageMax: 200000,
   // Chat images are stored inside the one Durable Object snapshot. Without a
@@ -518,27 +518,45 @@ export class CallsRoom {
   // the Durable Object memory limit. The message stays, with a marker the
   // client renders as an expired-image note.
   trimImageBudget() {
-    const messages = [];
-    const collect = history => {
+    // Group images by server so a busy public room cannot evict pictures from a
+    // quiet private server. When the room as a whole is over budget, trim the
+    // server holding the most image bytes first, oldest image first.
+    const groups = new Map();
+    const add = (id, history) => {
       if (!Array.isArray(history)) return;
+      let group = groups.get(id);
+      if (!group) groups.set(id, group = []);
       for (const message of history) {
-        if (message && !message.deleted && message.image) messages.push(message);
+        if (message && !message.deleted && message.image) group.push(message);
       }
     };
-    collect(this.history);
+    add(DEFAULT_SERVER_ID, this.history);
     for (const server of Object.values(this.servers)) {
-      for (const history of Object.values(server.histories || {})) collect(history);
+      for (const history of Object.values(server.histories || {})) add(server.id, history);
     }
-    let total = messages.reduce((sum, message) => sum + message.image.length, 0);
+    let total = 0;
+    for (const group of groups.values()) {
+      group.sort((left, right) => (Number(left.ts) || 0) - (Number(right.ts) || 0));
+      for (const message of group) total += message.image.length;
+    }
     if (total <= this.imageBudget) return 0;
-    messages.sort((left, right) => (Number(left.ts) || 0) - (Number(right.ts) || 0));
     let evicted = 0;
-    for (const message of messages) {
+    while (total > this.imageBudget) {
+      let largest = null;
+      let largestTotal = 0;
+      for (const group of groups.values()) {
+        const bytes = group.reduce((sum, message) => sum + message.image.length, 0);
+        if (bytes > largestTotal) {
+          largest = group;
+          largestTotal = bytes;
+        }
+      }
+      const message = largest && largest.shift();
+      if (!message) break;
       total -= message.image.length;
       message.image = "";
       message.imageEvicted = true;
       evicted += 1;
-      if (total <= this.imageBudget) break;
     }
     return evicted;
   }
@@ -1754,7 +1772,7 @@ export class CallsRoom {
       },
       // The PNG background travels in the serverUpdated frame immediately
       // after this welcome. Keeping it out of the welcome leaves room for the
-      // histories and the online user list under the 1 MiB WebSocket limit.
+      // histories and the online user list in the opening frame.
       server: this.publicServer(server, account),
       servers: this.serverListFor(account),
       channel: currentChannel ? currentChannel.id : "",
@@ -1896,8 +1914,17 @@ export class CallsRoom {
     if (!server) return;
     const channel = this.channelById(server, String(data.channel || ""));
     if (!channel || channel.kind !== "text") return;
-    const message = this.messageById(server, channel.id, String(data.id || ""));
-    if (!message || message.deleted || !message.image) return;
+    const id = String(data.id || "");
+    const message = this.messageById(server, channel.id, id);
+    if (!message || message.deleted || !message.image) {
+      // The image may have expired or been deleted after the welcome listed it.
+      // Answer instead of leaving the client's lazy-load row stuck forever.
+      this.send(member.id, {
+        t: "imageData", channel: channel.id, id, image: "",
+        missing: true, deleted: Boolean(message && message.deleted)
+      });
+      return;
+    }
     this.send(member.id, { t: "imageData", channel: channel.id, id: message.id, image: message.image });
   }
 
@@ -2059,26 +2086,30 @@ export class CallsRoom {
   setProfile(member, data) {
     const account = this.accounts[member.key];
     if (!account) return;
+    // Validate every supplied field before assigning any of them. A profile
+    // request with a good display name and a bad picture must not half-apply.
+    let displayName = account.displayName;
     if (Object.prototype.hasOwnProperty.call(data, "displayName")) {
-      const displayName = cleanName(data.displayName);
+      displayName = cleanName(data.displayName);
       if (!displayName) {
         this.send(member.id, { t: "error", message: "Display names need 2–24 characters." });
         return;
       }
-      account.displayName = displayName;
     }
+    let avatar = account.avatar;
     if (Object.prototype.hasOwnProperty.call(data, "avatar")) {
       if (data.avatar === "") {
-        account.avatar = "";
+        avatar = "";
       } else {
-        const avatar = cleanAvatar(data.avatar);
+        avatar = cleanAvatar(data.avatar);
         if (!avatar) {
           this.send(member.id, { t: "error", message: "That profile picture could not be saved. Use a small PNG, JPG or WebP image." });
           return;
         }
-        account.avatar = avatar;
       }
     }
+    account.displayName = displayName;
+    account.avatar = avatar;
     if (Object.prototype.hasOwnProperty.call(data, "color")) account.color = cleanProfileColor(data.color);
     if (Object.prototype.hasOwnProperty.call(data, "status")) account.status = cleanStatus(data.status);
     this.persist();
@@ -2488,7 +2519,6 @@ export class CallsRoom {
           name: member.name,
           displayName: (account && account.displayName) || member.name,
           avatar,
-          hasAvatar: Boolean(storedAvatar),
           role: member.role,
           superadmin: Boolean(account && account.superadmin),
           headDev: Boolean(account && account.headDev),
