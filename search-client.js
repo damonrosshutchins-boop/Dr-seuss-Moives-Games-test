@@ -590,7 +590,11 @@ function readFrame(iframe) {
     // raw proxied files have no runtime either and are not HTML, so they stay
     // loaded.
     const unproxied = !doc.defaultView?.$scramjet;
-    if (unproxied && /^text\/html/i.test(doc.contentType || ""))
+    // The live Pages service worker sometimes returns its failure as text/plain,
+    // so an HTML-only check would report the error document as a successful page.
+    const errorDocument = /internal service worker error|proxytransport(?:er)?error|both proxy engines failed|request failed with error code|failed to fetch/i
+      .test(title + " " + text.slice(0, 500));
+    if (unproxied && (/^text\/html/i.test(doc.contentType || "") || errorDocument))
       return { status: "failed", title, text: text.slice(0, 400) };
     return { status: "loaded", title, text: text.slice(0, 400) };
   } catch {

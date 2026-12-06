@@ -518,7 +518,7 @@ window.__seussReady = false;
 <script type="module">
 // The ?v= keeps returning visitors off a cached copy of the client, so a new
 // search endpoint or transport change reaches them on the next load.
-import { browse, resolveTarget, searchFallbacks, isChallengePage, frameDestination, frameState, frameReadiness, recoverFrame, frameFailure, isRelayOrigin, relayEndpoint, readRelay, writeRelay, relayUrlError, relayLabel, measureRelaySpeed, measureRelayPings, primeRelay, readEngine, writeEngine, transportStatus, resetTransportPreferences, explainFailure, isTransientFailure } from "./search-client.js?v=30";
+import { browse, resolveTarget, searchFallbacks, isChallengePage, frameDestination, frameState, frameReadiness, recoverFrame, frameFailure, isRelayOrigin, relayEndpoint, readRelay, writeRelay, relayUrlError, relayLabel, measureRelaySpeed, measureRelayPings, primeRelay, readEngine, writeEngine, transportStatus, resetTransportPreferences, explainFailure, isTransientFailure } from "./search-client.js?v=31";
 // The password gate owns the boot decision: no search, hand-off or relay warmup
 // may start until it calls back.
 const whenUnlocked = window.SeussGate?.whenUnlocked || (callback => callback());
