@@ -38,13 +38,15 @@ async function copyRuntime(name,root,entry){
 }
 await fs.rm(out,{recursive:true,force:true});
 await fs.mkdir(out,{recursive:true});
-for(const file of ["index.html","library.js","gate.js","proxy-client.js","proxy-headers.js","proxy-politeness.js","proxy-fallback.js","sw.js","glass.css","arctic-tokens.css","arctic.css","cloak.js","seuss-search.html","search-client.js","ares.html","blob-cloak.js","cinema.html","cinema.css","cinema.js"])
+for(const file of ["index.html","library.js","gate.js","proxy-client.js","proxy-headers.js","proxy-politeness.js","proxy-fallback.js","sw.js","mono.css","mono-effects.js","cloak.js","seuss-search.html","search-client.js","ares.html","blob-cloak.js","cinema.html","cinema.css","cinema.js"])
  await fs.copyFile(file,path.join(out,file));
 // Disguise artwork is Google's own product icon set, kept local so the tab icon
 // and the pickers work offline and from any page depth.
 await fs.cp("assets/cloak",path.join(out,"assets","cloak"),{recursive:true});
 // The photo that covers the page while the window is unfocused.
 await fs.copyFile("assets/tab-away.png",path.join(out,"assets","tab-away.png"));
+// The monochrome library's editorial hero photograph.
+await fs.copyFile("assets/editorial-hero.jpg",path.join(out,"assets","editorial-hero.jpg"));
 // The Cookie Clicker mod loader is injected into the proxied game document by
 // sw.js, so it must ship beside the player on the same origin. It carries the
 // upstream MIT notice in its header and is not a gated game page.

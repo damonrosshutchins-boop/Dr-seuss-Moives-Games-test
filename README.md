@@ -1,6 +1,31 @@
 # Seuss Cinema & Arcade
 
-A curated movies-and-games dashboard with an embedded Scramjet 2.x player.
+A curated movies-and-games dashboard with an embedded Scramjet 2.x player,
+presented as a black-and-ivory editorial library.
+
+## Monochrome edition
+
+The Library, Seuss Search, Cinema and Ares share one visual language in
+`mono.css`: near-black layered surfaces, Bodoni display headlines, DM Mono
+labels, hairline rules, square controls and grayscale imagery. The password gate
+uses the same monochrome system in `gate.js`. The old
+Arctic, Liquid glass and Classic theme pickers and their stylesheets were
+removed; the library now has a single design instead of a theme switcher.
+
+- **Letter portal** — Settings → **Game launch** has a persisted `On` / `Off`
+  switch (`seussLetterPortal`). When it is on, games and films that open in the
+  player get a short typographic portal transition before the viewer appears;
+  cards that must open a whole new tab skip it because the new tab takes focus.
+  The effect honours `prefers-reduced-motion` and keeps a timeout so a throttled
+  tab cannot leave the player stranded behind the overlay. Only one launch can
+  own a transition, so a second press cannot open a different game behind the
+  first one.
+- **Search particles** — `seuss-search.html` draws a low-contrast particle field
+  on `#monoParticles`, with slow drift, nearby constellation lines and a pointer
+  scatter. It respects reduced motion, pauses in a hidden tab, keeps the search
+  form above the canvas and has a **Motion** switch in the footer.
+- **Calls is deliberately untouched.** `mono.css` has no `.calls-*` selectors;
+  `calls.css` still owns `#callsOverlay` and resets its children.
 
 ## GitHub Pages deployment
 
@@ -383,8 +408,8 @@ way (80,000 iterations), and the server stores only the hashes.
   plus compact message density and 24-hour timestamps (saved in this browser).
   The login name stays stable for passwords, moderation and server ownership;
   the display name and picture are cosmetic.
-- The lobby is styled under its own `#callsOverlay` id, so the site's Arctic,
-  Glass and Classic themes cannot restyle it, and hidden controls stay hidden.
+- The lobby is styled under its own `#callsOverlay` id, so the site's monochrome
+  library styles cannot restyle it, and hidden controls stay hidden.
 - Production needs the Worker deployed: the Pages workflow does it on push when
   `CLOUDFLARE_API_TOKEN` is set, and `npx wrangler deploy` in `cloudflare/arcade/`
   adds the `/calls/ws` route and its v4 Durable Object migration.
@@ -622,6 +647,9 @@ endpoint (`https://html.duckduckgo.com/html/?q=`), which returns a server-render
 results page (its 202 status is normal and still carries results). If that engine
 returns a bot check or the navigation fails, the page tries Bing, then Mojeek,
 before reporting the failure. Anything that looks like a host opens directly.
+The landing page is the dark editorial new-tab surface described above, with the
+fixed particle field behind it; browsing hides the landing and shelf so the
+proxied page gets the viewport.
 The page is published by the Pages build, served by `server.mjs` at
 `/seuss-search.html`, and linked from the library sidebar.
 

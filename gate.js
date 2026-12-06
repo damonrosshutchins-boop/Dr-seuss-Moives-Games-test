@@ -88,49 +88,61 @@
   const style = document.createElement("style");
   style.id = "seussGateStyle";
   style.textContent = `
-html.${LOCK_CLASS}{overflow:hidden;background:#05070b}
-html.${LOCK_CLASS} body{background:#05070b}
+html.${LOCK_CLASS}{overflow:hidden;background:#060606}
+html.${LOCK_CLASS} body{background:#060606}
 html.${LOCK_CLASS} body>*:not(#seussGate){visibility:hidden!important}
-#seussGate{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;overflow:auto;padding:22px;
-  background:radial-gradient(ellipse at 50% -12%,#22334f 0%,#0a1019 46%,#05070b 100%);
-  color:#f4f7fb;font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
-  -webkit-font-smoothing:antialiased;animation:seuss-gate-in .22s ease-out}
+#seussGate{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;overflow:auto;padding:24px;
+  background:
+    radial-gradient(80% 58% at 50% -8%,rgba(255,255,255,.065),transparent 62%),
+    radial-gradient(55% 46% at 100% 100%,rgba(255,255,255,.025),transparent 70%),
+    #060606;
+  color:#f3f0e9;font-family:"Inter","Segoe UI",system-ui,-apple-system,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;animation:seuss-gate-in .25s ease-out}
 #seussGate *{box-sizing:border-box}
-#seussGate .sg-card{position:relative;width:min(404px,100%);padding:30px 28px 24px;border-radius:20px;
-  border:1px solid #27354a;background:linear-gradient(180deg,#111826,#0a0f17);
-  box-shadow:0 32px 90px #000c,inset 0 1px 0 #ffffff12}
-#seussGate .sg-card::after{content:"";position:absolute;inset:0;border-radius:20px;pointer-events:none;
-  background:radial-gradient(120% 70% at 50% 0,#8fb8ff14,transparent 62%)}
-#seussGate .sg-brand{display:flex;align-items:center;gap:11px;margin-bottom:26px}
-#seussGate .sg-mark{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;
-  background:linear-gradient(140deg,#ffffff,#9bb6d8);color:#05070b;font-size:22px;line-height:1}
-#seussGate .sg-brand b{display:block;font-size:15px;letter-spacing:2.4px;font-weight:800}
-#seussGate .sg-brand small{display:block;margin-top:2px;font-size:9px;letter-spacing:1.8px;color:#8fa0b8;font-weight:700}
-#seussGate .sg-lock{display:grid;place-items:center;width:44px;height:44px;margin-bottom:16px;border-radius:12px;
-  background:#0d1521;border:1px solid #2b3a50;color:#cfe0ff}
-#seussGate .sg-lock svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;
-  stroke-linecap:round;stroke-linejoin:round}
-#seussGate h1{margin:0 0 8px;font-size:27px;line-height:1.15;letter-spacing:-.4px;font-weight:800;color:#fff}
-#seussGate .sg-copy{margin:0 0 22px;font-size:13.5px;line-height:1.55;color:#96a4ba}
-#seussGate label{display:block;margin-bottom:7px;font-size:10px;letter-spacing:1.7px;font-weight:800;color:#8d9cb2}
-#seussGate input{display:block;width:100%;height:48px;padding:0 14px;border-radius:11px;border:1px solid #2c3a50;
-  background:#070b12;color:#f7faff;font:600 16px/1 ui-monospace,SFMono-Regular,Consolas,monospace;
-  letter-spacing:.6px;outline:none;transition:border-color .15s,box-shadow .15s}
-#seussGate input:focus{border-color:#8fb8ff;box-shadow:0 0 0 3px #3f6ea933}
-#seussGate input::placeholder{color:#55637a;letter-spacing:.2px;font-family:Inter,system-ui,sans-serif;font-weight:500;font-size:14px}
-#seussGate button{display:block;width:100%;height:48px;margin-top:11px;border:0;border-radius:11px;
-  background:#f4f7fb;color:#05070b;font:800 14px/1 Inter,system-ui,sans-serif;letter-spacing:.3px;cursor:pointer;
-  transition:transform .05s,background .15s}
-#seussGate button:hover:not(:disabled){background:#fff}
-#seussGate button:active:not(:disabled){transform:translateY(1px)}
-#seussGate button:disabled{opacity:.55;cursor:progress}
-#seussGate button:focus-visible,#seussGate input:focus-visible{outline:2px solid #b9d3ff;outline-offset:2px}
-#seussGate .sg-error{min-height:19px;margin:11px 0 0;font-size:12.5px;line-height:1.45;color:#ffa396}
-#seussGate .sg-hint{margin:14px 0 0;padding-top:14px;border-top:1px solid #222f42;font-size:11.5px;line-height:1.55;color:#71809a}
+#seussGate .sg-card{position:relative;width:min(442px,100%);padding:38px 34px 28px;border-radius:0;
+  border:1px solid #37332e;background:linear-gradient(160deg,#0d0d0d,#080808 72%);
+  box-shadow:0 40px 120px #000d}
+#seussGate .sg-card::before{content:"PRIVATE EDITION / 01";display:block;margin-bottom:34px;
+  color:#6f6b64;font:400 8px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.28em}
+#seussGate .sg-card::after{content:"";position:absolute;left:0;right:0;top:0;height:1px;
+  background:linear-gradient(90deg,transparent,#fff6,transparent);pointer-events:none}
+#seussGate .sg-brand{display:flex;align-items:center;gap:13px;margin-bottom:30px}
+#seussGate .sg-mark{display:grid;place-items:center;width:40px;height:40px;flex:none;
+  border:1px solid #6c6760;border-radius:0;background:transparent;color:#f3f0e9;
+  font:400 22px/1 Georgia,"Times New Roman",serif}
+#seussGate .sg-brand b{display:block;font:400 18px/1 Georgia,"Times New Roman",serif;letter-spacing:.18em}
+#seussGate .sg-brand small{display:block;margin-top:7px;color:#807c75;
+  font:400 7.5px/1.3 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.24em}
+#seussGate .sg-lock{display:none}
+#seussGate h1{margin:0 0 12px;font:400 clamp(38px,7vw,46px)/.95 Georgia,"Times New Roman",serif;
+  letter-spacing:-.04em;color:#f3f0e9}
+#seussGate .sg-copy{margin:0 0 26px;max-width:34ch;font-size:12px;line-height:1.7;color:#99958d}
+#seussGate label{display:block;margin-bottom:8px;color:#827e76;
+  font:400 8px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.22em;text-transform:uppercase}
+#seussGate input{display:block;width:100%;height:47px;padding:0 14px;border-radius:0;border:1px solid #3b3731;
+  background:#050505;color:#f7f4ed;font:400 13px/1 ui-monospace,SFMono-Regular,Consolas,monospace;
+  letter-spacing:.04em;outline:none;transition:border-color .15s,box-shadow .15s}
+#seussGate input:focus{border-color:#8d887f;box-shadow:none}
+#seussGate input::placeholder{color:#5c5851;font-family:"Inter",system-ui,sans-serif;font-weight:400;font-size:11px;letter-spacing:0}
+#seussGate button{display:block;width:100%;height:47px;margin-top:10px;border:1px solid #f3f0e9;border-radius:0;
+  background:#f3f0e9;color:#070707;font:500 8px/1 ui-monospace,SFMono-Regular,Consolas,monospace;
+  letter-spacing:.18em;text-transform:uppercase;cursor:pointer;transition:background .15s,color .15s}
+#seussGate button:hover:not(:disabled){background:transparent;color:#f3f0e9}
+#seussGate button:active:not(:disabled){transform:none}
+#seussGate button:disabled{opacity:.5;cursor:progress}
+#seussGate button:focus-visible,#seussGate input:focus-visible{outline:1px solid #fff;outline-offset:3px}
+#seussGate .sg-error{min-height:18px;margin:11px 0 0;font:400 9px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;
+  letter-spacing:.02em;color:#d7a196}
+#seussGate .sg-hint{margin:18px 0 0;padding-top:16px;border-top:1px solid #25221f;
+  font:400 8.5px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.02em;color:#6c6861}
 #seussGate .sg-card.sg-shake{animation:seuss-gate-shake .32s ease}
 #seussGate.sg-out{opacity:0;pointer-events:none;transition:opacity .2s ease}
 @keyframes seuss-gate-in{from{opacity:0}to{opacity:1}}
 @keyframes seuss-gate-shake{10%,90%{transform:translateX(-2px)}30%,70%{transform:translateX(3px)}50%{transform:translateX(-4px)}}
+@media (max-width:480px){
+  #seussGate .sg-card{padding:30px 22px 22px}
+  #seussGate .sg-card::before{margin-bottom:26px}
+}
 @media (prefers-reduced-motion:reduce){#seussGate,#seussGate .sg-card{animation:none!important;transition:none!important}}
 `;
 

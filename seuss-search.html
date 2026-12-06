@@ -1,23 +1,21 @@
 <!DOCTYPE html>
-<html lang="en" data-ui="arctic" data-surface="search" class="seuss-gate-locked">
+<html lang="en" data-surface="search" class="seuss-gate-locked">
 <head>
 <meta charset="utf-8">
 <script src="./gate.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Seuss Search v3</title>
-<meta name="theme-color" content="#c3dcf3">
+<meta name="theme-color" content="#070707">
 <meta name="referrer" content="no-referrer">
 <!-- Do not preconnect or preload the relay here: gate.js loads first, and the
      page must not open a relay socket before the password gate unlocks. The
      search module adds the same hints from primeRelay() after unlock instead.
      The built-in relay is a community Wisp server, not a Workers or Render
      host: both of those egress networks can refuse Cloudflare-fronted sites. -->
-<link rel="stylesheet" href="./arctic-tokens.css">
 <script src="./blob-cloak.js"></script><script src="./cloak.js"></script>
 <style>
-  /* Seuss Search v3 is an Arctic page: one theme, no override layer. The palette
-     is arctic-tokens.css, which the arcade loads too, so the two pages cannot
-     drift apart; only the rules below live here. */
+  /* Seuss Search v3 base rules. mono.css supplies the monochrome edition and
+     the particle field; these rules keep the page's own layout and behaviour. */
   :root{color-scheme:light}
   *{box-sizing:border-box}
   html,body{height:100%}
@@ -66,7 +64,7 @@
   .actions button:hover,.actions a:hover{background:var(--a-wash);border-color:var(--a-blue);color:var(--a-blue-deep);transform:translateY(-1px)}
   .actions a{font-weight:700;font-size:13px}
 
-  /* ---------- landing: Arctic's new-tab card layout ---------- */
+  /* ---------- landing: the new-tab card layout ---------- */
   .landing{width:min(860px,calc(100% - 24px));margin:12px auto;display:flex;flex-direction:column;gap:12px}
   .landing .row{display:grid;gap:14px;align-items:stretch}
   .row-top{grid-template-columns:minmax(0,1fr) 252px}
@@ -109,19 +107,19 @@
   .speed{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;
     border:1px solid var(--a-line-soft);background:var(--a-white);color:var(--a-soft);font:inherit;
     font-size:11px;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
-  .speed:hover{background:var(--a-blue);color:var(--a-white);border-color:var(--a-blue-deep)}
+  .speed:hover{background:transparent;color:var(--a-ink);border-color:var(--a-ink)}
   .speed:disabled{opacity:.65;cursor:progress}
   /* The status dot carries the reading: blue for a good link, amber when it is
      slow, red when the relay is down. Each one has a white ring so it also
      stays visible while the pill is hovered and turns blue. */
-  .speed::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--a-blue);
-    box-shadow:0 0 0 1.5px var(--a-white),0 0 0 2.5px rgba(63,127,214,.35)}
-  .speed[data-quality="fast"]::before{box-shadow:0 0 0 1.5px var(--a-white),0 0 9px rgba(63,127,214,.7)}
-  .speed[data-quality="ok"]::before{background:var(--a-blue)}
+  .speed::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--a-ink);
+    box-shadow:0 0 0 1.5px var(--a-white),0 0 0 2.5px rgba(243,240,233,.22)}
+  .speed[data-quality="fast"]::before{box-shadow:0 0 0 1.5px var(--a-white),0 0 9px rgba(243,240,233,.4)}
+  .speed[data-quality="ok"]::before{background:var(--a-soft)}
   .speed[data-quality="slow"]::before{background:var(--a-slow);
-    box-shadow:0 0 0 1.5px var(--a-white),0 0 0 2.5px rgba(169,115,27,.4)}
+    box-shadow:0 0 0 1.5px var(--a-white),0 0 0 2.5px rgba(208,176,107,.3)}
   .speed[data-quality="down"]::before{background:var(--a-down);
-    box-shadow:0 0 0 1.5px var(--a-white),0 0 0 2.5px rgba(191,67,49,.4)}
+    box-shadow:0 0 0 1.5px var(--a-white),0 0 0 2.5px rgba(209,141,128,.3)}
   .speed:hover::before{background:var(--a-white);box-shadow:0 0 0 1.5px rgba(255,255,255,.55)}
   .speed:hover[data-quality="slow"]::before{background:#ffd08d}
   .speed:hover[data-quality="down"]::before{background:#ffb4a6}
@@ -132,11 +130,8 @@
     border:1px solid var(--a-line-soft);background:var(--a-white);color:var(--a-soft);
     font-size:11.5px;font-weight:650;text-align:left;transition:background .15s,border-color .15s}
   .ql-list button:hover{background:var(--a-wash);border-color:var(--a-blue)}
-  .ql-icon{flex:0 0 auto;display:grid;place-items:center;width:23px;height:23px;border-radius:7px;
-    background:#5d7c99;border:1px solid transparent;color:#fff;font-size:11px;font-weight:800}
-  .ql-discord{background:#5865f2}.ql-youtube{background:#ff0033}.ql-reddit{background:#ff4500}
-  .ql-tiktok{background:#111}.ql-github{background:#24292f}.ql-wikipedia{background:#3366cc}
-  .ql-instagram{background:linear-gradient(45deg,#f9ce34,#ee2a7b 55%,#6228d7)}.ql-archive{background:#4a6572}
+  .ql-icon{flex:0 0 auto;display:grid;place-items:center;width:23px;height:23px;border-radius:0;
+    background:transparent;border:1px solid var(--a-line);color:var(--a-ink);font-size:11px;font-weight:400}
   .ql-edit{margin-top:auto;align-self:center;padding:6px 10px;font-size:10.5px;font-weight:700;color:var(--a-mut)}
   .ql-edit:hover{color:var(--a-blue-deep)}
   .mini{display:flex;align-items:center;gap:11px;padding:13px 14px;text-decoration:none;color:var(--a-ink);
@@ -291,22 +286,24 @@
   /* A module that is blocked, 404s or throws before wiring the page would
      otherwise leave a convincing shell that does nothing. This notice is the
      last line of defence; it never covers the normal loading stage. */
-  .boot-error{position:fixed;z-index:9999;left:50%;bottom:18px;transform:translateX(-50%);width:min(620px,calc(100% - 24px));display:flex;gap:12px;align-items:center;padding:12px 14px;border:1px solid #d9a441;border-radius:12px;background:#241a0c;color:#ffe9c8;font:13px/1.45 system-ui,sans-serif;box-shadow:0 12px 40px #0008}
+  .boot-error{position:fixed;z-index:9999;left:50%;bottom:18px;transform:translateX(-50%);width:min(620px,calc(100% - 24px));display:flex;gap:12px;align-items:center;padding:12px 14px;border:1px solid #4a443b;border-radius:0;background:#12100d;color:#e6e0d5;font:13px/1.45 system-ui,sans-serif;box-shadow:0 12px 40px #0008}
   .boot-error[hidden]{display:none}
   .boot-error div{flex:1;min-width:0}
   .boot-error b{display:block;color:#fff;margin-bottom:2px}
-  .boot-error a,.boot-error button{flex:none;border:1px solid #d9a441;border-radius:8px;background:#3b2a12;color:#ffe9c8;padding:8px 10px;font:inherit;text-decoration:none;cursor:pointer}
-  .boot-error a:hover,.boot-error button:hover{background:#553c18}
+  .boot-error a,.boot-error button{flex:none;border:1px solid #4a443b;border-radius:0;background:transparent;color:#e6e0d5;padding:8px 10px;font:inherit;text-decoration:none;cursor:pointer}
+  .boot-error a:hover,.boot-error button:hover{background:#2a251f}
   .boot-error button:focus-visible,.boot-error a:focus-visible{outline:2px solid #fff;outline-offset:2px}
   @media (max-width:560px){.boot-error{align-items:stretch;flex-wrap:wrap}.boot-error a,.boot-error button{flex:1 1 auto;text-align:center}}
   @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
+<link rel="stylesheet" href="./mono.css?v=3">
 </head>
 <body>
 <noscript><div style="position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;padding:24px;background:#05070b;color:#eef4fb;font:600 15px/1.55 system-ui,sans-serif;text-align:center;visibility:visible">This arcade needs JavaScript to unlock. Enable JavaScript, then reload.</div></noscript>
+<canvas id="monoParticles" class="mono-particles" aria-hidden="true"></canvas>
 <div class="app">
   <header class="bar">
-    <a class="brand" href="./index.html?library=1#library" title="Back to the library">
+    <a class="brand" href="./index.html?library=1#library" aria-label="Back to the Seuss library" title="Back to the library">
       <span class="mark">✦</span>
       <b>Seuss<span>Search</span></b>
       <span class="pill">V3</span>
@@ -317,7 +314,7 @@
       <button type="submit">Go</button>
     </form>
     <div class="actions">
-      <a href="./index.html?library=1#library" id="toLibrary" title="Back to the games library">🎮 <span>Library</span></a>
+      <a href="./index.html?library=1#library" id="toLibrary" aria-label="Back to the games library" title="Back to the games library">🎮 <span>Library</span></a>
       <button type="button" id="back" title="Back" aria-label="Back">←</button>
       <button type="button" id="forward" title="Forward" aria-label="Forward">→</button>
       <button type="button" id="reload" title="Reload page" aria-label="Reload">↻</button>
@@ -404,6 +401,7 @@
     <a href="./index.html?library=1#library">← Games library</a>
     <code id="endpoint" class="foot-code">wss://wisp.freewisp.org/</code>
     <span>No DRM, logins or paid content is bypassed.</span>
+    <button type="button" class="motion-toggle" id="monoMotionToggle" aria-pressed="true" aria-label="Pause particle motion" hidden>Motion <b>On</b></button>
   </footer>
 </div>
 
@@ -494,6 +492,7 @@
 </div>
 
 <script src="./library.js"></script>
+<script src="./mono-effects.js?v=3"></script>
 <script>
 // Module imports are deferred; a blocked or broken import leaves the shell
 // looking ready. Start this watchdog before the module and let it clear itself

@@ -7,7 +7,7 @@ import { MIRROR_ORIGIN, HUB_ORIGIN, SURGE_MIRRORS, mirrorPageUrl } from "./surge
 // bypass the restricted proxy, that local launchers were actually built, and
 // that nothing still points at the retired Render service.
 // This is not a browser gameplay test or a remote-server availability test.
-const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, fallback, politeness, cloak, aresPage, blobModule, gate, surgeMirrors, mirrorBuilder, readme, callsJs, callsRoom, callsCss, devServer, wranglerConfig, glassCss, pagesWorkflow] = await Promise.all([
+const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, fallback, politeness, cloak, aresPage, blobModule, gate, surgeMirrors, mirrorBuilder, readme, callsJs, callsRoom, callsCss, devServer, wranglerConfig, monoCss, monoEffects, pagesWorkflow] = await Promise.all([
   fs.readFile("index.html","utf8"),
   fs.readFile("library.js","utf8"),
   fs.readFile("proxy-client.js","utf8"),
@@ -26,7 +26,8 @@ const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, fallback
   fs.readFile("calls.css", "utf8"),
   fs.readFile("server.mjs", "utf8"),
   fs.readFile("cloudflare/arcade/wrangler.jsonc", "utf8"),
-  fs.readFile("glass.css", "utf8"),
+  fs.readFile("mono.css", "utf8"),
+  fs.readFile("mono-effects.js", "utf8"),
   fs.readFile(".github/workflows/pages.yml", "utf8")
 ]);
 const site="https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/";
@@ -211,7 +212,7 @@ for(const [label,source,required] of [
   ["Viewer restricted remote launcher",html,["await openProxied(frame,x.url","frame.src=path.href","location.assign(localUrl.href)","if(path.origin!==location.origin)"]],
   // The front door: every entry page starts locked and loads the same gate. The
   // password itself never appears in the source, only its SHA-256 digest.
-  ["Password gate on the arcade",html,["class=\"seuss-gate-locked\"","src=\"./gate.js\"","<noscript>","SeussGate?.whenUnlocked","whenUnlocked(()=>{"]],
+  ["Password gate on the arcade",html,["class=\"seuss-gate-locked\"","data-surface=\"library\"","src=\"./gate.js\"","<noscript>","SeussGate?.whenUnlocked","whenUnlocked(()=>{"]],
   ["Password gate on the search page",searchPage,["class=\"seuss-gate-locked\"","src=\"./gate.js\"","<noscript>","SeussGate?.whenUnlocked","whenUnlocked(() => open(initial))","whenUnlocked(() => setTimeout"]],
   ["Password gate on the Ares page",aresPage,["class=\"seuss-gate-locked\"","src=\"./gate.js\"","<noscript>"]],
   ["Password gate client",gate,["seuss-gate-locked","seussGate","crypto.subtle.digest","PASSWORD_HASH","localStorage.setItem","window.SeussGate","seuss:unlocked","whenUnlocked","shieldKeys","form.requestSubmit()"]],
@@ -229,7 +230,10 @@ for(const [label,source,required] of [
   // without allow-same-origin, which is where a Blob URL comes out opaque.
   ["Blob:null cloak tab",cloak,["blobLauncher","SeussBlob.mount"]],
   ["Blob:null launcher module",blobModule,["shellDocument","launcherDocument","mount","URL.createObjectURL","blob:null","referrerpolicy=\"no-referrer\""]],
-  ["Seuss Search v3 page",searchPage,["<title>Seuss Search v3</title>","<span class=\"pill\">V3</span>","id=\"searchForm\"","id=\"relayOpts\"","id=\"engineOpts\"","id=\"transportPill\"","id=\"diagRows\"","id=\"toLibrary\"","id=\"bootError\"","__seussMarkReady","search-client.js?v=31"]],
+  ["Seuss Search v3 page",searchPage,["<title>Seuss Search v3</title>","data-surface=\"search\"","<span class=\"pill\">V3</span>","id=\"monoParticles\"","id=\"searchForm\"","id=\"relayOpts\"","id=\"engineOpts\"","id=\"transportPill\"","id=\"diagRows\"","id=\"toLibrary\"","id=\"bootError\"","__seussMarkReady","mono.css","mono-effects.js","search-client.js?v=31"]],
+  ["Monochrome library launch portal",html,["id=\"letterPortalToggle\"","role=\"switch\"","mono.css","mono-effects.js","SeussMono.portal"]],
+  ["Letter portal effect",monoEffects,["function playPortal","letter-portal","prefers-reduced-motion","SeussMono","portal"]],
+  ["Search particle field",monoEffects,["function startParticles","drawConnections","pointermove","prefers-reduced-motion","monoParticles"]],
   ["Seuss Search relay choice",searchClient,["readRelay","writeRelay","relayUrlError","seuss-relay","DEFAULT_RELAY","BLOCKED_RELAY_HOSTS"]],
   ["Cloudflare relay worker",arcadeWorker,["cloudflare:sockets","class WispRelay","wisp-1","ALLOW_PRIVATE_IPS"]],
   ["Pinned game routes",arcadeWorker,["emu-4.2.3","https://cdn.emulatorjs.org/4.2.3/data/","zelda-oot/rom.n64.part1","centipede/rom.zip","run2/Run2.swf","run2/ruffle.js","run2/4d882486fa9bfce731b9.wasm","run2/f7f28eb60b84863611ca.wasm","uwuclient/cluwuclient.html.part1","uwuclient/cluwuclient.html.part2","/approved-games/uwu-client/index.html","tomb-mask/UnityLoader.js","tomb-mask/totm.json","tomb-mask/totm.data.unityweb","tomb-mask/totm.wasm.code.unityweb","tomb-mask/totm.wasm.framework.unityweb","snow-rider/Build/UnityLoader.js","snow-rider/Build/SnowRider3D-gd-1.json","snow-rider/Build/SnowRider3D-gd-1.data.unityweb","snow-rider/Build/SnowRider3D-gd-1.wasm.code.unityweb","snow-rider/Build/SnowRider3D-gd-1.wasm.framework.unityweb.js","btd6Commit","gartenCommit","gartenFiles","/approved-assets/garten/","a82c94ea3e9a2f2cbc2e1d925007947134b4f156","repoHalloweenCommit","approvedRepoHalloweenFile","/approved-assets/repo-halloween/","edd5e11fae76bfe8966633f19a6e43935874a8b4","approvedBtd6Asset","/approved-assets/btd6/","9546494b3052e8e078fb28df7430ac35f42a8787"]],
@@ -449,7 +453,7 @@ if(!devServer.includes("/calls/ws")||!devServer.includes('from "./calls-room.js"
 if(!readme.includes("Seuss Calls"))errors.push("README does not document Seuss Calls");
 if(!callsCss.includes("#callsOverlay *"))errors.push("Seuss Calls styles are not scoped under the overlay");
 if(!callsCss.includes("#callsOverlay [hidden]"))errors.push("Seuss Calls hidden controls can be overridden by theme styles");
-if(/html\[data-ui="glass"\][^{]*\.calls-/.test(glassCss))errors.push("glass.css still carries retired Seuss Calls dialog styles");
+if(/\.calls-/.test(monoCss))errors.push("mono.css reaches into Seuss Calls; the lobby must keep its own styles");
 const adminHash=(callsRoom.match(/ADMIN_PASSWORD_HASH\s*=\s*"([a-f0-9]{64})"/)||[])[1];
 if(!adminHash)errors.push("the admin password hash is missing from the room");
 if(adminHash&&(html.includes(adminHash)||callsJs.includes(adminHash)))errors.push("the admin password hash is exposed to the browser");
