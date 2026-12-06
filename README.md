@@ -5,10 +5,12 @@ presented as a black-and-ivory editorial library.
 
 ## Monochrome edition
 
-The Library, Seuss Search, Cinema and Ares share one visual language in
-`mono.css`: near-black layered surfaces, Bodoni display headlines, DM Mono
-labels, hairline rules, square controls and grayscale imagery. The password gate
-uses the same monochrome system in `gate.js`. The old
+The Library, Seuss Search and Ares share one visual language in
+`mono.css`: near-black layered surfaces, Josefin Sans display and body text,
+hairline rules, square controls and grayscale imagery. Live clocks and poll
+counts use a system tabular fallback so their proportional figures cannot shift
+the layout every second. The password gate uses the same monochrome system in
+`gate.js`. The old
 Arctic, Liquid glass and Classic theme pickers and their stylesheets were
 removed; the library now has a single design instead of a theme switcher.
 
@@ -21,11 +23,14 @@ removed; the library now has a single design instead of a theme switcher.
   own a transition, so a second press cannot open a different game behind the
   first one.
 - **Search particles** — `seuss-search.html` draws a low-contrast particle field
-  on `#monoParticles`, with slow drift, nearby constellation lines and a pointer
-  scatter. It respects reduced motion, pauses in a hidden tab, keeps the search
+  on `#monoParticles`, with slow drift, nearby constellation lines and a landing
+  dispersion wave on entry, pointer movement and Home. Fast particles leave
+  short wakes, and clicks send out a stronger burst. The effect stays on the
+  new-tab view, respects reduced motion, pauses in a hidden tab, keeps the search
   form above the canvas and has a **Motion** switch in the footer.
-- **Calls is deliberately untouched.** `mono.css` has no `.calls-*` selectors;
-  `calls.css` still owns `#callsOverlay` and resets its children.
+- **Calls keeps its own stylesheet.** `mono.css` has no `.calls-*` selectors;
+  `calls.css` still owns `#callsOverlay` and resets its children, while using
+  the shared `--font` token so the lobby follows the same typography.
 
 ## GitHub Pages deployment
 
@@ -38,7 +43,7 @@ GitHub Actions builds the browser assets into `dist/` and deploys them to GitHub
 The static site serves the Scramjet worker under the GitHub Pages repository path. The curated player's tunneled requests use the separately hosted Cloudflare Wisp endpoint:
 `wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/`. Seuss Search v3 is independent of that Worker: it defaults to the public FreeWisp relay and explicitly refuses `workers.dev` and `onrender.com` endpoints. The player's direct CORS fetches for pinned CDNs do not use the relay.
 
-GitHub Pages cannot run a Wisp server, so proxied pages depend on a relay. For the curated player that relay is the Cloudflare Worker below; for Search v3 it is FreeWisp or a custom self-hosted Wisp server. Game pages Scramjet cannot carry (EmulatorJS, Unity and live-service pages) are published on Surge instead, and only their bulk data comes from the pinned source hosts. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
+GitHub Pages cannot run a Wisp server, so proxied pages depend on a relay. For the curated player that relay is the Cloudflare Worker below; for Search v3 it is FreeWisp or a custom self-hosted Wisp server. Game pages Scramjet cannot carry (EmulatorJS, Unity and live-service pages) are published on Surge instead, and only their bulk data comes from the pinned source hosts; Gorilla Tag's current boolonx build is the exception, because that host serves its complete Unity player directly. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
 
 ## Password gate
 
@@ -154,13 +159,18 @@ Paper Mario opens in a full tab because its emulator needs cross-origin
 isolation for threads, and the publisher's own COOP and COEP headers supply it
 after the Surge launcher redirects. Wacky Flip's Unity SDK will not run from
 the mirror, so its card is a link to the game's own page rather than an
-embedded frame; the catalogue has no unproxied third-party frame left.
+embedded frame. Gorilla Tag (Web) is a direct publisher frame too: its
+current boolonx host serves the complete Unity build, so the card streams that
+page and its 260 MB of assets directly instead of using the old split-part
+Surge wrapper.
 
-The Movies tab is now a single first-party **Seuss Cinema** card. It opens
-`cinema.html` in the player and streams a fixed programme of public-domain
-features directly from the Internet Archive. There is no third-party movie API,
-streaming server or embedded player to negotiate with, so a film either plays
-from its MP4 or shows a local retry message.
+The Movies tab carries **ShuttleTV**, **Projection Studios** and **Movy**.
+Each card opens the service's own route on the arcade Worker, which fetches the
+page, its scripts, chunks and catalogue calls and rewrites them onto the arcade
+origin. The sites' players and streams remain their own; if a mirror does not
+answer, the card offers the service's own page in a new tab. The site keeps its
+longstanding **Seuss Cinema & Arcade** name; the retired first-party Cinema page
+is not part of this catalogue.
 
 Live services cannot be copied, because their accounts, matchmaking and streams need
 their own backend, so the arcade mirrors games instead: those cards frame a route on
@@ -169,9 +179,9 @@ calls and rewrites them onto that origin. No live-service card's primary route
 leaves the arcade for a Surge page or a new tab, and a service that sends
 `X-Frame-Options` cannot break out of the player.
 
-- **Legacy movie mirrors:** `/movies/shuttle/`, `/movies/projection/`,
-  `/movies/movy/` and `/movies/youshows/` remain on the Worker for direct links,
-  but the library no longer routes a card to them.
+- **Movie mirrors:** `/movies/shuttle/`, `/movies/projection/` and
+  `/movies/movy/` carry the three Movies cards. The Worker also keeps the
+  `/movies/youshows/` route available for direct links outside the library.
 
 - **Games and publishers:** the same Worker carries `/approved-games/2v2/`,
   `/approved-games/needle/`, `/approved-games/dispatch/` and the MCTM legacy
@@ -659,8 +669,10 @@ The page is published by the Pages build, served by `server.mjs` at
 with a small local server and stubbed `browse()`/relay priming. It checks that
 the 18-second boot watchdog does not fire early, that a successful boot stays
 clear past that deadline, a `text/plain` relay failure, the retryable error card
-for an unreachable host, and Shorts-to-watch address normalization. Install a
-browser with `npx playwright install chromium` if the machine has no Chrome;
+for an unreachable host, Shorts-to-watch address normalization, the Josefin
+Sans stack, a drawing landing particle canvas and the Home dispersion wave.
+Install a browser with `npx playwright install chromium` if the machine has no
+Chrome;
 `PLAYWRIGHT_CHANNEL=chromium` forces the Playwright browser. The Pages workflow
 runs the transport checks and this browser check before deploying.
 

@@ -4,7 +4,14 @@
 (function () {
   "use strict";
 
-  var SERIF = '"Bodoni Moda","Bodoni MT",Didot,"Times New Roman",Georgia,serif';
+  var FALLBACK_DISPLAY = '"Josefin Sans","Segoe UI",system-ui,sans-serif';
+  function displayFont() {
+    try {
+      var font = getComputedStyle(document.documentElement).getPropertyValue("--font").trim();
+      if (font) return font;
+    } catch (error) { /* use the bundled fallback */ }
+    return FALLBACK_DISPLAY;
+  }
   var INK = "#f3f0e9";
   var reduceMotion = function () {
     return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -24,6 +31,7 @@
   function playPortal(item) {
     if (reduceMotion()) return Promise.resolve();
     if (pendingPortal) return pendingPortal;
+    var display = displayFont();
     var promise = new Promise(function (resolve) {
       if (document.querySelector(".letter-portal")) {
         resolve();
@@ -175,7 +183,7 @@
           ctx.save();
           ctx.translate(x, y);
           ctx.rotate(angle * 0.16 + glyph.tilt + (1 - enter) * 0.9);
-          ctx.font = "400 " + glyph.size + "px " + SERIF;
+          ctx.font = "400 " + glyph.size + "px " + display;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillStyle = "rgba(243,240,233," + alpha + ")";
@@ -283,7 +291,12 @@
     var dpr = 1;
     var particles = [];
     var pulses = [];
-    var pointer = { x: -1000, y: -1000, active: false };
+    var pointer = { x: -1000, y: -1000, active: false, energy: 0 };
+    var hero = document.getElementById("hero");
+    var view = document.getElementById("view");
+    function landingActive() {
+      return !hero || (hero.style.display !== "none" && !(view && view.classList.contains("on")));
+    }
     var frameId = 0;
     var running = false;
     var last = performance.now();
@@ -338,10 +351,10 @@
     function drawStatic() {
       ctx.clearRect(0, 0, width, height);
       drawConnections();
-      drawParticles(0);
+      drawParticles(0, false);
     }
 
-    function drawParticles(time) {
+    function drawParticles(time, allowTrails) {
       for (var i = 0; i < particles.length; i++) {
         var p = particles[i];
         ctx.save();
@@ -349,6 +362,18 @@
         ctx.globalAlpha = p.alpha;
         ctx.fillStyle = INK;
         ctx.strokeStyle = INK;
+        // A fast particle leaves a short wake, which makes a dispersion wave
+        // read as movement rather than a field that simply jumped.
+        var speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+        if (allowTrails && speed > 0.7) {
+          ctx.globalAlpha = Math.min(0.5, (speed - 0.7) * 0.22) * p.alpha;
+          ctx.lineWidth = 0.6;
+          ctx.beginPath();
+          ctx.moveTo(-p.vx * 5.5, -p.vy * 5.5);
+          ctx.lineTo(0, 0);
+          ctx.stroke();
+          ctx.globalAlpha = p.alpha;
+        }
         if (p.type === "tick") {
           ctx.rotate(p.tilt + time * 0.00004);
           ctx.lineWidth = 0.7;
@@ -396,13 +421,41 @@
           continue;
         }
         var progress = pulse.age / 900;
-        var radius = 18 + easeOut(progress) * 220;
+        var power = pulse.power || 1;
+        var radius = 18 + easeOut(progress) * 220 * power;
         ctx.beginPath();
         ctx.arc(pulse.x, pulse.y, radius, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(243,240,233," + (1 - progress) * 0.22 + ")";
+        ctx.strokeStyle = "rgba(243,240,233," + (1 - progress) * 0.22 * Math.min(power, 1.5) + ")";
         ctx.lineWidth = 0.8;
         ctx.stroke();
       }
+    }
+
+    // Push nearby particles away from a point. The squared falloff keeps the
+    // centre lively without turning distant particles into a straight line.
+    function disperse(x, y, strength, radius) {
+      if (reduced || !userEnabled) return;
+      strength = strength || 2.4;
+      radius = radius || 320;
+      for (var i = 0; i < particles.length; i++) {
+        var p = particles[i];
+        var dx = p.x - x;
+        var dy = p.y - y;
+        var distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance >= radius) continue;
+        if (distance < 1) {
+          var angle = Math.random() * Math.PI * 2;
+          dx = Math.cos(angle);
+          dy = Math.sin(angle);
+          distance = 1;
+        }
+        var falloff = 1 - distance / radius;
+        falloff *= falloff;
+        p.vx += (dx / distance) * strength * falloff;
+        p.vy += (dy / distance) * strength * falloff;
+      }
+      pulses.push({ x: x, y: y, age: 0, power: clamp(0.65 + strength * 0.28, 0.65, 1.6) });
+      if (pulses.length > 5) pulses.shift();
     }
 
     function step(now) {
@@ -412,14 +465,15 @@
       ctx.clearRect(0, 0, width, height);
       drawConnections();
 
+      var homeActive = landingActive();
       for (var i = 0; i < particles.length; i++) {
         var p = particles[i];
-        if (pointer.active) {
+        if (pointer.active && homeActive) {
           var dx = p.x - pointer.x;
           var dy = p.y - pointer.y;
           var distance = Math.sqrt(dx * dx + dy * dy);
-          if (distance < 150 && distance > 0.1) {
-            var force = (1 - distance / 150) * 0.14;
+          if (distance < 170 && distance > 0.1) {
+            var force = (1 - distance / 170) * 0.18 * (1 + pointer.energy);
             p.vx += (dx / distance) * force;
             p.vy += (dy / distance) * force;
           }
@@ -435,11 +489,17 @@
       }
 
       drawPulses(delta);
-      drawParticles(now);
+      drawParticles(now, true);
+      pointer.energy *= 0.94;
       frameId = window.requestAnimationFrame(step);
     }
 
     function onPointerMove(event) {
+      if (pointer.active) {
+        var dx = event.clientX - pointer.x;
+        var dy = event.clientY - pointer.y;
+        pointer.energy = Math.min(1.4, pointer.energy + Math.min(1, Math.sqrt(dx * dx + dy * dy) / 70));
+      }
       pointer.x = event.clientX;
       pointer.y = event.clientY;
       pointer.active = true;
@@ -447,6 +507,7 @@
 
     function onPointerLeave() {
       pointer.active = false;
+      pointer.energy = 0;
       pointer.x = -1000;
       pointer.y = -1000;
     }
@@ -456,19 +517,7 @@
       pointer.x = event.clientX;
       pointer.y = event.clientY;
       pointer.active = true;
-      pulses.push({ x: event.clientX, y: event.clientY, age: 0 });
-      if (pulses.length > 4) pulses.shift();
-      for (var i = 0; i < particles.length; i++) {
-        var p = particles[i];
-        var dx = p.x - event.clientX;
-        var dy = p.y - event.clientY;
-        var distance = Math.sqrt(dx * dx + dy * dy);
-        if (distance < 300 && distance > 0.1) {
-          var force = (1 - distance / 300) * 2.4;
-          p.vx += (dx / distance) * force;
-          p.vy += (dy / distance) * force;
-        }
-      }
+      if (landingActive()) disperse(event.clientX, event.clientY, 3.4, 420);
     }
 
     window.addEventListener("resize", resize);
@@ -494,6 +543,9 @@
       frameId = window.requestAnimationFrame(step);
     }
     return {
+      disperse: function (x, y, strength, radius) {
+        disperse(x, y, strength, radius);
+      },
       setEnabled: function (next) {
         userEnabled = !!next;
         if (reduced || !userEnabled) {
@@ -533,12 +585,37 @@
     var canvas = document.getElementById("monoParticles");
     if (!canvas) return;
     particleField = startParticles(canvas);
+    var hero = document.getElementById("hero");
+    // The landing view gets one deliberate wave on entry and another when the
+    // reader returns home; the newer wave also carries the stronger cursor
+    // dispersion. It never runs while a proxied page is open.
+    function burstLanding() {
+      if (!hero || hero.style.display === "none" || !particleField) return;
+      var rect = hero.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      particleField.disperse(
+        rect.left + rect.width * 0.28,
+        rect.top + rect.height * 0.34,
+        2.2,
+        Math.max(380, rect.width * 0.72)
+      );
+    }
+    if (hero) {
+      var scheduleEntry = function () { setTimeout(burstLanding, 500); };
+      if (window.SeussGate && !window.SeussGate.unlocked)
+        window.addEventListener("seuss:unlocked", scheduleEntry, { once: true });
+      else scheduleEntry();
+      window.addEventListener("seuss:home", function () {
+        setTimeout(burstLanding, 40);
+      }, { passive: true });
+    }
     var button = document.getElementById("monoMotionToggle");
     if (button) {
       button.addEventListener("click", function () {
         var next = button.getAttribute("aria-pressed") !== "true";
         try { localStorage.setItem("seussSearchMotion", next ? "on" : "off"); } catch (error) {}
         if (particleField) particleField.setEnabled(next);
+        if (next) setTimeout(burstLanding, 80);
         syncMotionToggle();
       });
     }

@@ -49,6 +49,11 @@ if(rows.length<9)errors.push("Arcade catalogue entries could not be parsed");
 const allowedMatch=client.match(/const allowed = new Set\(\[([^\]]+)\]\)/);
 if(!allowedMatch)errors.push("Restricted proxy host allowlist not found");
 const allowed=new Set((allowedMatch?.[1]||"").split(",").map(v=>v.trim().replace(/^"|"$/g,"")));
+// Direct publisher frames never enter Scramjet, so they do not belong in the
+// proxy allowlist. Keep their hosts explicit here instead.
+const directHosts=new Set(["gtagwebstorage.boolonx.com"]);
+const hostKnown=host=>[...allowed].some(candidate=>host===candidate||host.endsWith("."+candidate))||
+  [...directHosts].some(candidate=>host===candidate||host.endsWith("."+candidate));
 const approved=new Set(
   [...client.matchAll(/"https:\/\/[^"]+"/g)].map(match=>match[0].slice(1,-1))
 );
@@ -72,6 +77,28 @@ const entries=rows.map(line=>({
   isolated:line.includes("needsIsolation:true"),
   external:line.includes("external:true")
 }));
+// The Movies tab is exactly these three Worker-backed cards. Keeping the
+// assertion here catches a card disappearing or being pointed at a dead route
+// even when the generic catalogue checks still pass.
+for(const [id,route] of [["shuttle","/movies/shuttle/"],["projection","/movies/projection/"],["movy","/movies/movy/"]]){
+  const entry=entries.find(candidate=>candidate.id===id);
+  if(!entry)errors.push("Movie card is missing: "+id);
+  else if(entry.url!=="https://"+relayHost+route)errors.push(id+": movie card must use "+route);
+  else if(!entry.direct)errors.push(id+": movie card must be embedded in the player");
+}
+const gorilla=entries.find(entry=>entry.id==="gorilla-tag-web");
+if(!gorilla)errors.push("Gorilla Tag card is missing");
+else{
+  const expected="https://gtagwebstorage.boolonx.com/index.html";
+  if(gorilla.url!==expected)errors.push("Gorilla Tag must use the current boolonx build");
+  if(!gorilla.direct)errors.push("Gorilla Tag must be embedded directly, not relayed through Scramjet");
+  if(gorilla.openInTab!==expected)errors.push("Gorilla Tag must keep the same-host fallback tab");
+}
+if(/seuss-gorilla-tag\.surge\.sh/.test(libraryJs+client))errors.push("Gorilla Tag still points at the retired split-part Surge build");
+if(entries.some(entry=>entry.id==="cinema"))errors.push("Retired Seuss Cinema card is still in the catalogue");
+for(const retired of ["cinema.html","cinema.css","cinema.js"]){
+  try{await fs.access(path.join("dist",retired));errors.push("Retired Cinema file is still published: "+retired);}catch{}
+}
 const seenIds=new Set();
 for(const entry of entries){
   if(!entry.id)continue;
@@ -82,7 +109,7 @@ const knownHost=value=>{
   try{
     const probe=new URL(value);
     const host=probe.hostname.toLowerCase();
-    return probe.protocol==="https:" && [...allowed].some(candidate=>host===candidate||host.endsWith("."+candidate));
+    return probe.protocol==="https:" && hostKnown(host);
   }catch{return false;}
 };
 for(const mirror of SURGE_MIRRORS){
@@ -130,9 +157,8 @@ for(const entry of entries){
     // pages load their pinned URL in the frame instead of through the proxy.
     if(entry.direct)directCount++; else if(entry.newTab)newTabCount++; else remoteCount++;
     const host=url.hostname.toLowerCase();
-    if(url.protocol!=="https:" ||
-       ![...allowed].some(candidate=>host===candidate||host.endsWith("."+candidate)))
-      errors.push(entry.id+": remote destination is not on proxy host allowlist");
+    if(url.protocol!=="https:" || !hostKnown(host))
+      errors.push(entry.id+": remote destination is not on a known host");
     // A card the player frames itself or opens in its own tab never passes
     // through Scramjet, so an exact proxy entry would be dead weight; what
     // matters is that its host is one the arcade knows.
@@ -472,8 +498,8 @@ if(errors.length){
   process.exitCode=1;
 }else{
   console.log("Routing audit passed: "+entries.length+" entries ("+localCount+" local, "+remoteCount+" via restricted Wisp, "+directCount+" direct framed pages, "+newTabCount+" full-tab pages, "+externalCount+" links out; "+isolatedCount+" of these open top-level for isolation).");
-  console.log("Remote pages use Scramjet; pinned CDNs use direct CORS, and EmulatorJS or Unity pages are embedded from the Surge mirror. No Render host remains.");
-  if(directCount)console.log(directCount+" entries are embedded from a Surge mirror page or are first-party builds; the catalogue labels any remaining publisher frame.");
+  console.log("Remote pages use Scramjet; pinned CDNs use direct CORS, and most EmulatorJS or Unity pages are embedded from the Surge mirror. Gorilla Tag frames its publisher's complete build. No Render host remains.");
+  if(directCount)console.log(directCount+" entries are embedded directly; the catalogue labels any remaining publisher frame.");
   if(newTabCount)console.log(newTabCount+" entries open in a full tab, where isolation and engine requirements can work outside the player sandbox.");
   console.log("This checks routing and published files, not emulator gameplay or third-party asset availability.");
 }

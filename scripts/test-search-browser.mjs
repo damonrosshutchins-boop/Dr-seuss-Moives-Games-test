@@ -218,25 +218,63 @@ try {
     { waitUntil: "domcontentloaded" }
   );
   await shortsPage.waitForFunction(() => window.__browseCalls === 1, null, { timeout: 8000 });
-  const shorts = await shortsPage.evaluate(() => ({
-    address: document.querySelector("#addr").value,
-    requested: window.__lastBrowse,
-    view: document.querySelector("#view").classList.contains("on")
-  }));
+  // The particle loop starts on DOMContentLoaded; let it paint before sampling.
+  await shortsPage.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const shorts = await shortsPage.evaluate(() => {
+    const canvas = document.querySelector("#monoParticles");
+    let ink = 0;
+    if (canvas) {
+      const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let i = 3; i < data.length; i += 4) if (data[i]) ink++;
+    }
+    return {
+      address: document.querySelector("#addr").value,
+      requested: window.__lastBrowse,
+      view: document.querySelector("#view").classList.contains("on"),
+      bodyFont: getComputedStyle(document.body).fontFamily,
+      wordmarkFont: getComputedStyle(document.querySelector(".wordmark")).fontFamily,
+      particleInk: ink
+    };
+  });
   // The page's real resolveTarget() owns the normalization; the stub only records
   // the raw value it was handed, so this cannot pass by normalizing twice.
   assert.equal(shorts.address, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
   assert.equal(shorts.requested, "https://www.youtube.com/shorts/dQw4w9WgXcQ?feature=share");
   assert.equal(shorts.view, true);
+  assert.match(shorts.bodyFont, /Josefin Sans/);
+  assert.match(shorts.wordmarkFont, /Josefin Sans/);
+  assert.ok(shorts.particleInk > 0, "the landing particle canvas must draw");
   assert.equal(await shortsPage.evaluate(() => window.__seussReady), true);
   assert.equal(await shortsPage.locator("#bootError").isHidden(), true);
+  // Returning Home must restore the landing view and emit a dispersion ring.
+  // Wait past the entry-wave timer before instrumenting so this cannot pass on
+  // the wrong wave. Particle dots are smaller than 10px, so a larger arc is
+  // the dispersion ring itself.
+  await shortsPage.waitForTimeout(650);
+  await shortsPage.evaluate(() => {
+    window.__seussPulseArcs = 0;
+    const proto = CanvasRenderingContext2D.prototype;
+    const original = proto.arc;
+    proto.arc = function (x, y, radius, ...rest) {
+      if (this.canvas?.id === "monoParticles" && radius > 10) window.__seussPulseArcs++;
+      return original.call(this, x, y, radius, ...rest);
+    };
+  });
+  await shortsPage.locator("#home").click();
+  await shortsPage.waitForFunction(() => window.__seussPulseArcs > 0, null, { timeout: 2500 });
+  const landing = await shortsPage.evaluate(() => ({
+    heroVisible: getComputedStyle(document.getElementById("hero")).display !== "none",
+    view: document.getElementById("view").classList.contains("on")
+  }));
+  assert.equal(landing.heroVisible, true);
+  assert.equal(landing.view, false);
   // A successful boot must cancel the watchdog, not merely hide it before the
   // deadline. Keep the page open past 18 seconds and confirm it stays hidden.
   await shortsPage.waitForTimeout(19000);
   assert.equal(await shortsPage.locator("#bootError").isHidden(), true);
   await shortsPage.close();
 
-  console.log("Search browser checks passed: boot watchdog, text/plain relay failure, unreachable host, Shorts→watch.");
+  console.log("Search browser checks passed: boot watchdog, text/plain relay failure, unreachable host, Shorts→watch, Josefin Sans, particles and landing dispersion.");
 } finally {
   await Promise.all(contexts.map(context => context.close().catch(() => {})));
   await browser?.close().catch(() => {});

@@ -4,6 +4,7 @@
    clean base before the lobby's own classes apply. */
 #callsOverlay * {
   all: revert;
+  font-family: inherit;
 }
 
 #callsOverlay [hidden] {
@@ -25,7 +26,7 @@
   padding: 20px;
   background: rgba(5, 6, 10, 0.62);
   color: #f2f3f5;
-  font-family: "gg sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: var(--font, "Josefin Sans", "Segoe UI", system-ui, -apple-system, sans-serif);
 }
 
 #callsOverlay.hidden,
@@ -3040,8 +3041,8 @@ body.calls-no-select {
 #callsOverlay .calls-poll-count {
   flex: none;
   color: #b5bac1;
+  font-family: var(--numeric, ui-monospace, "SFMono-Regular", Consolas, monospace);
   font-size: 11px;
-  font-variant-numeric: tabular-nums;
 }
 
 #callsOverlay .calls-poll-closed .calls-poll-option {
