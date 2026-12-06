@@ -14,9 +14,11 @@ const require=createRequire(import.meta.url);
 const dirOf=(pkg)=>path.dirname(require.resolve(pkg));
 const app=express();
 const allowedOrigin=new Set(["https://damonrosshutchins-boop.github.io",...(process.env.ALLOWED_ORIGINS||"").split(",").map(x=>x.trim()).filter(Boolean)]);
-// Seuss Search v2 runs over an unrestricted public-web relay: any hostname,
-// any port, TCP and UDP. wisp-js checks the whitelist with a truthiness test,
-// so `null` is the only value that disables it - an empty array blocks all.
+// Seuss Search v3 runs over an unrestricted public-web relay: any hostname,
+// any port, TCP and UDP. The deployed site uses the FreeWisp community relay;
+// this local /wisp/ endpoint is the default when the page is opened on loopback.
+// wisp-js checks the whitelist with a truthiness test, so `null` is the only
+// value that disables it - an empty array blocks all.
 wisp.options.hostname_whitelist=null;
 wisp.options.port_whitelist=null;
 wisp.options.allow_udp_streams=true;

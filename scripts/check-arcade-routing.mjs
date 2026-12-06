@@ -7,13 +7,14 @@ import { MIRROR_ORIGIN, HUB_ORIGIN, SURGE_MIRRORS, mirrorPageUrl } from "./surge
 // bypass the restricted proxy, that local launchers were actually built, and
 // that nothing still points at the retired Render service.
 // This is not a browser gameplay test or a remote-server availability test.
-const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, politeness, cloak, aresPage, blobModule, gate, surgeMirrors, mirrorBuilder, readme, callsJs, callsRoom, callsCss, devServer, wranglerConfig, glassCss, pagesWorkflow] = await Promise.all([
+const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, fallback, politeness, cloak, aresPage, blobModule, gate, surgeMirrors, mirrorBuilder, readme, callsJs, callsRoom, callsCss, devServer, wranglerConfig, glassCss, pagesWorkflow] = await Promise.all([
   fs.readFile("index.html","utf8"),
   fs.readFile("library.js","utf8"),
   fs.readFile("proxy-client.js","utf8"),
   fs.readFile("cloudflare/arcade/worker.mjs","utf8"),
   fs.readFile("seuss-search.html","utf8"),
   fs.readFile("search-client.js","utf8"),
+  fs.readFile("proxy-fallback.js","utf8"),
   fs.readFile("proxy-politeness.js","utf8"),
   fs.readFile("cloak.js","utf8"),fs.readFile("ares.html","utf8"),fs.readFile("blob-cloak.js","utf8"),
     fs.readFile("gate.js", "utf8"),
@@ -220,15 +221,16 @@ for(const [label,source,required] of [
   ["Cloudflare relay policy",arcadeWorker,["isPrivateHost","connect({ hostname: host, port })","function denyOrigin","ALLOW_PRIVATE_IPS","const SELF_ORIGIN"]],
   // The search client navigates through a frame handle it owns, and a lost route
   // must be probed and repaired before the reader sees a static-host 404.
-  ["Seuss Search v2 client",searchClient,["wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/",".go(target.href)","html.duckduckgo.com/html/?q=","Only http and https pages","browserLikeTransport","politeTransport","probeRouting","setupMessagePort","recoverFrame","normalizedRelay","SCRAMJET_PARAMS","frameDestination"]],
+  ["Seuss Search v3 client",searchClient,["wss://wisp.freewisp.org/","DualTransport",".go(target.href)","html.duckduckgo.com/html/?q=","mojeek.com/search","Only http and https pages","browserLikeTransport","politeTransport","proxy-fallback.js?v=5","probeRouting","setupMessagePort","recoverFrame","normalizedRelay","SCRAMJET_PARAMS","frameDestination","destinationFromRoute","frameReadiness","isTransientFailure","watch?v=","readEngine","transportStatus"]],
+  ["Seuss Search v3 dual transport",fallback,["class DualTransport","classifyTransportError","isAbort","SAFE_METHODS","preferenceFor","combinedError","ProxyTransportError","WebSocket handshake","ssl connect error"]],
   ["Rate-limit politeness",politeness,["429","503","retry-after","politeTransport"]],
   ["Blank disguise full screen",cloak,["requestFullscreen","exitFullscreen","fullscreenchange","userActivation","focusIsInOwnFrame","FRAME_FOCUS_MS"]],
   // The blob:null tab only works if its launcher stays inside a sandboxed frame
   // without allow-same-origin, which is where a Blob URL comes out opaque.
   ["Blob:null cloak tab",cloak,["blobLauncher","SeussBlob.mount"]],
   ["Blob:null launcher module",blobModule,["shellDocument","launcherDocument","mount","URL.createObjectURL","blob:null","referrerpolicy=\"no-referrer\""]],
-  ["Seuss Search v2 page",searchPage,["id=\"searchForm\"","id=\"relayOpts\"","id=\"toLibrary\"","search-client.js"]],
-  ["Seuss Search relay choice",searchClient,["readRelay","writeRelay","seuss-relay","wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/"]],
+  ["Seuss Search v3 page",searchPage,["<title>Seuss Search v3</title>","<span class=\"pill\">V3</span>","id=\"searchForm\"","id=\"relayOpts\"","id=\"engineOpts\"","id=\"transportPill\"","id=\"diagRows\"","id=\"toLibrary\"","id=\"bootError\"","__seussMarkReady","search-client.js?v=30"]],
+  ["Seuss Search relay choice",searchClient,["readRelay","writeRelay","relayUrlError","seuss-relay","DEFAULT_RELAY","BLOCKED_RELAY_HOSTS"]],
   ["Cloudflare relay worker",arcadeWorker,["cloudflare:sockets","class WispRelay","wisp-1","ALLOW_PRIVATE_IPS"]],
   ["Pinned game routes",arcadeWorker,["emu-4.2.3","https://cdn.emulatorjs.org/4.2.3/data/","zelda-oot/rom.n64.part1","centipede/rom.zip","run2/Run2.swf","run2/ruffle.js","run2/4d882486fa9bfce731b9.wasm","run2/f7f28eb60b84863611ca.wasm","uwuclient/cluwuclient.html.part1","uwuclient/cluwuclient.html.part2","/approved-games/uwu-client/index.html","tomb-mask/UnityLoader.js","tomb-mask/totm.json","tomb-mask/totm.data.unityweb","tomb-mask/totm.wasm.code.unityweb","tomb-mask/totm.wasm.framework.unityweb","snow-rider/Build/UnityLoader.js","snow-rider/Build/SnowRider3D-gd-1.json","snow-rider/Build/SnowRider3D-gd-1.data.unityweb","snow-rider/Build/SnowRider3D-gd-1.wasm.code.unityweb","snow-rider/Build/SnowRider3D-gd-1.wasm.framework.unityweb.js","btd6Commit","gartenCommit","gartenFiles","/approved-assets/garten/","a82c94ea3e9a2f2cbc2e1d925007947134b4f156","repoHalloweenCommit","approvedRepoHalloweenFile","/approved-assets/repo-halloween/","edd5e11fae76bfe8966633f19a6e43935874a8b4","approvedBtd6Asset","/approved-assets/btd6/","9546494b3052e8e078fb28df7430ac35f42a8787"]],
   ["1v1.LOL pinned Unity route",arcadeWorker,["oneVOneCommit","af28b6e4c6ac08827a3404d33defd626cd236f74","n-101-1/1@","/approved-assets/imported/1v1/","new URL(file, base)"]],
@@ -253,9 +255,24 @@ for(const [label,source,required] of [
   for(const snippet of required)if(!source.includes(snippet))errors.push(label+": missing "+snippet);
 }
 // Every game now loads through the Cloudflare Worker; the Render service is gone.
-for(const [label,source] of [["arcade page",html],["player client",client],["search page",searchPage],["search client",searchClient]]){
+// The Search page, client and router are checked by the endpoint-specific rule
+// below instead: they name Render only to explain why a relay is refused.
+for(const [label,source] of [["arcade page",html],["player client",client]]){
   if(/onrender\.com/.test(source))errors.push(label+": still points at the retired Render service");
 }
+// Seuss Search v3 is no longer allowed to use a Workers or Render relay. The
+// words may appear in the rejection message, but a wss endpoint on either host
+// would mean the bug is back.
+for(const [label,source] of [["search page",searchPage],["search client",searchClient],["transport router",fallback]]){
+  if(/wss?:\/\/[^"'\s]*(?:workers\.dev|onrender\.com)/i.test(source))
+    errors.push(label+": uses a blocked workers.dev/onrender.com relay endpoint");
+}
+if(!/## Seuss Search v3/.test(readme))errors.push("README has no Seuss Search v3 section");
+if(!/wisp\.freewisp\.org/.test(readme))errors.push("README does not name the built-in Search relay");
+if(!/Search v3 no longer uses this relay/.test(await fs.readFile("cloudflare/wisp-relay/README.md","utf8")))
+  errors.push("The standalone Wisp relay README still tells Search to use a workers.dev endpoint");
+if(!/Seuss Search <b>v3<\/b>/.test(html))errors.push("Arcade sidebar still links to an older Seuss Search brand");
+if(!/Seuss Search v3 library grid/.test(libraryJs))errors.push("Library comment still names Seuss Search v2");
 for(const name of await fs.readdir("games")){
   const file=path.join("games",name,"index.html");
   let source;

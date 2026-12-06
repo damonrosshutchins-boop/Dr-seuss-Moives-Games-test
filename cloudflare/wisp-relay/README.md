@@ -1,8 +1,9 @@
 # Seuss Wisp relay (Cloudflare Workers)
 
-A Wisp v1 relay for Seuss Search, running entirely on Cloudflare: one Durable
-Object per client websocket, TCP through `cloudflare:sockets`. Nothing here needs
-a server you have to keep alive.
+A Wisp v1 relay reference implementation, running entirely on Cloudflare: one
+Durable Object per client websocket, TCP through `cloudflare:sockets`. Nothing
+here needs a server you have to keep alive. Seuss Search v3 does not use it; see
+"Relationship to Seuss Search v3" below.
 
 ```
 cloudflare/wisp-relay/
@@ -39,15 +40,19 @@ curl https://seuss-wisp-relay.<your-subdomain>.workers.dev/health
 # {"ok":true,"service":"seuss-wisp-relay-cloudflare","protocol":"wisp-1",...}
 ```
 
-## Point Seuss Search at it
+## Relationship to Seuss Search v3
 
-1. Open `…/Dr-seuss-Moives-Games-test/seuss-search.html` → **⚙ Settings**.
-2. Paste the `wss://…/wisp/` URL into **Cloudflare relay URL**.
-3. Pick **Cloudflare** under Relay → **Apply & reload**.
+Search v3 no longer uses this relay. Its built-in endpoint is a community Wisp
+server, and Settings rejects `workers.dev` and `onrender.com` endpoints because
+Workers egress cannot reliably open TCP sockets to Cloudflare-fronted sites such
+as Discord. The failure looked like `libcurl 35: SSL connect error` at the
+browser even though the relay had refused the destination.
 
-The choice is stored in `localStorage` (`seuss-relay`), so it survives reloads on
-that browser only. This standalone relay is now optional: `cloudflare/arcade`
-serves the same `/wisp/` endpoint (and every game asset route) by default.
+This Worker remains a reference implementation for self-hosting. If you want to
+use it, put it behind a custom domain with a `wss://` endpoint on a host that is
+**not** `workers.dev`, then paste that URL into **Settings → Relay → Custom**.
+`cloudflare/arcade` serves a `/wisp/` endpoint for the curated player, but Search
+v3 neither defaults to it nor accepts its workers.dev address.
 
 ## Policy
 

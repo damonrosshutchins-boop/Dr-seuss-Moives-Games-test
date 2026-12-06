@@ -10,10 +10,10 @@ GitHub Actions builds the browser assets into `dist/` and deploys them to GitHub
 2. Check **Actions → Deploy Cinema Arcade to GitHub Pages** to see build/deploy results.
 3. Visit https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/
 
-The static site serves the Scramjet worker under the GitHub Pages repository path. The search page and the curated player's tunneled requests use the separately hosted Cloudflare Wisp endpoint:
-`wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/`. The player's direct CORS fetches for pinned CDNs do not use the relay.
+The static site serves the Scramjet worker under the GitHub Pages repository path. The curated player's tunneled requests use the separately hosted Cloudflare Wisp endpoint:
+`wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/`. Seuss Search v3 is independent of that Worker: it defaults to the public FreeWisp relay and explicitly refuses `workers.dev` and `onrender.com` endpoints. The player's direct CORS fetches for pinned CDNs do not use the relay.
 
-GitHub Pages cannot run a Wisp server, so proxied pages depend on the Cloudflare Worker below. The worker is the transport; the game pages Scramjet cannot carry (EmulatorJS, Unity and live-service pages) are published on Surge instead, and only their bulk data comes from the pinned source hosts. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
+GitHub Pages cannot run a Wisp server, so proxied pages depend on a relay. For the curated player that relay is the Cloudflare Worker below; for Search v3 it is FreeWisp or a custom self-hosted Wisp server. Game pages Scramjet cannot carry (EmulatorJS, Unity and live-service pages) are published on Surge instead, and only their bulk data comes from the pinned source hosts. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
 
 ## Password gate
 
@@ -55,9 +55,11 @@ No game page under `games/` or built Surge page points at
 `seuss-arcade-relay.damonrosshutchins.workers.dev`; `scripts/check-arcade-routing.mjs`
 fails if one names it again. The remaining live-service and legacy cards go
 through the Worker's `/approved-games/` and legacy routes, not `/mirror/`. The player sends every page through Scramjet where it can
-run. Some hosts and engines cannot go through it at all: Cloudflare-fronted sites
-(the relay may not open sockets to Cloudflare's addresses) and EmulatorJS or
-Unity pages, whose workers Scramjet does not route. Those cards are embedded
+run. Some hosts and engines cannot go through the game Worker at all:
+Cloudflare-fronted sites (the Worker may not open sockets to Cloudflare's own
+addresses) and EmulatorJS or Unity pages, whose workers Scramjet does not route.
+Search v3 is not subject to that first limitation because its default relay uses
+a different egress path. Those cards are embedded
 from a fixed Surge page instead, so the player still frames the game itself.
 Pinned third-party runtimes and fonts (jsDelivr, EmulatorJS, Google Fonts)
 still load directly, because several engines will not run from anywhere else.
@@ -196,7 +198,7 @@ deploys the Worker too when a `CLOUDFLARE_API_TOKEN` secret is configured.
 `server.mjs` and `render.yaml` stay in the repository as the older local Node
 server, but the published arcade no longer calls Render, and
 `scripts/check-arcade-routing.mjs` fails the build if a `*.onrender.com` URL
-returns.
+returns or if Seuss Search names a Workers/Render relay endpoint.
 
 ## Seuss Calls
 
@@ -611,17 +613,17 @@ hand in `cloudflare/arcade/`; the Seuss Calls dock says so instead of waiting on
 admin, owner and Head Dev access; otherwise the committed default admin hash is
 used and the extra owner and Head Dev codes are disabled.
 
-## Seuss Search v2
+## Seuss Search v3
 
 `seuss-search.html` and `search-client.js` are a search-driven browser on the same
 Scramjet runtime as the player, but with no destination allowlist: they open any
-http(s) page the relay can reach. Queries go to DuckDuckGo's HTML endpoint
-(`https://html.duckduckgo.com/html/?q=`), which answers with a server-rendered
-results page (its 202 status is normal and still carries results). Bing is tried
-automatically when DuckDuckGo returns a bot check instead of results. Anything
-that looks like a host opens directly. The page is published by the Pages build,
-served by `server.mjs` at `/seuss-search.html`, and linked from the library
-sidebar.
+public http(s) page the relay can reach. Queries start at DuckDuckGo's HTML
+endpoint (`https://html.duckduckgo.com/html/?q=`), which returns a server-rendered
+results page (its 202 status is normal and still carries results). If that engine
+returns a bot check or the navigation fails, the page tries Bing, then Mojeek,
+before reporting the failure. Anything that looks like a host opens directly.
+The page is published by the Pages build, served by `server.mjs` at
+`/seuss-search.html`, and linked from the library sidebar.
 
 Navigation is verified rather than assumed. Before each open the client probes
 its Scramjet route, re-runs the controller handshake when the browser has stopped
@@ -633,65 +635,109 @@ parameters), and a navigation the page did not start — a result link, Back, or
 Reload — gets the same route check and repair before a 404 is left on screen. The
 current query is kept in `?q=` so a reload or a shared link reopens it.
 
-Relay policy in `server.mjs`:
+Loading is designed to fail visibly instead of leaving a dead shell. A page module
+that is blocked, throws, or never finishes leaves a fixed recovery notice with a
+reload button after 18 seconds; it clears as soon as the real client is wired. A
+direct destination hit by a timeout or lost relay route gets one automatic retry,
+offline devices get an immediate explanation, and an address redirected through
+the proxy has its Scramjet query flags separated from the destination's own query
+so the address bar cannot fold `$io` into a video id.
+An in-page link that starts a navigation but never fires a load event is checked
+for readiness and becomes the same retryable error card after 15 seconds; all
+three search engines returning a bot check is shown as a retryable failure too.
+
+YouTube Shorts and `youtu.be` links are normalized to the equivalent
+`https://www.youtube.com/watch?v=…` page before they enter the proxy. Shorts
+normally depends on a client-side redirect that can lose its destination query or
+stop on the Shorts SPA; the watch page is the same video without that redirect and
+plays with the proxied MediaSource stream.
+
+### Why v2 showed SSL error 35 on Discord
+
+That error came from libcurl (`Request failed with error code 35: SSL connect
+error`), but the TLS failure was usually the relay, not Discord. A Wisp relay
+carries raw TCP; the browser's libcurl or Epoxy client performs the TLS handshake
+at the far end. A Workers-hosted relay cannot reliably open TCP sockets to
+Cloudflare-fronted addresses, which includes Discord, so the socket closed before
+TLS and libcurl reported code 35. v2 then made the symptom permanent: any Epoxy
+request failure, including an aborted asset or a navigation the reader had already
+left, switched the whole tab to libcurl and never switched back. One cancelled
+image could force every later Discord request onto the engine with the incompatible
+handshake.
+
+v3 fixes both halves:
+
+- It no longer uses a `workers.dev` or `onrender.com` relay for Search. The
+  built-in endpoint is the FreeWisp community relay, whose operator explicitly
+  routes Cloudflare-hosted sites through a VPC gateway with end-to-end TLS. A
+  saved v2 Worker endpoint is ignored and removed from `localStorage`; custom
+  endpoints on those two domains are rejected.
+- `proxy-fallback.js` is now a per-destination router, not a one-way switch. It
+  retries a failed safe request on the other engine, remembers which engine works
+  for that host, never retries an aborted request, and tries the other engine once
+  when a WebSocket handshake fails.
+
+### Relays and proxy engines
+
+The built-in relay is `wss://wisp.freewisp.org/`. It is a public service, not a
+service this repository controls: it has per-IP session and daily transfer caps,
+a two-hour session lifetime, no UDP, and only common TCP ports. Its operator asks
+users not to abuse it. HTTPS destinations are still end-to-end TLS, but the relay
+can see which hostnames a tab connects to, so do not treat an unfamiliar public
+relay as private. A custom endpoint can be pasted under **Settings → Relay**; it
+must be a `wss://` Wisp endpoint on a domain you control. On `localhost`, Search
+defaults to the local Wisp server in `server.mjs` instead.
+
+Each tab has two proxy engines behind one lazy router:
+
+- **libcurl** is the first attempt in Auto and libcurl modes. It is compact and
+  handles ordinary sites and assets well.
+- **Epoxy** is a Rust/WASM TLS stack that catches handshakes libcurl's Mbed TLS
+  build cannot finish. Auto loads it only after a failure; Epoxy mode starts it
+  first and keeps libcurl as the reserve.
+
+The router keeps a host preference for 30 minutes, and separates failures by
+engine and host in the Connection Doctor. A navigation error is shown with the
+likely cause (TLS, connect, timeout, relay) rather than a bare error number.
+
+### Settings
+
+The ⚙ button opens Settings on `seuss-search.html`:
+
+- **Relay**: FreeWisp (built-in) or a custom `wss://…` URL. Stored as
+  `seuss-relay`; applying reloads the page because the transport is bound to one
+  endpoint at startup. Input is normalized on save and load: `https` becomes
+  `wss`, and plaintext `ws`/`http` is accepted only on loopback. URLs with
+  credentials, `workers.dev` hosts and `onrender.com` hosts are refused.
+- **Proxy engine**: Auto, libcurl or Epoxy. Stored as `seuss-engine`; applying
+  reloads so the controller starts with the chosen engine.
+- **Connection speed**: pings every configured relay. A relay without a
+  `/speedtest` endpoint simply reports throughput as unavailable.
+- **Connection doctor**: shows the active engines, loaded modules, per-host
+  fallbacks and the latest transport event. **Copy diagnostics** produces a
+  text snapshot without cookies or page contents; **Clear engine memory** removes
+  the per-host preferences for the current tab.
+- **🎮 Library** in the top bar (and the brand mark, and the footer link) returns
+  to the arcade catalogue.
+
+### Local relay policy
+
+`server.mjs` still serves a `/wisp/` endpoint on loopback for local Search work:
 
 - `hostname_whitelist=null` and `port_whitelist=null`: any public host, any port.
   wisp-js tests these for truthiness, so an empty array blocks everything.
 - TCP and UDP streams and direct-IP destinations are allowed.
 - Private, loopback and reserved ranges stay blocked, so an open relay cannot be
-  used to reach Cloudflare's internal network or a self-hoster's LAN. Opt in with
-  `WISP_ALLOW_PRIVATE_IPS=1` (and/or `WISP_ALLOW_LOOPBACK_IPS=1`).
-- Browsers are still Origin-checked before the `/wisp/` socket is accepted.
+  used to reach a self-hoster's LAN. Opt in with `WISP_ALLOW_PRIVATE_IPS=1`
+  (and/or `WISP_ALLOW_LOOPBACK_IPS=1`).
+- Browsers are origin-checked before the `/wisp/` socket is accepted.
 - `/health` reports `restricted:false` and `relayOriginPolicy:"any-public-host"`.
 
-An open relay spends the service's bandwidth for whoever knows the URL; the Cloudflare
-plan limits are the practical ceiling.
-
-### Settings, backgrounds and relay choice
-
-The ⚙ button opens Settings on `seuss-search.html`:
-
-- **Background**: dot matrix (default), grid, rings, or plain. Stored in
-  `localStorage` as `seuss-bg` and swapped live, without a reload.
-- **Relay**: Cloudflare (default), Cloudflare, or a custom `wss://…/wisp/` URL.
-  Stored as `seuss-relay`; applying reloads the page because the transport is
-  bound to one endpoint at startup. The URL is normalized on save and on load:
-  `https` becomes `wss`, and plaintext `ws`/`http` is accepted only on loopback,
-  because that socket carries every proxied page. On `localhost` the page defaults to the relay
-  `server.mjs` serves on the same origin.
-- **🎮 Library** in the top bar (and the brand mark, and the footer link) returns
-  to the arcade catalogue.
-
-### Cloudflare relay
-
-`cloudflare/wisp-relay` is a Wisp v1 relay that runs on Cloudflare Workers: one
-Durable Object per client websocket, TCP through `cloudflare:sockets`, same
-policy as the Node relay (any public host, private ranges blocked). Deploy with
-`npm install && npx wrangler deploy` inside that folder, then paste the printed
-`wss://…workers.dev/wisp/` URL into Settings → Relay → Cloudflare (both relays
-are pre-filled, so the speed pills measure Cloudflare and Cloudflare out of the box). See
-`cloudflare/wisp-relay/README.md` for the binding and origin details.
-
-Note the platform trade-off: a websocket is one long-lived connection per tab,
-and Workers bill per request and CPU millisecond, so this suits personal use
-rather than a public proxy service.
-
-### Relay speed tuning
-
-Both relays advertise a deeper per-stream send buffer than the wisp-js default
-(512 packets instead of 128; the Worker uses the same depth), so large responses
-stop stalling behind the tunnel handshake. The Node relay also keeps DNS results
-for 10 minutes instead of 2, since search traffic hits the same handful of hosts.
-Override with `WISP_SEND_BUFFER`, `WISP_DNS_TTL` and `WISP_DNS_CACHE`.
-
-`.github/workflows/relay-keepalive.yml` pings `/health` every five minutes so the
-Cloudflare instance never cold-starts; point it at another relay with the repository
-variable `RELAY_HEALTH_URL`. Cold starts, not bandwidth, are the largest single
-cost in a first search.
-
-Where else this relay runs unchanged: any host that keeps a process alive and
-allows outbound TCP — Fly.io, Railway, Koyeb, or a small VPS (Hetzner, DigitalOcean,
-Vultr). Serverless functions are a poor fit because Wisp is one long-lived
-websocket per tab; the Workers build is the serverless exception and is priced
-per request.
+`WISP_SEND_BUFFER`, `WISP_DNS_TTL` and `WISP_DNS_CACHE` tune the local relay's
+send buffer and DNS cache. A hosted relay needs a process that stays alive and
+allows outbound TCP: a small VPS, Fly.io, Railway or Koyeb. Serverless functions
+are a poor fit because Wisp is one long-lived WebSocket per tab. The Cloudflare
+Worker and `cloudflare/wisp-relay` remain available for the curated player and
+Calls, but Search v3 neither defaults to them nor accepts a `workers.dev`
+endpoint.
 

@@ -1,5 +1,5 @@
 // One copy of the arcade catalogue, shared by the arcade page and the
-// Seuss Search v2 library grid so the two never drift apart.
+// Seuss Search v3 library grid so the two never drift apart.
 window.SEUSS_LIBRARY=[
 {id:'cookie-clicker-mod-menu',kind:'game',name:'Cookie Clicker Mod Menu',desc:'Cookie Clicker played through the arcade proxy from its current file mirror; the official page blocks relayed browsers. The open-source Tatar Mod Menu loads and opens on boot, Control+X reopens it, and major ad networks are blocked by the player.',icon:'🍪',bg:'linear-gradient(130deg,#3b2414,#d9a441)',url:'https://plasma4.github.io/cookieclicker/',openInTab:'https://orteil.dashnet.org/cookieclicker/'},
 {id:'gamble-with-your-friends',kind:'game',name:'Gamble With Your Friends',desc:'Solo Unity web port by camzzz; its 1.2 GB of split game parts stream from the pinned jsDelivr mirror.',icon:'🎲',bg:'linear-gradient(130deg,#242424,#808080)',url:'./games/gamble-with-your-friends/index.html',local:true},

@@ -4,18 +4,18 @@
 <meta charset="utf-8">
 <script src="./gate.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Seuss Search v2</title>
+<title>Seuss Search v3</title>
 <meta name="theme-color" content="#c3dcf3">
 <meta name="referrer" content="no-referrer">
-<!-- Every search needs the tunnel handshake, its scripts and the transport, so
-     fetch them (and open the relay's TLS connection) before the module runs. -->
-<link rel="dns-prefetch" href="https://seuss-arcade-relay.damonrosshutchins.workers.dev">
-<link rel="preload" as="script" href="scram/scramjet.js?v=2.1.0">
-<link rel="modulepreload" href="epoxy/index.mjs">
+<!-- Do not preconnect or preload the relay here: gate.js loads first, and the
+     page must not open a relay socket before the password gate unlocks. The
+     search module adds the same hints from primeRelay() after unlock instead.
+     The built-in relay is a community Wisp server, not a Workers or Render
+     host: both of those egress networks can refuse Cloudflare-fronted sites. -->
 <link rel="stylesheet" href="./arctic-tokens.css">
 <script src="./blob-cloak.js"></script><script src="./cloak.js"></script>
 <style>
-  /* Seuss Search v2 is an Arctic page: one theme, no override layer. The palette
+  /* Seuss Search v3 is an Arctic page: one theme, no override layer. The palette
      is arctic-tokens.css, which the arcade loads too, so the two pages cannot
      drift apart; only the rules below live here. */
   :root{color-scheme:light}
@@ -173,7 +173,8 @@
   .err{margin:10px 6px 0;padding:12px 15px;border-radius:13px;font-size:13px;line-height:1.55;
     color:var(--a-warn-ink);border:1px solid var(--a-warn-line);background:var(--a-warn-bg);display:none}
   .err.on{display:block}
-  .err button{margin-top:9px;padding:8px 14px;border-radius:10px;font-size:12px;font-weight:700;
+  .err-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
+  .err button{margin-top:0;padding:8px 14px;border-radius:10px;font-size:12px;font-weight:700;
     border:1px solid var(--a-warn-line);background:var(--a-white);color:var(--a-warn-ink)}
   .err button:hover{background:var(--a-wash);border-color:var(--a-slow)}
   .foot{display:flex;flex-wrap:wrap;gap:8px 18px;padding:9px clamp(12px,2.2vw,24px);font-size:11.5px;color:var(--a-mut);
@@ -287,6 +288,17 @@
     .landing,.library{width:calc(100% - 16px)}
     .library{padding:12px}
   }
+  /* A module that is blocked, 404s or throws before wiring the page would
+     otherwise leave a convincing shell that does nothing. This notice is the
+     last line of defence; it never covers the normal loading stage. */
+  .boot-error{position:fixed;z-index:9999;left:50%;bottom:18px;transform:translateX(-50%);width:min(620px,calc(100% - 24px));display:flex;gap:12px;align-items:center;padding:12px 14px;border:1px solid #d9a441;border-radius:12px;background:#241a0c;color:#ffe9c8;font:13px/1.45 system-ui,sans-serif;box-shadow:0 12px 40px #0008}
+  .boot-error[hidden]{display:none}
+  .boot-error div{flex:1;min-width:0}
+  .boot-error b{display:block;color:#fff;margin-bottom:2px}
+  .boot-error a,.boot-error button{flex:none;border:1px solid #d9a441;border-radius:8px;background:#3b2a12;color:#ffe9c8;padding:8px 10px;font:inherit;text-decoration:none;cursor:pointer}
+  .boot-error a:hover,.boot-error button:hover{background:#553c18}
+  .boot-error button:focus-visible,.boot-error a:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  @media (max-width:560px){.boot-error{align-items:stretch;flex-wrap:wrap}.boot-error a,.boot-error button{flex:1 1 auto;text-align:center}}
   @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -297,7 +309,7 @@
     <a class="brand" href="./index.html?library=1#library" title="Back to the library">
       <span class="mark">✦</span>
       <b>Seuss<span>Search</span></b>
-      <span class="pill">V2</span>
+      <span class="pill">V3</span>
     </a>
     <form class="addr" id="addrForm" autocomplete="off">
       <span class="lock" aria-hidden="true">🔒</span>
@@ -328,11 +340,11 @@
             <input id="q" name="q" aria-label="Search the web or enter a URL" placeholder="Search the web or enter a link" spellcheck="false" autofocus>
             <button type="submit" aria-label="Search">→</button>
           </form>
-          <p class="note"><b>note:</b> pages load through your relay, not a direct link. Searches run on DuckDuckGo, and the tab stays on your site.</p>
+          <p class="note"><b>note:</b> pages load through a Wisp relay, not a direct link. Queries start on DuckDuckGo, then fall through to Bing and Mojeek if a bot check appears. libcurl is the first engine and Epoxy catches TLS handshakes it cannot finish.</p>
           <div class="hero-actions">
             <a class="cta" href="https://github.com/damonrosshutchins-boop/Dr-seuss-Moives-Games-test" target="_blank" rel="noopener">↗ Source on GitHub</a>
             <button type="button" class="speed" id="relaySpeed" title="Test this relay's connection speed">Testing relay…</button>
-            <button type="button" class="speed" id="cfSpeed" title="Cloudflare relay latency">Cloudflare · checking…</button>
+            <button type="button" class="speed" id="transportPill" title="Open proxy engine diagnostics">Engine · starting…</button>
           </div>
           <div class="chips" id="recent" hidden></div>
         </div>
@@ -373,7 +385,7 @@
 
     <section class="view" id="view">
       <div class="viewbar"><b id="viewTitle">Page</b><span id="viewStage">Connecting…</span></div>
-      <div class="err" id="err" role="alert"><span id="errText"></span><button type="button" id="errRetry" hidden>↻ Try again</button></div>
+      <div class="err" id="err" role="alert"><span id="errText"></span><div class="err-actions"><button type="button" id="errRetry" hidden>↻ Try again</button><button type="button" id="errSettings">⚙ Connection settings</button></div></div>
       <iframe id="frame" title="Seuss Search viewport"
         allow="clipboard-write; autoplay; fullscreen; gamepad; encrypted-media; camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; midi 'none'; usb 'none'; serial 'none'; hid 'none'; bluetooth 'none'; payment 'none'; idle-detection 'none'"
         allowfullscreen referrerpolicy="no-referrer"
@@ -381,10 +393,16 @@
     </section>
   </div>
 
+  <div class="boot-error" id="bootError" hidden role="alert">
+    <div><b>Search is taking longer than expected to start.</b><span id="bootErrorText">A script or the relay may not have answered. Reload once; if it repeats, open Settings and check the relay.</span></div>
+    <button type="button" id="bootReload">Reload</button>
+    <a href="./index.html?library=1#library">Library</a>
+  </div>
+
   <footer class="foot">
     <span>Pages load through your relay, not a direct link.</span>
     <a href="./index.html?library=1#library">← Games library</a>
-    <code id="endpoint" class="foot-code">wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/</code>
+    <code id="endpoint" class="foot-code">wss://wisp.freewisp.org/</code>
     <span>No DRM, logins or paid content is bypassed.</span>
   </footer>
 </div>
@@ -424,19 +442,30 @@
     <section>
       <h3>RELAY</h3>
       <div class="opts" id="relayOpts">
-        <button type="button" data-relay="arcade">Cloudflare</button>
+        <button type="button" data-relay="default">FreeWisp</button>
         <button type="button" data-relay="custom">Custom</button>
       </div>
-      <label>Cloudflare relay URL
-        <input type="url" id="cfUrl" placeholder="wss://seuss-arcade-relay.you.workers.dev/wisp/" spellcheck="false">
-      </label>
       <label>Custom relay URL
         <input type="url" id="customUrl" placeholder="wss://your-relay.example.com/wisp/" spellcheck="false">
       </label>
       <p class="hint">Currently in use: <code id="currentRelay">—</code><br>
-        The relay in <code>cloudflare/arcade</code> is deployed at
-        <code>seuss-arcade-relay.damonrosshutchins.workers.dev</code> and is filled in
-        above; replace it to use your own, then pick Cloudflare.</p>
+        FreeWisp is a public community relay with a daily transfer budget and a
+        two-hour session cap. It is used by default because it reaches
+        Cloudflare-hosted sites. A custom relay must be a Wisp endpoint on its own
+        domain; workers.dev and onrender.com endpoints are blocked in v3.</p>
+      <p class="hint" id="relayError" hidden></p>
+    </section>
+
+    <section>
+      <h3>PROXY ENGINE</h3>
+      <div class="opts" id="engineOpts">
+        <button type="button" data-engine="auto">Auto</button>
+        <button type="button" data-engine="libcurl">libcurl</button>
+        <button type="button" data-engine="epoxy">Epoxy</button>
+      </div>
+      <p class="hint" id="engineHint">Auto starts with libcurl and retries through
+        Epoxy on a TLS, connect or WebSocket handshake failure. A cancelled
+        request never changes the engine. Applying reloads the relay.</p>
     </section>
 
     <section>
@@ -444,6 +473,17 @@
       <div class="rows" id="speedRows"><span class="row"><span>Relays</span><b>measuring…</b></span></div>
       <p class="hint" id="speedDetail">Measuring the relay in use…</p>
       <div class="opts"><button type="button" id="speedTest">Test again</button></div>
+    </section>
+
+    <section>
+      <h3>CONNECTION DOCTOR</h3>
+      <div class="rows" id="diagRows"><span class="row"><span>Engine</span><b>not started</b></span></div>
+      <p class="hint" id="diagDetail">The doctor shows which engine carried the last connection and why a fallback happened.</p>
+      <div class="opts">
+        <button type="button" id="diagRefresh">Refresh</button>
+        <button type="button" id="diagCopy">Copy diagnostics</button>
+        <button type="button" id="diagReset">Clear engine memory</button>
+      </div>
     </section>
 
     <footer>
@@ -454,10 +494,31 @@
 </div>
 
 <script src="./library.js"></script>
+<script>
+// Module imports are deferred; a blocked or broken import leaves the shell
+// looking ready. Start this watchdog before the module and let it clear itself
+// when the module has wired every listener and the relay client.
+window.__seussReady = false;
+(function () {
+  var timer = setTimeout(function () {
+    if (window.__seussReady) return;
+    var notice = document.getElementById("bootError");
+    if (notice) notice.hidden = false;
+  }, 18000);
+  window.__seussMarkReady = function () {
+    window.__seussReady = true;
+    clearTimeout(timer);
+    var notice = document.getElementById("bootError");
+    if (notice) notice.hidden = true;
+  };
+  var reload = document.getElementById("bootReload");
+  if (reload) reload.addEventListener("click", function () { location.reload(); });
+})();
+</script>
 <script type="module">
 // The ?v= keeps returning visitors off a cached copy of the client, so a new
 // search endpoint or transport change reaches them on the next load.
-import { browse, resolveTarget, searchFallbacks, isChallengePage, frameDestination, frameState, recoverFrame, frameFailure, isRelayOrigin, relayEndpoint, readRelay, writeRelay, relayLabel, measureRelaySpeed, measureRelayPings, primeRelay } from "./search-client.js?v=17";
+import { browse, resolveTarget, searchFallbacks, isChallengePage, frameDestination, frameState, frameReadiness, recoverFrame, frameFailure, isRelayOrigin, relayEndpoint, readRelay, writeRelay, relayUrlError, relayLabel, measureRelaySpeed, measureRelayPings, primeRelay, readEngine, writeEngine, transportStatus, resetTransportPreferences, explainFailure, isTransientFailure } from "./search-client.js?v=30";
 // The password gate owns the boot decision: no search, hand-off or relay warmup
 // may start until it calls back.
 const whenUnlocked = window.SeussGate?.whenUnlocked || (callback => callback());
@@ -469,7 +530,8 @@ $("endpoint").textContent = relayEndpoint;
 $("currentRelay").textContent = relayEndpoint;
 
 // Relay connection speed: ping on every check, throughput on load and on click.
-const speedBtn = $("relaySpeed"), cfBtn = $("cfSpeed"), speedDetail = $("speedDetail"), speedRows = $("speedRows");
+const speedBtn = $("relaySpeed"), transportPill = $("transportPill"), speedDetail = $("speedDetail"), speedRows = $("speedRows");
+const diagRows = $("diagRows"), diagDetail = $("diagDetail");
 let lastSpeed;
 function speedText(result) {
   if (!result || result.ping === null) {
@@ -494,43 +556,69 @@ function qualityOf(ping) {
   return ping < 120 ? "fast" : ping < 300 ? "ok" : "slow";
 }
 
-// Draws both pills and the side-by-side relay table: the active relay keeps the
-// throughput figure, every other configured relay still reports its ping.
+// Draws the speed pill, the relay table and the live engine badge. The active
+// relay keeps the throughput figure; every configured relay still reports ping.
 function renderSpeed(active, rows) {
   const text = speedText(active);
   speedBtn.dataset.quality = text.quality;
   speedBtn.textContent = text.pill;
   speedDetail.textContent = text.detail;
-
-  // The built-in relay is listed as "arcade"; "cloudflare" is the key for a
-  // custom Cloudflare URL. Both describe the Cloudflare pill.
-  const cloudflare = rows.find(row => row.key === "cloudflare") || rows.find(row => row.key === "arcade");
-  cfBtn.dataset.quality = qualityOf(cloudflare ? cloudflare.ping : null);
-  cfBtn.textContent = !cloudflare
-    ? "Cloudflare · no URL"
-    : "Cloudflare · " + (cloudflare.ping === null ? "unreachable" : cloudflare.ping + " ms") + (cloudflare.active ? " · in use" : "");
-  cfBtn.title = cloudflare
-    ? (cloudflare.active ? "Cloudflare is the relay in use" : "Cloudflare relay — click to test again")
-    : "Paste your Cloudflare relay URL in Settings to measure it";
+  paintTransport();
 
   speedRows.textContent = "";
-  const listed = cloudflare ? rows : rows.concat([{ key: "cloudflare", name: "Cloudflare", ping: null, active: false }]);
-  for (const row of listed) {
-    const unset = !cloudflare && row.key === "cloudflare";
+  for (const row of rows) {
     const line = document.createElement("span");
     line.className = "row";
-    line.dataset.state = unset || row.ping === null ? "down" : "up";
+    line.dataset.state = row.ping === null ? "down" : "up";
     const name = document.createElement("span");
-    name.textContent = unset ? "Cloudflare · no URL" : row.name + (row.active ? " · in use" : "");
+    name.textContent = row.name + (row.active ? " · in use" : "");
     const value = document.createElement("b");
     const ping = row.active && active && active.ping !== null ? active.ping : row.ping;
-    if (unset) value.textContent = "not configured";
-    else value.textContent = ping === null
+    value.textContent = ping === null
       ? "unreachable"
       : ping + " ms" + (row.active && active && active.mbps ? " · " + active.mbps.toFixed(1) + " Mbps" : "");
     line.append(name, value);
     speedRows.append(line);
   }
+}
+
+function paintTransport() {
+  const status = transportStatus();
+  transportPill.dataset.quality = status.ready ? "fast" : "slow";
+  transportPill.textContent = "Engine · " + (status.ready
+    ? status.primary + " → " + status.fallback
+    : "starting…");
+  transportPill.title = status.ready
+    ? "Proxy engines: " + status.primary + " first, " + status.fallback + " fallback. Open diagnostics."
+    : "The proxy engine starts after the password gate unlocks.";
+  renderDoctor(status);
+}
+
+function diagRow(name, value, state = "up") {
+  const line = document.createElement("span");
+  line.className = "row";
+  line.dataset.state = state;
+  const label = document.createElement("span");
+  label.textContent = name;
+  const output = document.createElement("b");
+  output.textContent = value;
+  line.append(label, output);
+  diagRows.append(line);
+}
+
+function renderDoctor(status = transportStatus()) {
+  if (!diagRows) return;
+  diagRows.textContent = "";
+  diagRow("Engine", status.ready ? status.primary + " → " + status.fallback : "not started", status.ready ? "up" : "down");
+  diagRow("Mode", status.mode || "auto");
+  diagRow("Loaded", status.loaded?.length ? status.loaded.join(" + ") : "none yet", status.loaded?.length ? "up" : "down");
+  const hosts = status.preferences || [];
+  diagRow("Host fallbacks", hosts.length ? hosts.slice(0, 3).map(item => item.host + " → " + item.engine).join(" · ") : "none", "up");
+  const latest = status.events?.[status.events.length - 1];
+  diagRow("Last event", latest ? latest.message : "no connection recorded", latest?.level === "error" ? "down" : "up");
+  diagDetail.textContent = latest
+    ? new Date(latest.at).toLocaleTimeString() + " · " + latest.message
+    : "The doctor shows which engine carried the last connection and why a fallback happened.";
 }
 
 const SPEED_KEY = "seuss-speed";
@@ -542,20 +630,22 @@ function readCachedSpeed() {
 // the 1.2 MB probe only runs when it is stale or when someone clicks the pill.
 function paintCachedSpeed() {
   const cached = readCachedSpeed();
-  if (!cached || !cached.result) return null;
+  // A measurement belongs to the relay that produced it. v2 painted the last
+  // relay's throughput beside a newly selected relay, which looked like a huge
+  // FreeWisp result when it was really the loopback test. Ignore stale or
+  // endpoint-less records and measure again instead.
+  if (!cached || !cached.result || cached.result.endpoint !== relayEndpoint) return null;
   lastSpeed = cached.result;
   renderSpeed(cached.result, cached.rows || []);
   return cached.at || 0;
 }
 async function testSpeed(mode = "auto") {
   // A click while the periodic test is running used to start a second set of
-  // probes; the pills are already disabled and show the running test.
+  // probes; the pill is already disabled and shows the running test.
   if (speedBtn.disabled) return;
   const full = mode === "click";
   speedBtn.disabled = true;
-  cfBtn.disabled = true;
   speedBtn.textContent = relayLabel() + " · testing…";
-  cfBtn.textContent = "Cloudflare · testing…";
   try {
     const [result, rows] = await Promise.all([
       measureRelaySpeed({ bytes: full ? 1200000 : mode === "refresh" ? 400000 : 0, pings: full ? 3 : 1 }),
@@ -572,20 +662,33 @@ async function testSpeed(mode = "auto") {
   } finally {
     // The pills must always become usable again, even when a measurement throws.
     speedBtn.disabled = false;
-    cfBtn.disabled = false;
+    paintTransport();
   }
 }
 speedBtn.addEventListener("click", () => testSpeed("click"));
-cfBtn.addEventListener("click", () => testSpeed("click"));
+transportPill.addEventListener("click", openSettings);
 if ($("speedTest")) $("speedTest").addEventListener("click", () => testSpeed("click"));
+if ($("diagRefresh")) $("diagRefresh").addEventListener("click", () => paintTransport());
+if ($("diagReset")) $("diagReset").addEventListener("click", () => { resetTransportPreferences(); paintTransport(); });
+if ($("diagCopy")) $("diagCopy").addEventListener("click", async () => {
+  const payload = { relay: relayLabel(), endpoint: relayEndpoint, engine: transportStatus(), userAgent: navigator.userAgent };
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+    diagDetail.textContent = "Diagnostics copied to the clipboard.";
+  } catch {
+    diagDetail.textContent = "Clipboard access was blocked. The browser console has the same diagnostic object.";
+    console.info("[Seuss search] diagnostics", payload);
+  }
+});
 // Warm the tunnel first: a throughput probe started at the same time splits the
 // connection in half and makes the first search slower than it needs to be.
 const cachedAt = paintCachedSpeed();
 whenUnlocked(() => {
   void primeRelay().finally(() => {
+    paintTransport();
     setTimeout(() => testSpeed(!cachedAt || Date.now() - cachedAt > 600000 ? "refresh" : "auto"), 600);
   });
-  setInterval(() => { if (!document.hidden) testSpeed("auto"); }, 300000);
+  setInterval(() => { if (!document.hidden) { testSpeed("auto"); paintTransport(); } }, 300000);
 });
 
 function showError(message) {
@@ -604,6 +707,7 @@ function clearError() { $("errText").textContent = ""; err.classList.remove("on"
 let lastRaw = "";
 let openToken = 0;
 $("errRetry").addEventListener("click", () => { if (lastRaw) open(lastRaw); });
+$("errSettings").addEventListener("click", openSettings);
 // The two frame modes need different grants: a proxied page must be able to open
 // a popup (search results do this constantly), while a direct relay mirror is
 // cross-origin and keeps the extra grant it already had.
@@ -618,17 +722,55 @@ function syncViewTitle() {
     if (title) viewTitle.textContent = title.length > 120 ? title.slice(0, 120) + "…" : title;
   } catch { /* cross-origin mirror */ }
 }
+// Subresource Integrity cannot survive a rewriting proxy: Scramjet changes the
+// URL and sometimes the bytes, so the origin's hash no longer matches. Remove
+// integrity from the proxied document and, for a stylesheet that was already
+// blocked, request it again without the hash. This also covers links a page
+// inserts dynamically after its initial HTML (Discord does that).
+function relaxProxiedSRI() {
+  let doc;
+  try { doc = frame.contentDocument; } catch { return; }
+  if (!doc) return;
+  const repair = () => {
+    let nodes;
+    try { nodes = doc.querySelectorAll("[integrity]"); } catch { return; }
+    for (const node of nodes) {
+      const stylesheet = node.tagName === "LINK" && /(^|\s)stylesheet(\s|$)/i.test(node.rel || "");
+      // Replacing a blocked stylesheet (rather than assigning the same href)
+      // makes the browser issue a fresh request without the stale hash. Scripts
+      // are not re-run: a second execution could duplicate side effects.
+      if (stylesheet && !node.sheet) {
+        const replacement = node.cloneNode(false);
+        replacement.removeAttribute("integrity");
+        node.replaceWith(replacement);
+      } else {
+        node.removeAttribute("integrity");
+      }
+    }
+  };
+  repair();
+  if (doc.__seussSriObserver) return;
+  try {
+    const observer = new MutationObserver(repair);
+    observer.observe(doc, { childList: true, subtree: true });
+    doc.__seussSriObserver = observer;
+    setTimeout(() => { try { observer.disconnect(); } catch {} }, 15000);
+  } catch { /* direct mirror or a document without MutationObserver */ }
+}
 // A load event is the exact moment the frame's URL changed, so repaint both the
 // title and the address bar here instead of waiting for the next poll. The poll
 // only has to catch history changes that fire no load event.
-let browsingToken = 0, recovering = false;
-frame.addEventListener("load", () => { syncViewTitle(); paintDestination(); recoverLostFrame(); });
+let browsingToken = 0, recovering = false, directFrame = false, frameStuckSince = 0;
+frame.addEventListener("load", () => { syncViewTitle(); relaxProxiedSRI(); paintDestination(); recoverLostFrame(); });
 // Following a link inside the proxied page changes the frame's URL without
 // calling open(), so the address bar is repainted from the frame's own location.
 // frameDestination() returns null for a cross-origin mirror, which leaves the
 // address that was just set alone.
 function paintDestination() {
   if (!view.classList.contains("on")) return;
+  // Discord and other apps replace their document and insert styles after the
+  // first load event, so repair SRI on the same poll that follows in-page links.
+  relaxProxiedSRI();
   // A focused address bar belongs to the reader: the poll must not overwrite a
   // draft that is still being typed.
   if (document.activeElement === addr) return;
@@ -641,12 +783,34 @@ function paintDestination() {
   } catch { viewTitle.textContent = destination; }
 }
 setInterval(paintDestination, 900);
+// A link can start a navigation that never fires load. The normal load handler
+// cannot see that state, so watch readiness and turn a permanently loading or
+// inaccessible frame into the same retryable error card as a failed open.
+function watchFrameReadiness() {
+  if (!view.classList.contains("on") || directFrame || recovering || browsingToken === openToken) {
+    frameStuckSince = 0;
+    return;
+  }
+  const readiness = frameReadiness(frame);
+  if (readiness === "loaded") {
+    frameStuckSince = 0;
+    return;
+  }
+  if (!frameStuckSince) frameStuckSince = Date.now();
+  if (Date.now() - frameStuckSince < 15000) return;
+  frameStuckSince = 0;
+  if (err.classList.contains("on")) return;
+  viewStage.textContent = "Page stopped loading";
+  showError("The page stopped loading. The relay route or the destination may have stalled; try again, or reload if this repeats.");
+}
+setInterval(watchFrameReadiness, 1000);
 // The frame navigates on its own when a result link, Back/Forward or Reload is
 // used; browse() only guards navigations the page starts. Check every landed
 // document, and repair a static-host 404 instead of leaving it on screen.
 async function recoverLostFrame() {
-  if (browsingToken === openToken || recovering || !view.classList.contains("on")) return;
-  if (frameState(frame).status !== "failed") return;
+  if (directFrame || browsingToken === openToken || recovering || !view.classList.contains("on")) return;
+  const found = frameState(frame);
+  if (found.status !== "failed" && found.status !== "unknown") return;
   recovering = true;
   const token = openToken;
   clearError();
@@ -656,14 +820,19 @@ async function recoverLostFrame() {
     }, () => token === openToken);
     if (token !== openToken) return;
     if (!repaired) throw new Error("The relay route could not be restored. Reload the page and try again.");
-    if (repaired.status === "failed") throw new Error(frameFailure(repaired));
+    if (repaired.status === "failed" || repaired.status === "unknown")
+      throw new Error(frameFailure(repaired, hostOf(addr.value)));
+    // A recovery that never gets past the parser is still a failed load; do not
+    // leave the reader parked on an indefinitely "still loading" message.
+    if (repaired.status === "loading")
+      throw new Error("The page did not finish loading after reconnecting. Try again, or check the relay in Settings.");
     syncViewTitle();
     paintDestination();
-    viewStage.textContent = repaired.status === "loading" ? "Reconnected · still loading" : "Reconnected";
+    viewStage.textContent = "Reconnected";
   } catch (error) {
     if (token === openToken) {
       viewStage.textContent = "Reconnect failed";
-      showError(error?.message || String(error));
+      showError(explainFailure(error, addr.value));
     }
   } finally {
     recovering = false;
@@ -696,6 +865,14 @@ async function open(raw) {
     return;
   }
   lastRaw = raw;
+  directFrame = false;
+  if (navigator.onLine === false) {
+    addr.value = target.href;
+    viewTitle.textContent = target.hostname + (target.pathname === "/" ? "" : target.pathname);
+    viewStage.textContent = "This device is offline";
+    showError("This device is offline. Reconnect to the internet and try again; the relay cannot load while the browser is offline.");
+    return;
+  }
   const token = ++openToken;
   const engines = searchFallbacks(raw);
   const query = engines.length ? String(raw).trim() : "";
@@ -706,10 +883,10 @@ async function open(raw) {
   addr.value = target.href;
   rememberQuery(raw);
 
-  // The relay's own pages cannot be tunnelled by that same relay (the Wisp
-  // handshake to its Cloudflare host fails with SSL 35), so a mirrored site is
-  // framed directly instead of through Scramjet.
+  // A relay cannot tunnel its own HTTP(S) origin, so a mirrored relay page is
+  // framed directly instead of asking the same relay to reach itself.
   if (isRelayOrigin(target.href)) {
+    directFrame = true;
     viewTitle.textContent = target.hostname + (target.pathname === "/" ? "" : target.pathname);
     viewStage.textContent = "Direct relay mirror";
     frame.setAttribute("sandbox", MIRROR_SANDBOX);
@@ -733,9 +910,32 @@ async function open(raw) {
   browsingToken = token;
   try {
     let result = null;
-    for (let attempt = 0; attempt < Math.max(1, engines.length); attempt++) {
+    // Direct destinations get one extra attempt for a lost route or a timeout;
+    // search results already rotate through three independent engines.
+    const maxAttempts = engines.length || 2;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const candidate = engines.length ? engines[attempt] : raw;
-      result = await browse(frame, candidate, stage, () => token === openToken);
+      try {
+        result = await browse(frame, candidate, stage, () => token === openToken);
+      } catch (error) {
+        if (token !== openToken) return;
+        if (!engines.length && attempt === 0 && isTransientFailure(error)) {
+          stage("Connection hiccup · retrying once");
+          await sleep(700);
+          if (token !== openToken) return;
+          continue;
+        }
+        // A transport failure on DuckDuckGo must not stop the search there. Try
+        // the next engine before surfacing the error; the engines are ordinary
+        // destinations and can be challenged or unreachable independently.
+        if (engines.length && attempt < engines.length - 1) {
+          stage("Search engine failed · trying " + new URL(engines[attempt + 1]).hostname);
+          await sleep(450);
+          if (token !== openToken) return;
+          continue;
+        }
+        throw error;
+      }
       if (token !== openToken) return;
       if (!engines.length || attempt >= engines.length - 1) break;
       if (!isChallengePage(result.state)) break;
@@ -744,24 +944,38 @@ async function open(raw) {
       if (token !== openToken) return;
     }
     if (!result) throw new Error("The relay did not start.");
+    if (engines.length && isChallengePage(result.state)) {
+      viewStage.textContent = "All search engines asked for a bot check";
+      showError("DuckDuckGo, Bing and Mojeek all returned a bot check. Retry, or wait a moment and try again; the relay's shared egress address may be temporarily limited.");
+      return;
+    }
     finished = true;
     paintDestination();
     syncViewTitle();
-    const label = result.state.status === "loading" ? "Still loading"
-      : isChallengePage(result.state) ? "Loaded with a bot check" : "Loaded";
+    relaxProxiedSRI();
+    const label = isChallengePage(result.state) ? "Loaded with a bot check" : "Loaded";
     viewStage.textContent = label + " in " + elapsed() + " s";
     rememberRecent(result.target.href);
+    paintTransport();
   } catch (error) {
     if (token !== openToken) return;
     console.error(error);
     viewStage.textContent = "Failed after " + elapsed() + " s";
-    showError("Could not open " + target.hostname + ": " + (error?.message || error) +
-      " — check Settings → Relay if this keeps happening.");
+    const reason = explainFailure(error, target);
+    showError(reason.startsWith("Both proxy engines")
+      ? reason
+      : "Could not open " + target.hostname + ": " + reason +
+        " — check Settings → Relay or Proxy engine if this keeps happening.");
   } finally {
     if (browsingToken === token) browsingToken = 0;
     finished = true;
     clearInterval(ticker);
+    paintTransport();
   }
+}
+
+function hostOf(value) {
+  try { return new URL(value).hostname; } catch { return "the destination"; }
 }
 
 // Warm the tunnel before the first search: on idle, and as soon as someone
@@ -917,6 +1131,7 @@ if (initial) whenUnlocked(() => open(initial));
 
 /* ---------------- settings ---------------- */
 let pendingRelay = readRelay();
+let pendingEngine = readEngine();
 
 function markActive(containerId, attribute, value) {
   for (const button of $(containerId).querySelectorAll("button")) {
@@ -924,9 +1139,12 @@ function markActive(containerId, attribute, value) {
   }
 }
 function syncSettings() {
-  markActive("relayOpts", "relay", pendingRelay.mode || (location.hostname === "localhost" ? "" : "arcade"));
-  $("cfUrl").value = pendingRelay.cloudflare || "";
+  markActive("relayOpts", "relay", pendingRelay.mode || "default");
+  markActive("engineOpts", "engine", pendingEngine);
   $("customUrl").value = pendingRelay.custom || "";
+  $("relayError").hidden = true;
+  $("relayError").textContent = "";
+  paintTransport();
 }
 function openSettings() { syncSettings(); $("settings").hidden = false; }
 function closeSettings() { $("settings").hidden = true; }
@@ -941,15 +1159,38 @@ $("relayOpts").addEventListener("click", event => {
   pendingRelay.mode = button.dataset.relay;
   markActive("relayOpts", "relay", pendingRelay.mode);
 });
+$("engineOpts").addEventListener("click", event => {
+  const button = event.target.closest("button[data-engine]");
+  if (!button) return;
+  pendingEngine = button.dataset.engine;
+  markActive("engineOpts", "engine", pendingEngine);
+  $("engineHint").textContent = pendingEngine === "epoxy"
+    ? "Epoxy starts first; libcurl remains the safety net. Useful when a TLS handshake fails in libcurl."
+    : pendingEngine === "libcurl"
+      ? "libcurl starts first; Epoxy remains the safety net for TLS handshakes libcurl cannot finish."
+      : "Auto starts with libcurl and retries through Epoxy on a TLS, connect or WebSocket handshake failure. A cancelled request never changes the engine. Applying reloads the relay.";
+});
 $("settingsApply").addEventListener("click", () => {
-  pendingRelay.cloudflare = $("cfUrl").value.trim();
-  pendingRelay.custom = $("customUrl").value.trim();
+  const custom = $("customUrl").value.trim();
+  if (pendingRelay.mode === "custom") {
+    const problem = relayUrlError(custom);
+    if (problem) {
+      $("relayError").textContent = problem;
+      $("relayError").hidden = false;
+      $("customUrl").focus();
+      return;
+    }
+  }
+  pendingRelay.custom = custom;
   writeRelay(pendingRelay);
+  writeEngine(pendingEngine);
   location.reload();
 });
 $("settingsReset").addEventListener("click", () => {
-  pendingRelay = { mode: null, cloudflare: "", custom: "" };
+  pendingRelay = { mode: null, custom: "" };
+  pendingEngine = "auto";
   writeRelay(pendingRelay);
+  writeEngine(pendingEngine);
   location.reload();
 });
 
@@ -1051,6 +1292,8 @@ if (libraryGrid && Array.isArray(window.SEUSS_LIBRARY)) {
 // A game tile can send a destination here; the proxy opens it on load.
 const handedOff = new URLSearchParams(location.search).get("target");
 if (handedOff) whenUnlocked(() => setTimeout(() => { void open(handedOff); }, 0));
+// Reaching this point means every listener and the relay client are wired.
+window.__seussMarkReady?.();
 </script>
 </body>
 </html>

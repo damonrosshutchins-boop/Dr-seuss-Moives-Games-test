@@ -9,11 +9,12 @@
 // consistent, Chrome-shaped header set. It only fills gaps and drops proxy
 // headers; it never overwrites a header the browser already supplied.
 //
-// What this cannot change: the relay's egress address is a Cloudflare Worker's,
-// and TLS is terminated inside libcurl.wasm rather than by the browser, so IP
-// reputation and the TLS fingerprint still identify the connection as a proxy.
-// A site that challenges will still challenge, and the person browsing has to
-// solve that challenge; this does not forge clearance cookies or solve them.
+// What this cannot change: the relay's egress address is shared with every other
+// user of that relay, and TLS is terminated inside libcurl.wasm or Epoxy rather
+// than by the browser, so IP reputation and the TLS fingerprint still identify
+// the connection as a proxy. A site that challenges will still challenge, and
+// the person browsing has to solve that challenge; this does not forge clearance
+// cookies or solve them.
 const DROP = new Set([
   "via", "forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto",
   "x-real-ip", "proxy-connection", "x-proxy-id", "x-scramjet"

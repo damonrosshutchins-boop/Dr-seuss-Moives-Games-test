@@ -63,6 +63,14 @@
   // where relative URLs start, so resolve a relative base against the real page
   // URL before the document arrives and let the proxy encode the absolute
   // target exactly as it does for every other page.
+  // A proxied response is not the byte-for-byte document the origin signed, so
+  // the original Subresource Integrity hashes cannot match. Scramjet rewrites
+  // URLs and may decode the body; leaving integrity in place makes the browser
+  // reject the very stylesheet that makes a site usable (Discord is a clear
+  // example). The proxy response is already the trust boundary.
+  function stripIntegrity(html) {
+    return html.replace(/\sintegrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+  }
   function resolveBase(html, page) {
     return html.replace(/<base\b[^>]*>/gi, (tag) => {
       const match = tag.match(/(\bhref\s*=\s*)(["']?)([^"'\s>]*)\2/i);
@@ -84,7 +92,7 @@
     const page = encodedTarget(event.request.url);
     if (!page) return response;
     const html = await response.clone().text();
-    const patched = resolveBase(html, page);
+    const patched = resolveBase(stripIntegrity(html), page);
     if (patched === html) return response;
     const headers = new Headers(response.headers);
     // The body was decoded to text, so the encoded length no longer applies.
@@ -141,6 +149,17 @@
   self.addEventListener("fetch", (event) => {
     if (!controllerLoaded) return;
     try {
+      // The page probes a synthetic path under its frame prefix to prove the
+      // routing table is still installed. Answer it here instead of letting an
+      // unparseable URL reach Scramjet and print a 500 in the console.
+      const probeUrl = new URL(event.request.url);
+      if (event.request.method === "GET" && probeUrl.pathname.endsWith("/route-check")) {
+        event.respondWith(new Response(null, {
+          status: 204,
+          headers: { "x-seuss-route-check": "1", "cache-control": "no-store" }
+        }));
+        return;
+      }
       const blocked = blockedHost(event.request);
       if (blocked) {
         console.info("[Seuss ad block]", blocked);
