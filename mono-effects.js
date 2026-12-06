@@ -62,10 +62,21 @@
           console.warn("[Seuss portal] Cleanup timing failed:", cancelError);
         }
         try { overlay.remove(); }
-        finally {
-          document.body.inert = pageWasInert;
-          resolve();
+        catch (removeError) {
+          console.warn("[Seuss portal] Cleanup removal failed:", removeError);
+          try { overlay.style.display = "none"; } catch (hideError) {}
         }
+        try { document.body.inert = pageWasInert; }
+        catch (inertError) {
+          console.warn("[Seuss portal] Cleanup inert restore failed:", inertError);
+          try {
+            if (pageWasInert) document.body.setAttribute("inert", "");
+            else document.body.removeAttribute("inert");
+          } catch (attributeError) {
+            console.warn("[Seuss portal] Cleanup inert fallback failed:", attributeError);
+          }
+        }
+        resolve();
       }
 
       var canvas = overlay.querySelector("canvas");
@@ -206,11 +217,21 @@
       function finish() {
         if (finished) return;
         finished = true;
-        window.cancelAnimationFrame(frameId);
-        window.clearTimeout(guard);
-        window.removeEventListener("resize", onResize);
-        overlay.classList.add("is-leaving");
-        window.setTimeout(settle, 310);
+        try {
+          window.cancelAnimationFrame(frameId);
+          window.clearTimeout(guard);
+        } catch (cancelError) {
+          console.warn("[Seuss portal] Finish cancellation failed:", cancelError);
+        }
+        try { window.removeEventListener("resize", onResize); }
+        catch (listenerError) { console.warn("[Seuss portal] Finish listener cleanup failed:", listenerError); }
+        try { overlay.classList.add("is-leaving"); }
+        catch (leaveError) { console.warn("[Seuss portal] Finish fade failed:", leaveError); }
+        try { window.setTimeout(settle, 310); }
+        catch (scheduleError) {
+          console.warn("[Seuss portal] Finish delay failed:", scheduleError);
+          settle();
+        }
       }
 
       function frame(now) {
