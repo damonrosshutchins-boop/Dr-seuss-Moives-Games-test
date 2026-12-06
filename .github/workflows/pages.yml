@@ -67,7 +67,7 @@ jobs:
           path: dist
 
   deploy:
-    needs: build
+    needs: [build, search-browser]
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -97,6 +97,24 @@ jobs:
             fi
           done
           echo "Published assets are reachable."
+  search-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install
+      - name: Search transport checks
+        run: npm run test:search
+      - name: Install Chromium for the Search regression checks
+        run: npx playwright install --with-deps chromium
+      - name: Search browser regression checks
+        env:
+          PLAYWRIGHT_CHANNEL: chromium
+        run: npm run test:search-browser
+
   cloudflare-deploy:
     # The arcade relay (pinned game asset routes plus Wisp) lives in
     # cloudflare/arcade. Add a CLOUDFLARE_API_TOKEN repository secret with the

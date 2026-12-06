@@ -653,6 +653,17 @@ proxied page gets the viewport.
 The page is published by the Pages build, served by `server.mjs` at
 `/seuss-search.html`, and linked from the library sidebar.
 
+### Browser regression checks
+
+`npm run test:search-browser` drives the real Search page in Chrome/Chromium
+with a small local server and stubbed `browse()`/relay priming. It checks that
+the 18-second boot watchdog does not fire early, that a successful boot stays
+clear past that deadline, a `text/plain` relay failure, the retryable error card
+for an unreachable host, and Shorts-to-watch address normalization. Install a
+browser with `npx playwright install chromium` if the machine has no Chrome;
+`PLAYWRIGHT_CHANNEL=chromium` forces the Playwright browser. The Pages workflow
+runs the transport checks and this browser check before deploying.
+
 Navigation is verified rather than assumed. Before each open the client probes
 its Scramjet route, re-runs the controller handshake when the browser has stopped
 the service worker, and retries once if GitHub Pages' 404 page arrives in place of
