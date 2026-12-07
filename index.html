@@ -214,6 +214,10 @@ const favorites=new Set(JSON.parse(localStorage.getItem('seussFavorites')||'[]')
 // is an in-player embed whose document is published by the mirror rather than
 // the publisher's own host.
 const SURGE_MIRROR_HOST='seuss-arcade-mirror.surge.sh',SURGE_HUB_HOST='seuss-arcade-hub.surge.sh',RELAY_HOST='seuss-arcade-relay.damonrosshutchins.workers.dev';
+// A direct page's probe only needs the host's answer. One that accepts the
+// request and never answers should end in the same alert and fallback as a host
+// that refuses, not leave the player loading forever.
+const DIRECT_PROBE_TIMEOUT_MS=12000;
 function urlHost(url){try{return new URL(url,location.href).hostname;}catch(error){return '';}}
 function arcadeMirror(url){const host=urlHost(url);return host===SURGE_MIRROR_HOST||host===SURGE_HUB_HOST;}
 function relayRoute(url){return urlHost(url)===RELAY_HOST;}
@@ -493,9 +497,12 @@ async function openItem(x){
       // CORS, so a GET probe can reject a 404 and matches the frame's own
       // request; its body is cancelled once the headers arrive. Publisher and
       // Surge pages use an opaque HEAD, which can only prove a host answered.
+      // A probe that never answers is abandoned after the deadline and fails the
+      // launch, the same way a host that answers with an error does.
       const loaded=new Promise(resolve=>frame.addEventListener('load',resolve,{once:true}));
       const onRelay=relayRoute(x.url);
-      const probe=fetch(target,{method:onRelay?'GET':'HEAD',mode:onRelay?'cors':'no-cors',cache:'no-store'}).then(response=>{
+      const signal=typeof AbortSignal!=='undefined'&&typeof AbortSignal.timeout==='function'?AbortSignal.timeout(DIRECT_PROBE_TIMEOUT_MS):undefined;
+      const probe=fetch(target,{method:onRelay?'GET':'HEAD',mode:onRelay?'cors':'no-cors',cache:'no-store',signal}).then(response=>{
         if(!onRelay)return;
         if(!response.ok)throw Error('HTTP '+response.status);
         void response.body?.cancel().catch(()=>{});
