@@ -1326,6 +1326,7 @@ async function act(context, id, type, extra = {}) {
   const ownerTab = await join(context, "owner-tab", { token: owner.you.token, serverId, clientId: "client-role-owner" });
   assert.equal(ownerTab.t, "welcome");
   assert.equal(ownerTab.you.role, "owner");
+  assert.equal(ownerTab.server.rolesSupported, true, "the room advertises custom role support to the client");
   const mira = await join(context, "mira", { name: "Mira", password: "mira-password", serverId, invite, clientId: "client-role-mira" });
   assert.equal(mira.t, "welcome");
 

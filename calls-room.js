@@ -1009,6 +1009,9 @@ export class CallsRoom {
       memberCount: this.serverMemberCount(server),
       role,
       joined,
+      // A room that predates custom roles does not send this flag, so the
+      // client hides the editor instead of sending commands it would ignore.
+      rolesSupported: true,
       roles: joined ? (Array.isArray(server.roles) ? server.roles.map(publicRole) : []) : [],
       rankMembers,
       isOwner: Boolean(server.ownerKey && account && server.ownerKey === account.key),

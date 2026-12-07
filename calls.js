@@ -5251,7 +5251,7 @@
           <p>Promote or demote an account here. The change is saved with its membership, so it also works while the person is offline.</p>
           <div id="callsSettingsRanks"></div>
         </section>
-        <section class="calls-server-section">
+        ${server.rolesSupported ? `<section class="calls-server-section">
           <h3>Custom roles</h3>
           <p>Make appearance roles for your server: choose the name, badge, colour and chat text style, then give one to a member above. Custom roles are purely cosmetic and never grant admin powers.</p>
           <div id="callsSettingsRoles"></div>
@@ -5268,7 +5268,7 @@
             <div class="calls-role-preview"><span class="calls-form-label">Preview</span><span id="callsRolePreviewBadge" class="calls-role-badge calls-role-custom">VIP</span><span id="callsRolePreviewText" class="calls-role-preview-text">Chat text</span></div>
             <div class="calls-form-actions"><button type="submit" class="calls-form-button primary" id="callsRoleSubmit">Create role</button><button type="button" class="calls-form-button" id="callsRoleCancel" hidden>Cancel edit</button></div>
           </form>
-        </section>` : ""}
+        </section>` : ""}` : ""}
         ${admin || !server.adminCodeSet ? "" : `<section class="calls-server-section">
           <h3>Become an admin</h3>
           <p>Have an admin code for this server? Enter it here.</p>
