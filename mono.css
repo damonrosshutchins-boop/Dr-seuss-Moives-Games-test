@@ -254,7 +254,6 @@ html[data-surface="search"] .hero-card{position:relative;display:flex;flex-direc
   linear-gradient(145deg,rgba(14,14,14,.62),rgba(7,7,7,.5));
   backdrop-filter:blur(2px);
 }
-html[data-surface="search"] .hero-card:after{content:"01";position:absolute;right:18px;bottom:-46px;color:transparent;-webkit-text-stroke:1px rgba(243,240,233,.09);font:400 clamp(150px,20vw,260px)/.8 var(--serif);letter-spacing:-.08em;pointer-events:none}
 html[data-surface="search"] .hero-card>*{position:relative;z-index:1}
 html[data-surface="search"] .hero-top{display:block}
 html[data-surface="search"] .wordmark{display:block;margin:0;color:var(--a-ink);font-family:var(--serif);font-size:clamp(64px,8vw,116px);font-weight:400;letter-spacing:-.065em;line-height:.76}
