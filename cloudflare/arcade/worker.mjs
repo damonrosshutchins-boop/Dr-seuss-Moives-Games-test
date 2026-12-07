@@ -9,6 +9,7 @@
 import { connect } from "cloudflare:sockets";
 import { CallsRoom } from "../../calls-room.js";
 import { loadCallsState, saveCallsState } from "./calls-store.mjs";
+import { BEAMNG_PACKS_ORIGIN, beamngPackFile, beamngRange } from "./beamng-packs.mjs";
 
 /* ---------------------------------------------------------------- relay --- */
 
@@ -277,6 +278,7 @@ export class CallsRoomServer {
 const PAGES_ORIGIN = "https://damonrosshutchins-boop.github.io";
 const PAGES_SITE = PAGES_ORIGIN + "/Dr-seuss-Moives-Games-test";
 const SELF_ORIGIN = "https://seuss-arcade-relay.damonrosshutchins.workers.dev";
+const BEAMNG_PACK_ROUTE = "/approved-games/beamng/packs/";
 
 function isAllowedOrigin(origin, env) {
   if (!origin) return true; // same-origin requests carry no Origin header
@@ -521,6 +523,58 @@ async function attemptPinned(request, upstreamUrl, options = {}) {
 async function fetchPinned(request, upstreamUrl, options = {}) {
   const response = await attemptPinned(request, upstreamUrl, options);
   return response || textError(502, "The approved game's source server could not be reached.");
+}
+
+// BeamNG's loader reads 8 MiB slices from fixed pack files. Hugging Face
+// answers with a redirect to its CDN, so this route follows that redirect (the
+// destination is chosen by the fixed upstream, never by the visitor) and
+// preserves Range/206 so a 21 GB pack is never downloaded just to read a slice.
+async function serveBeamngPack(request, url) {
+  const raw = url.pathname.slice(BEAMNG_PACK_ROUTE.length);
+  const file = beamngPackFile(raw);
+  if (!file) return textError(404, "Not an approved BeamNG pack file");
+  const range = beamngRange(request.headers.get("Range"));
+  if (range === null) return textError(416, "Unsupported byte range");
+  if (file.endsWith(".bin") && !range) return textError(416, "A bounded byte range is required for BeamNG packs");
+  const headers = new Headers({ "accept-encoding": "identity" });
+  if (range) headers.set("range", range);
+  let upstream;
+  try {
+    upstream = await fetch(BEAMNG_PACKS_ORIGIN + file, {
+      method: request.method === "HEAD" ? "HEAD" : "GET",
+      headers,
+      redirect: "follow",
+      signal: AbortSignal.timeout(180000)
+    });
+  } catch (error) {
+    console.warn("BeamNG pack fetch failed", file, String(error));
+    return textError(502, "The BeamNG pack source could not be reached");
+  }
+  if (!upstream.ok) {
+    try { await upstream.body?.cancel(); } catch {}
+    console.warn("BeamNG pack upstream status", upstream.status, file);
+    return textError(upstream.status === 416 ? 416 : 502, "BeamNG pack unavailable at its source (" + upstream.status + ")");
+  }
+  if (range && upstream.status !== 206) {
+    try { await upstream.body?.cancel(); } catch {}
+    console.warn("BeamNG pack ignored Range", file, upstream.status);
+    return textError(502, "The BeamNG pack source did not honor the byte range");
+  }
+  const out = corsHeaders(request, {
+    "content-type": upstream.headers.get("content-type") || "application/octet-stream",
+    "cache-control": file.endsWith("index.bng") ? "public, max-age=3600" : "public, max-age=86400",
+    "x-content-type-options": "nosniff"
+  });
+  const contentRange = upstream.headers.get("content-range");
+  if (contentRange) out.set("content-range", contentRange);
+  const acceptRanges = upstream.headers.get("accept-ranges");
+  if (acceptRanges) out.set("accept-ranges", acceptRanges);
+  if (upstream.status === 206) {
+    const length = upstream.headers.get("content-length");
+    if (length) out.set("content-length", length);
+  }
+  if (request.method === "HEAD") return new Response(null, { status: upstream.status, headers: out });
+  return new Response(upstream.body, { status: upstream.status, headers: out });
 }
 
 // Try each fixed mirror in order; the last failure is reported.
@@ -912,6 +966,10 @@ const pinnedUnitySources = [
 
 async function handleApproved(request, env, url) {
   const pathname = url.pathname;
+
+  if (pathname === BEAMNG_PACK_ROUTE.slice(0, -1))
+    return Response.redirect(url.origin + BEAMNG_PACK_ROUTE, 308);
+  if (pathname.startsWith(BEAMNG_PACK_ROUTE)) return serveBeamngPack(request, url);
 
   /* ------------------------------------------------------------- statuses --- */
   if (pathname === "/approved-games/cheese/status") {
@@ -2711,6 +2769,16 @@ export default {
       return handleLegacyMirror(request, url);
     }
 
+    // A page opened straight from disk sends Origin: null. Only the fixed,
+    // public BeamNG pack route accepts that origin; every other route keeps the
+    // existing allowlist and still rejects it.
+    if (request.headers.get("Origin") === "null" && pathname.startsWith(BEAMNG_PACK_ROUTE)) {
+      if (request.method === "OPTIONS") return preflight(request);
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return withCors(request, textError(405, "Only GET, HEAD and OPTIONS are supported"));
+      }
+      return withCors(request, await serveBeamngPack(request, url));
+    }
     const denied = denyOrigin(request, env);
     if (denied) return denied;
     if (request.method === "OPTIONS") return preflight(request);

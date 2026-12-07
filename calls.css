@@ -2038,6 +2038,15 @@ body.calls-no-select {
   font-size: 13px;
 }
 
+/* The settings sheet is appended beside .calls-app, not inside it, so it did
+   not inherit that grid's border-box rule. Every input with width:100% was
+   therefore 22px wider than its row (padding plus border) and got clipped by
+   the card's overflow. */
+#callsOverlay .calls-server-dialog,
+#callsOverlay .calls-server-dialog * {
+  box-sizing: border-box;
+}
+
 #callsOverlay .calls-server-dialog {
   position: absolute;
   inset: 0;
@@ -2338,6 +2347,12 @@ body.calls-no-select {
   border-top: 1px solid #26272b;
 }
 
+/* The generic form grid reserves 84px for an icon; role fields are a name and
+   a badge, so give them equal readable columns on desktop and tablet. */
+#callsOverlay .calls-role-form .calls-form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 #callsOverlay .calls-role-row {
   display: flex;
   align-items: center;
@@ -2386,6 +2401,104 @@ body.calls-no-select {
 #callsOverlay .calls-role-preview-text {
   font-size: 13px;
   color: #f2f3f5;
+}
+
+/* Phones get one column for the role form and a full-width member picker.
+   Side by side, two inputs and the rank select squeeze names and labels until
+   they wrap inside their own controls; the settings sheet also keeps a little
+   more room by trimming its outer padding. */
+@media (max-width: 640px) {
+  #callsOverlay .calls-server-dialog {
+    padding: 8px;
+  }
+
+  #callsOverlay .calls-server-dialog-card {
+    max-height: calc(100dvh - 16px);
+  }
+
+  #callsOverlay .calls-server-dialog-head {
+    padding: 14px 14px 10px;
+  }
+
+  #callsOverlay .calls-server-dialog-body {
+    padding: 14px;
+  }
+
+  #callsOverlay .calls-role-form .calls-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #callsOverlay .calls-role-form input[type="color"] {
+    width: 100%;
+    min-height: 38px;
+  }
+
+  #callsOverlay .calls-channel-row {
+    flex-wrap: wrap;
+  }
+
+  #callsOverlay .calls-channel-row > span:first-child {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  #callsOverlay .calls-rank-actions {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+
+  #callsOverlay .calls-role-select {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+  }
+
+  #callsOverlay .calls-rank-actions .calls-form-button {
+    flex: 1 1 auto;
+  }
+
+  #callsOverlay .calls-role-identity {
+    flex: 1 1 100%;
+  }
+
+  #callsOverlay .calls-role-row {
+    align-items: flex-start;
+  }
+
+  /* A name, a rank badge, a custom badge and the time cannot share one 390px
+     line. Put the name on its own line so it stays readable instead of
+     wrapping into a narrow column beside the pills. */
+  #callsOverlay .calls-msg header {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 2px;
+  }
+
+  #callsOverlay .calls-msg header b {
+    flex: 1 1 100%;
+    overflow-wrap: anywhere;
+  }
+
+  #callsOverlay .calls-msg header time {
+    margin-left: auto;
+  }
+
+  /* The member drawer is only 220px wide on a phone; wrapping the badges under
+     the name keeps a custom pill from pushing the name out of the row. */
+  #callsOverlay .calls-member {
+    flex-wrap: wrap;
+  }
+
+  #callsOverlay .calls-member-copy {
+    flex: 1 1 calc(100% - 40px);
+  }
+
+  #callsOverlay .calls-member-badges {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    padding-left: 40px;
+  }
 }
 
 /* Keep server switching reachable when the rail would otherwise disappear. */

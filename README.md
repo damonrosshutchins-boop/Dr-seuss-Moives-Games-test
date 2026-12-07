@@ -164,6 +164,12 @@ current boolonx host serves the complete Unity build, so the card streams that
 page and its 260 MB of assets directly instead of using the old split-part
 Surge wrapper.
 
+Haste (Web Port) opens in its own tab. Its GitHub Pages page registers a
+service worker that stitches the roughly 1.1 GB split Unity build and streaming
+video files; a cross-origin player frame would not expose that worker, so the
+card opens the page at its published origin instead. The first open is a large
+download.
+
 The Movies tab carries **ShuttleTV**, **Projection Studios** and **Movy**.
 Each card opens the service's own route on the arcade Worker, which fetches the
 page, its scripts, chunks and catalogue calls and rewrites them onto the arcade
@@ -605,6 +611,25 @@ external hosts. ~594 MB is downloaded on first play.
 A successful build verifies that the entry page is published, not that the
 Godot build plays on a given device.
 
+## BeamNG.drive
+
+The user-supplied BeamNG loader is kept at `games/beamng/index.html` and
+opened in the in-site player by its Arcade card. The page is local, but its pack
+set is 52 GB, so the packs are not copied into this repository. Instead, every
+pack read goes through a fixed proxy: `/approved-games/beamng/packs/` on the
+Arcade Worker for the published site, and `/games/beamng/packs/` on the local
+Node server. Both proxies accept only `boot`, `data` or `game` plus either
+`index.bng` or a 16-character hexadecimal `.bin`, forward `Range`, and preserve
+the upstream `206` so the loader never downloads a whole 21 GB part. Binary
+parts require a bounded range no larger than 16 MiB; index files may be fetched
+whole. The Worker follows Hugging Face's redirect to its CDN; the visitor cannot
+choose a host or path. A page opened directly from disk (`Origin: null`) is
+accepted only on this pack route, so the supplied file can use the same proxy.
+Deploy the Worker before the Pages card is used, otherwise the pack route
+answers 404. The loader needs WebAssembly JSPI and WebGPU; the supplied page
+checks for JSPI and reports "no WebGPU access" when the browser cannot provide
+an adapter. It starts loading as soon as the page opens.
+
 ## Browser ports published from this site
 
 Five single-file launchers arrived as Google Drive files. Each one is committed
@@ -686,8 +711,16 @@ for an unreachable host, Shorts-to-watch address normalization, the Josefin
 Sans stack, a drawing landing particle canvas and the Home dispersion wave.
 Install a browser with `npx playwright install chromium` if the machine has no
 Chrome;
-`PLAYWRIGHT_CHANNEL=chromium` forces the Playwright browser. The Pages workflow
-runs the transport checks and this browser check before deploying.
+`PLAYWRIGHT_CHANNEL=chromium` forces the Playwright browser.
+
+`npm run test:launch-browser` covers the direct game player with the same local
+server and a stubbed Surge document: a failed probe that must not replace a
+loaded frame, a frame that arrives after a failure, a frame that misses the
+15-second deadline and then arrives, a probe that answers while the document
+never loads (including closing the player while that request is pending), and a
+shortened final deadline that becomes a visible failure before a late document
+recovers it. The Pages workflow runs the transport checks and both browser
+checks before deploying.
 
 Navigation is verified rather than assumed. Before each open the client probes
 its Scramjet route, re-runs the controller handshake when the browser has stopped
@@ -701,11 +734,16 @@ current query is kept in `?q=` so a reload or a shared link reopens it.
 
 Loading is designed to fail visibly instead of leaving a dead shell. A page module
 that is blocked, throws, or never finishes leaves a fixed recovery notice with a
-reload button after 18 seconds; it clears as soon as the real client is wired. A
-direct destination hit by a timeout or lost relay route gets one automatic retry,
-offline devices get an immediate explanation, and an address redirected through
-the proxy has its Scramjet query flags separated from the destination's own query
-so the address bar cannot fold `$io` into a video id.
+reload button after 18 seconds; it clears as soon as the real client is wired.
+A direct destination hit by a timeout or lost relay route gets one automatic
+retry, offline devices get an immediate explanation, and a direct card whose
+reachability probe fails after its frame has already loaded keeps the page open
+with a warning and fallback link instead of replacing a working game with a
+failure. A frame that misses its first load deadline is reported as still
+loading with a reload/own-tab escape, becomes a visible failure after another
+45 seconds, and a page that arrives late replaces either state. An address
+redirected through the proxy has its Scramjet query flags separated from the
+destination's own query so the address bar cannot fold `$io` into a video id.
 An in-page link that starts a navigation but never fires a load event is checked
 for readiness and becomes the same retryable error card after 15 seconds; all
 three search engines returning a bot check is shown as a retryable failure too.

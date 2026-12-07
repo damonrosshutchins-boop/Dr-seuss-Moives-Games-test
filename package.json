@@ -6,8 +6,11 @@
   "scripts": {
     "start": "node server.mjs",
     "test:calls": "node scripts/test-calls-room.mjs && node scripts/test-calls-store.mjs",
+    "test:beamng-packs": "node scripts/test-beamng-packs.mjs",
+    "test:beamng-http": "node scripts/test-beamng-http.mjs",
     "test:search": "node scripts/test-search.mjs",
     "test:search-browser": "node scripts/test-search-browser.mjs",
+    "test:launch-browser": "node scripts/test-launch-browser.mjs",
     "build:pages": "node scripts/build-pages.mjs",
     "publish:centipede": "node scripts/publish-centipede.mjs",
     "check:centipede": "node scripts/publish-centipede.mjs --check",

@@ -95,6 +95,24 @@ else{
   if(gorilla.openInTab!==expected)errors.push("Gorilla Tag must keep the same-host fallback tab");
 }
 if(/seuss-gorilla-tag\.surge\.sh/.test(libraryJs+client))errors.push("Gorilla Tag still points at the retired split-part Surge build");
+// Geometry Dash's launcher lives on the same GitHub Pages origin as the arcade,
+// which Scramjet refuses to fetch through its own proxy prefix. It must stay a
+// direct frame or the card fails with an Internal Service Worker Error.
+const geometryDash=entries.find(entry=>entry.id==="geometry-dash-webport");
+if(!geometryDash)errors.push("Geometry Dash card is missing");
+else if(!geometryDash.direct)errors.push("Geometry Dash must be embedded directly, not proxied from the arcade origin");
+// Haste's page is on the same GitHub Pages origin and its service worker
+// stitches the split Unity build. A cross-origin player frame would not expose
+// that service worker, so the card opens the page in its own tab instead of
+// embedding a frame that would stall at 0% outside the published site.
+const haste=entries.find(entry=>entry.id==="haste-webport");
+if(!haste)errors.push("Haste card is missing");
+else{
+  const expected="https://damonrosshutchins-boop.github.io/haste-webport/";
+  if(haste.url!==expected)errors.push("Haste must use its current GitHub Pages build");
+  if(!haste.newTab)errors.push("Haste must open in its own tab for its service worker");
+  if(haste.openInTab!==expected)errors.push("Haste must keep the same-build fallback tab");
+}
 if(entries.some(entry=>entry.id==="cinema"))errors.push("Retired Seuss Cinema card is still in the catalogue");
 for(const retired of ["cinema.html","cinema.css","cinema.js"]){
   try{await fs.access(path.join("dist",retired));errors.push("Retired Cinema file is still published: "+retired);}catch{}
@@ -316,7 +334,10 @@ for(const name of await fs.readdir("games")){
   const file=path.join("games",name,"index.html");
   let source;
   try{source=await fs.readFile(file,"utf8");}catch{continue;}
-  if(/seuss-arcade-relay\.damonrosshutchins\.workers\.dev/.test(source))
+  // BeamNG's packs are the one approved use of this Worker from a game page:
+  // a fixed, path-restricted proxy that must stay absolute on GitHub Pages.
+  const withoutBeamngPacks=source.replaceAll("https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/beamng/packs/","");
+  if(/seuss-arcade-relay\.damonrosshutchins\.workers\.dev/.test(withoutBeamngPacks))
     errors.push(file+": still points at the retired game relay");
 }
 try{
@@ -493,6 +514,36 @@ if(!arcadeWorker.includes("saveCallsState")||!arcadeWorker.includes("loadCallsSt
 if(/cf-connecting-ip/i.test(callsRoom))errors.push("Seuss Calls appears to ban by IP address");
 if(!callsJs.includes("calls-admin")||!callsCss.includes(".calls-announcement"))errors.push("Seuss Calls admin or announcement UI is missing");
 if(!callsCss.includes(".calls-mod-menu"))errors.push("Seuss Calls moderation menu is unstyled");
+// BeamNG is a local 25 KB loader while its 52 GB pack set stays on one fixed
+// Hugging Face dataset. The page must never fetch those packs directly; local
+// runs and the deployed Worker both expose a path/range-restricted proxy.
+const beamngRow=rows.find(row=>row.startsWith("{id:'beamng-drive'"));
+if(!beamngRow||!beamngRow.includes("url:'./games/beamng/index.html'")||!beamngRow.includes("local:true")||!beamngRow.includes("openInTab:'./games/beamng/index.html'"))
+  errors.push("BeamNG is not a local in-player game with an own-tab fallback in library.js");
+let beamngPage="";
+try{beamngPage=await fs.readFile("games/beamng/index.html","utf8");}
+catch{errors.push("Missing local BeamNG page: games/beamng/index.html");}
+if(beamngPage){
+  if(!beamngPage.includes("approved-games/beamng/packs/"))errors.push("BeamNG does not use the Worker pack proxy");
+  if(/huggingface\.co/i.test(beamngPage))errors.push("BeamNG page still points at Hugging Face directly");
+}
+if(!html.includes("Game could not start"))errors.push("Player does not surface a BeamNG WebGPU startup failure");
+if(!arcadeWorker.includes("BEAMNG_PACK_ROUTE")||!arcadeWorker.includes("serveBeamngPack")||!arcadeWorker.includes("redirect: \"follow\""))
+  errors.push("Worker has no BeamNG pack proxy with redirect-following range reads");
+if(!arcadeWorker.includes("from \"./beamng-packs.mjs\"")||!arcadeWorker.includes("beamngRange")||!arcadeWorker.includes("A bounded byte range is required"))
+  errors.push("Worker does not enforce the shared bounded BeamNG range policy");
+if(!arcadeWorker.includes("did not honor the byte range"))
+  errors.push("Worker accepts an upstream response that ignored the requested BeamNG Range");
+if(!arcadeWorker.includes('Origin") === "null"'))
+  errors.push("Worker does not allow direct file:// use of the BeamNG pack route");
+if(!devServer.includes("beamngPacksRoute")||!devServer.includes("serveBeamngPack")||!devServer.includes("from \"./cloudflare/arcade/beamng-packs.mjs\""))
+  errors.push("Local server has no BeamNG pack proxy using the shared policy");
+if(!devServer.includes("A bounded byte range is required"))
+  errors.push("Local BeamNG proxy does not require bounded ranges for binary packs");
+if(!devServer.includes("did not honor the byte range"))
+  errors.push("Local BeamNG proxy accepts an upstream response that ignored Range");
+try{await fs.access(path.join("dist","games","beamng","index.html"));}
+catch{errors.push("BeamNG page is missing from the Pages build");}
 if(errors.length){
   for(const error of errors)console.error("ROUTING CHECK FAILED:",error);
   process.exitCode=1;

@@ -61,6 +61,10 @@ jobs:
           fi
       - name: Verify in-site games and restricted proxy routing
         run: node scripts/check-arcade-routing.mjs
+      - name: Verify BeamNG pack path and range policy
+        run: npm run test:beamng-packs
+      - name: Verify BeamNG local proxy over HTTP
+        run: npm run test:beamng-http
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -108,12 +112,16 @@ jobs:
       - run: npm install
       - name: Search transport checks
         run: npm run test:search
-      - name: Install Chromium for the Search regression checks
+      - name: Install Chromium for the browser regression checks
         run: npx playwright install --with-deps chromium
       - name: Search browser regression checks
         env:
           PLAYWRIGHT_CHANNEL: chromium
         run: npm run test:search-browser
+      - name: Direct launch browser regression checks
+        env:
+          PLAYWRIGHT_CHANNEL: chromium
+        run: npm run test:launch-browser
 
   cloudflare-deploy:
     # The arcade relay (pinned game asset routes plus Wisp) lives in

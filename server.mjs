@@ -10,6 +10,7 @@ import { server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { WebSocketServer } from "ws";
 import { randomUUID } from "node:crypto";
 import { CallsRoom } from "./calls-room.js";
+import { BEAMNG_PACKS_ORIGIN, beamngPackFile, beamngRange } from "./cloudflare/arcade/beamng-packs.mjs";
 const require=createRequire(import.meta.url);
 const dirOf=(pkg)=>path.dirname(require.resolve(pkg));
 const app=express();
@@ -1284,6 +1285,58 @@ app.use("/epoxy/",express.static(dirOf("@mercuryworkshop/epoxy-transport")));
 // search page and arcade both request them. They were only served by GitHub
 // Pages, so a local run logged a wall of 404s for images that are in the repo.
 app.use("/assets",express.static(path.join(process.cwd(),"assets")));
+// BeamNG's browser port is a local 25 KB loader, but its 52 GB pack set lives at
+// one fixed Hugging Face dataset. Local runs proxy every pack read through this
+// route so the page itself never opens a connection to Hugging Face; the
+// deployed equivalent is /approved-games/beamng/packs/ on the arcade Worker.
+const beamngPacksRoute="/games/beamng/packs/";
+async function serveBeamngPack(req,res){
+ if(!approvedGameCors(req,res))return;
+ const raw=req.path.startsWith(beamngPacksRoute)?req.path.slice(beamngPacksRoute.length):"";
+ const file=beamngPackFile(raw);
+ if(!file)return res.status(404).type("text/plain").send("Not an approved BeamNG pack file");
+ const range=beamngRange(req.get("Range"));
+ if(range===null)return res.status(416).type("text/plain").send("Unsupported byte range");
+ if(file.endsWith(".bin")&&!range)return res.status(416).type("text/plain").send("A bounded byte range is required for BeamNG packs");
+ try{
+  const headers={"accept-encoding":"identity"};
+  if(range)headers.Range=range;
+  const upstream=await fetch(BEAMNG_PACKS_ORIGIN+file,{
+    method:req.method==="HEAD"?"HEAD":"GET",headers,redirect:"follow",
+    signal:AbortSignal.timeout(180000)
+  });
+  if(!upstream.ok){
+    await upstream.body?.cancel();
+    return res.status(upstream.status===416?416:502).type("text/plain")
+      .send("BeamNG pack unavailable at its source ("+upstream.status+")");
+  }
+  if(range&&upstream.status!==206){
+    await upstream.body?.cancel();
+    return res.status(502).type("text/plain").send("The BeamNG pack source did not honor the byte range");
+  }
+  res.status(upstream.status);
+  res.setHeader("Content-Type",upstream.headers.get("content-type")||"application/octet-stream");
+  res.setHeader("Cache-Control",file.endsWith("index.bng")?"public, max-age=3600":"public, max-age=86400");
+  if(upstream.headers.get("content-range"))res.setHeader("Content-Range",upstream.headers.get("content-range"));
+  if(upstream.headers.get("accept-ranges"))res.setHeader("Accept-Ranges",upstream.headers.get("accept-ranges"));
+  if(upstream.status===206&&upstream.headers.get("content-length"))res.setHeader("Content-Length",upstream.headers.get("content-length"));
+  if(req.method==="HEAD"||!upstream.body){res.end();return;}
+  await pipeline(Readable.fromWeb(upstream.body),res);
+ }catch(error){
+  console.warn("BeamNG pack fetch failed",file,String(error));
+  if(res.headersSent)res.destroy();
+  else res.status(502).type("text/plain").send("The BeamNG pack source could not be reached");
+ }
+}
+app.get(beamngPacksRoute+"*",serveBeamngPack);
+app.head(beamngPacksRoute+"*",serveBeamngPack);
+app.options(beamngPacksRoute+"*",(req,res)=>{
+ if(!approvedGameCors(req,res))return;
+ res.setHeader("Access-Control-Allow-Methods","GET, HEAD, OPTIONS");
+ res.setHeader("Access-Control-Allow-Headers","Range, Content-Type");
+ res.sendStatus(204);
+});
+
 // The first-party game pages under games/ are published as-is, so serve the
 // whole source tree in a local run. `npm run build:pages` also creates a few
 // build-only pages (sm64, meowdoku, ...) in dist/games; those are served after
