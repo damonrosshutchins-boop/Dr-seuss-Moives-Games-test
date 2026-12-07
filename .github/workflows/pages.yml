@@ -71,7 +71,9 @@ jobs:
           path: dist
 
   deploy:
-    needs: [build, search-browser]
+    # The relay (and its BeamNG pack route) must be live before Pages points
+    # players at it. Keep the Worker job a prerequisite of this deploy.
+    needs: [build, search-browser, cloudflare-deploy]
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -124,12 +126,14 @@ jobs:
         run: npm run test:launch-browser
 
   cloudflare-deploy:
-    # The arcade relay (pinned game asset routes plus Wisp) lives in
-    # cloudflare/arcade. Add a CLOUDFLARE_API_TOKEN repository secret with the
-    # "Edit Cloudflare Workers" permission to deploy it from CI; without the
-    # secret this job reports a notice and stops, because the Worker can also be
-    # deployed by hand with `npx wrangler deploy`.
-    needs: deploy
+    # The arcade relay (pinned game asset routes, BeamNG pack streaming, and
+    # Wisp) lives in cloudflare/arcade. Add a CLOUDFLARE_API_TOKEN repository
+    # secret with the "Edit Cloudflare Workers" permission to deploy it from CI;
+    # without the secret this job verifies the live Worker and stops with a
+    # notice, because the Worker can also be deployed by hand with
+    # `npx wrangler deploy`. This job runs before `deploy`, so a stale relay
+    # fails the publish instead of shipping Pages against missing routes.
+    needs: [build, search-browser]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
@@ -179,4 +183,16 @@ jobs:
           # Both websocket routes answer 426 to a plain GET when they exist.
           check /calls/ws 426
           check /wisp/ 426
+          # The BeamNG card streams its boot index and pack ranges through this
+          # route; a 404 or a full-body response means the live relay is stale
+          # or the bounded range path is missing. Fail before Pages publishes.
+          check /approved-games/beamng/packs/boot/index.bng 200
+          RANGE_CODE=$(curl -sS -o /dev/null -m 30 -w '%{http_code}' \
+            -H 'Range: bytes=0-1023' \
+            "$BASE/approved-games/beamng/packs/boot/e196a0d70424f4df.bin" || echo 000)
+          echo "/approved-games/beamng/packs/boot/e196a0d70424f4df.bin range -> $RANGE_CODE (expected 206)"
+          if [ "$RANGE_CODE" != "206" ]; then
+            echo "::error::BeamNG pack range answered $RANGE_CODE, expected 206. The live Worker is stale or its pack route is broken."
+            exit 1
+          fi
 
