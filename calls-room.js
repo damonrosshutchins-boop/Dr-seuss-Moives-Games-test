@@ -78,6 +78,8 @@ export const CALLS_LIMITS = Object.freeze({
   serverNameMax: 32,
   serverDescriptionMax: 240,
   serverIconMax: 8,
+  serverRolesMax: 20,
+  roleBadgeMax: 8,
   serverChannelsMax: 8,
   channelNameMin: 1,
   channelNameMax: 24,
@@ -110,6 +112,23 @@ export const CALLS_LIMITS = Object.freeze({
 const DEFAULT_SERVER_ID = "global";
 const SERVER_COLOR = /^#[0-9a-f]{6}$/i;
 const SERVER_ID = /^[a-z0-9][a-z0-9-]{3,47}$/;
+const ROLE_ID = /^r-[a-f0-9]{8}$/;
+const ROLE_STYLES = Object.freeze(["normal", "bold", "italic", "bold italic"]);
+// A custom role is cosmetic, so it must never be able to imitate the badges
+// that carry real powers. Names may mention these words, but the visible pill
+// may not.
+const RESERVED_ROLE_BADGES = new Set(["OWNER", "ADMIN", "SUPER", "HEADDEV", "HEADDEVELOPER", "MOD"]);
+// Compare badge text through NFKC with formatting characters removed, so
+// full-width letters, zero-width spaces, bidi controls, spacing and punctuation
+// cannot smuggle a rank-looking badge past the list above.
+function reservedRoleBadge(value) {
+  const key = String(value ?? "")
+    .normalize("NFKC")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, "")
+    .toUpperCase();
+  return RESERVED_ROLE_BADGES.has(key);
+}
 const INVITE_CODE = /^[a-f0-9]{8,24}$/i;
 const CHANNEL_ID = /^[a-z0-9][a-z0-9-]{1,47}$/;
 // Reactions are an allowlist, not free text: the emoji is echoed to every
@@ -215,6 +234,49 @@ export function cleanText(value) {
     .replace(/\n{3,}/g, "\n\n")
     .trim()
     .slice(0, CALLS_LIMITS.textMax);
+}
+
+// Custom role pills are plain text, so the browser never interprets them as
+// markup. Code points, not UTF-16 units, keep an emoji badge from being cut in
+// half at the length limit.
+function cleanRoleBadge(value) {
+  return [...String(value ?? "")
+    .replace(CONTROL, "")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()]
+    .slice(0, CALLS_LIMITS.roleBadgeMax)
+    .join("");
+}
+
+function cleanRoleStyle(value) {
+  return ROLE_STYLES.includes(value) ? value : "normal";
+}
+
+function defaultRoleBadge(name) {
+  const badge = [...String(name || "").toUpperCase()].slice(0, CALLS_LIMITS.roleBadgeMax).join("");
+  return reservedRoleBadge(badge) ? "ROLE" : badge || "ROLE";
+}
+
+function newRoleBadge(value, name) {
+  const explicit = cleanRoleBadge(value);
+  let badge = explicit || defaultRoleBadge(name);
+  if (reservedRoleBadge(badge)) {
+    if (explicit) return "";
+    badge = "ROLE";
+  }
+  return badge;
+}
+
+function publicRole(role) {
+  if (!role) return null;
+  return {
+    id: role.id,
+    name: role.name,
+    color: role.color,
+    badge: role.badge,
+    style: role.style
+  };
 }
 
 // Polls are stored with their messages. Options and the question are flattened
@@ -387,6 +449,7 @@ function cleanHistory(list, max) {
       displayName: String(message.displayName || message.name).slice(0, CALLS_LIMITS.nameMax),
       role: message.role === "admin" ? "admin" : "member",
       headDev: message.headDev === true,
+      roleId: typeof message.roleId === "string" && ROLE_ID.test(message.roleId) ? message.roleId : "",
       text: message.deleted === true ? "" : String(message.text).slice(0, CALLS_LIMITS.textMax),
       image: message.deleted === true ? "" : cleanChatImage(message.image),
       imageEvicted: message.deleted !== true && message.imageEvicted === true,
@@ -679,6 +742,30 @@ export class CallsRoom {
       }
       if (channels.length > CALLS_LIMITS.serverChannelsMax) channels.length = CALLS_LIMITS.serverChannelsMax;
 
+      // Roles are server-owned appearance records. Rebuild them before the
+      // memberships so a stored role assignment can be checked against the
+      // roles that actually survive the sanitizer.
+      const roles = [];
+      const seenRoleIds = new Set();
+      for (const rawRole of Array.isArray(value.roles) ? value.roles : []) {
+        if (roles.length >= CALLS_LIMITS.serverRolesMax) break;
+        if (!rawRole || typeof rawRole !== "object") continue;
+        const roleName = cleanName(rawRole.name);
+        if (!roleName) continue;
+        let roleId = typeof rawRole.id === "string" && ROLE_ID.test(rawRole.id) ? rawRole.id : "";
+        while (!roleId || seenRoleIds.has(roleId)) roleId = "r-" + randomHex(4);
+        let roleBadge = cleanRoleBadge(rawRole.badge) || defaultRoleBadge(roleName);
+        if (reservedRoleBadge(roleBadge)) roleBadge = "ROLE";
+        seenRoleIds.add(roleId);
+        roles.push({
+          id: roleId,
+          name: roleName,
+          color: SERVER_COLOR.test(String(rawRole.color ?? "")) ? String(rawRole.color).toLowerCase() : "#f0b232",
+          badge: roleBadge,
+          style: cleanRoleStyle(rawRole.style)
+        });
+      }
+
       const members = Object.create(null);
       for (const [rawKey, rawMember] of Object.entries(value.members || {})) {
         const account = this.accounts[rawKey];
@@ -686,6 +773,9 @@ export class CallsRoom {
         const role = rawMember.role === "owner" || rawMember.role === "admin" ? rawMember.role : "member";
         members[rawKey] = { role, joinedAt: Number(rawMember.joinedAt) || Date.now() };
         if (rawMember.source === "code" || rawMember.source === "owner") members[rawKey].source = rawMember.source;
+        if (typeof rawMember.roleId === "string" && roles.some(entry => entry.id === rawMember.roleId)) {
+          members[rawKey].roleId = rawMember.roleId;
+        }
       }
       let ownerKey = typeof value.ownerKey === "string" && this.accounts[value.ownerKey] ? value.ownerKey : "";
       if (!ownerKey) ownerKey = Object.keys(members).find(key => members[key].role === "owner") || "";
@@ -738,6 +828,7 @@ export class CallsRoom {
         adminCodeSalt,
         adminCodeIterations: Math.min(200000, Math.max(10000, Number(value.adminCodeIterations) || CALLS_LIMITS.iterations)),
         channels,
+        roles,
         members,
         rankBlocked,
         bans: (Array.isArray(value.bans) ? value.bans : [])
@@ -835,6 +926,37 @@ export class CallsRoom {
     return role === "owner" || role === "admin";
   }
 
+  roleById(server, rawId) {
+    const id = String(rawId || "");
+    if (!server || !Array.isArray(server.roles) || !ROLE_ID.test(id)) return null;
+    return server.roles.find(role => role.id === id) || null;
+  }
+
+  customRoleFor(server, account) {
+    if (!server || !account || server.id === DEFAULT_SERVER_ID) return null;
+    const membership = server.members[account.key];
+    return membership ? this.roleById(server, membership.roleId) : null;
+  }
+
+  canManageServerRoles(server, account) {
+    return Boolean(server && account && server.id !== DEFAULT_SERVER_ID &&
+      (server.ownerKey === account.key || account.superadmin || account.role === "admin"));
+  }
+
+  serverRoleEditor(actor) {
+    const server = this.currentServer(actor);
+    const account = this.accounts[actor.key];
+    if (!server || server.id === DEFAULT_SERVER_ID) {
+      this.send(actor.id, { t: "error", message: "Custom roles are available inside a custom server." });
+      return null;
+    }
+    if (!this.canManageServerRoles(server, account)) {
+      this.send(actor.id, { t: "error", message: "Only the server owner or a site admin can manage custom roles." });
+      return null;
+    }
+    return { server, account };
+  }
+
   serverMemberCount(server) {
     if (!server) return 0;
     if (server.id === DEFAULT_SERVER_ID) return [...this.members.values()].filter(member => member.serverId === DEFAULT_SERVER_ID).length;
@@ -860,6 +982,7 @@ export class CallsRoom {
             name: memberAccount.name,
             displayName: memberAccount.displayName || memberAccount.name,
             role: membership.role === "owner" ? "owner" : membership.role === "admin" ? "admin" : "member",
+            roleId: this.roleById(server, membership.roleId)?.id || "",
             superadmin: Boolean(memberAccount.superadmin),
             headDev: Boolean(memberAccount.headDev),
             globalAdmin: memberAccount.role === "admin"
@@ -886,6 +1009,7 @@ export class CallsRoom {
       memberCount: this.serverMemberCount(server),
       role,
       joined,
+      roles: joined ? (Array.isArray(server.roles) ? server.roles.map(publicRole) : []) : [],
       rankMembers,
       isOwner: Boolean(server.ownerKey && account && server.ownerKey === account.key),
       superadmin: Boolean(account && account.superadmin),
@@ -1193,6 +1317,7 @@ export class CallsRoom {
       adminCodeSalt: "",
       adminCodeIterations: CALLS_LIMITS.iterations,
       channels,
+      roles: [],
       members: Object.create(null),
       rankBlocked: Object.create(null),
       bans: [],
@@ -1834,6 +1959,7 @@ export class CallsRoom {
         key: member.key,
         name: member.name,
         role: member.role,
+        customRole: publicRole(this.customRoleFor(server, account)),
         superadmin: Boolean(account.superadmin),
         headDev: Boolean(account.headDev),
         globalAdmin: account.role === "admin",
@@ -1909,6 +2035,10 @@ export class CallsRoom {
       case "signal": return this.signal(member, data);
       case "moderate": return this.moderate(member, data);
       case "setServerRank": return this.setServerRank(member, data);
+      case "createServerRole": return this.createServerRole(member, data);
+      case "updateServerRole": return this.updateServerRole(member, data);
+      case "deleteServerRole": return this.deleteServerRole(member, data);
+      case "setMemberRole": return this.setMemberRole(member, data);
       case "createServer": return this.createServer(member, data);
       case "updateServer": return this.updateServer(member, data);
       case "resetServerInvite": return this.resetServerInvite(member);
@@ -1964,6 +2094,7 @@ export class CallsRoom {
       displayName: (this.accounts[member.key] && this.accounts[member.key].displayName) || member.name,
       role: member.role,
       headDev: Boolean(this.accounts[member.key] && this.accounts[member.key].headDev),
+      roleId: this.roleById(server, server.members[member.key]?.roleId)?.id || "",
       channel: channel.id,
       text,
       ...(image ? { image } : {}),
@@ -2028,6 +2159,7 @@ export class CallsRoom {
       displayName: (this.accounts[member.key] && this.accounts[member.key].displayName) || member.name,
       role: member.role,
       headDev: Boolean(this.accounts[member.key] && this.accounts[member.key].headDev),
+      roleId: this.roleById(server, server.members[member.key]?.roleId)?.id || "",
       channel: channel.id,
       text: question,
       poll: { question, options, closed: false },
@@ -2334,6 +2466,7 @@ export class CallsRoom {
       displayName: (this.accounts[member.key] && this.accounts[member.key].displayName) || member.name,
       role: member.role === "owner" ? "owner" : "admin",
       headDev: Boolean(this.accounts[member.key] && this.accounts[member.key].headDev),
+      roleId: this.roleById(server, server.members[member.key]?.roleId)?.id || "",
       channel: "announcements",
       text,
       ts: now
@@ -2482,6 +2615,147 @@ export class CallsRoom {
     // Refresh the owner/site-admin settings list and every open rank view.
     this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, account) });
     this.send(actor.id, { t: "notice", message: targetName + (role === "admin" ? " is now a server admin." : " is now a member.") });
+  }
+
+  finishRoleChange(server, actor, message) {
+    server.updatedAt = Date.now();
+    this.persist();
+    this.broadcastServer(server.id, { t: "serverUpdated", server: this.publicServer(server, this.accounts[actor.key]) });
+    this.announceUsers(server.id);
+    this.send(actor.id, { t: "notice", message });
+  }
+
+  createServerRole(actor, data) {
+    const editor = this.serverRoleEditor(actor);
+    if (!editor) return;
+    const { server } = editor;
+    if (server.roles.length >= CALLS_LIMITS.serverRolesMax) {
+      this.send(actor.id, { t: "error", message: "This server already has the maximum number of custom roles." });
+      return;
+    }
+    const name = cleanName(data.name);
+    if (!name) {
+      this.send(actor.id, { t: "error", message: "Role names need 2–24 characters." });
+      return;
+    }
+    if (server.roles.some(role => role.name.toLowerCase() === name.toLowerCase())) {
+      this.send(actor.id, { t: "error", message: "A role with that name already exists." });
+      return;
+    }
+    const badge = newRoleBadge(data.badge, name);
+    if (!badge) {
+      this.send(actor.id, { t: "error", message: "That badge is reserved for a real rank. Pick another one." });
+      return;
+    }
+    const color = data.color ? String(data.color).toLowerCase() : "#f0b232";
+    if (!SERVER_COLOR.test(color)) {
+      this.send(actor.id, { t: "error", message: "Pick a six-digit colour for this role." });
+      return;
+    }
+    let id = "";
+    do { id = "r-" + randomHex(4); } while (server.roles.some(role => role.id === id));
+    server.roles.push({
+      id,
+      name,
+      color,
+      badge,
+      style: cleanRoleStyle(data.style)
+    });
+    this.finishRoleChange(server, actor, "Created the " + name + " role.");
+  }
+
+  updateServerRole(actor, data) {
+    const editor = this.serverRoleEditor(actor);
+    if (!editor) return;
+    const { server } = editor;
+    const role = this.roleById(server, data.id);
+    if (!role) {
+      this.send(actor.id, { t: "error", message: "That custom role no longer exists." });
+      return;
+    }
+    const name = cleanName(data.name);
+    if (!name) {
+      this.send(actor.id, { t: "error", message: "Role names need 2–24 characters." });
+      return;
+    }
+    if (server.roles.some(entry => entry.id !== role.id && entry.name.toLowerCase() === name.toLowerCase())) {
+      this.send(actor.id, { t: "error", message: "A role with that name already exists." });
+      return;
+    }
+    const badge = newRoleBadge(data.badge, name);
+    if (!badge) {
+      this.send(actor.id, { t: "error", message: "That badge is reserved for a real rank. Pick another one." });
+      return;
+    }
+    const color = data.color ? String(data.color).toLowerCase() : role.color;
+    if (!SERVER_COLOR.test(color)) {
+      this.send(actor.id, { t: "error", message: "Pick a six-digit colour for this role." });
+      return;
+    }
+    role.name = name;
+    role.badge = badge;
+    role.color = color;
+    role.style = cleanRoleStyle(data.style);
+    this.finishRoleChange(server, actor, "Saved the " + name + " role.");
+  }
+
+  deleteServerRole(actor, data) {
+    const editor = this.serverRoleEditor(actor);
+    if (!editor) return;
+    const { server } = editor;
+    const role = this.roleById(server, data.id);
+    if (!role) {
+      this.send(actor.id, { t: "error", message: "That custom role no longer exists." });
+      return;
+    }
+    server.roles = server.roles.filter(entry => entry.id !== role.id);
+    for (const membership of Object.values(server.members)) {
+      if (membership.roleId === role.id) delete membership.roleId;
+    }
+    this.finishRoleChange(server, actor, "Deleted the " + role.name + " role.");
+  }
+
+  setMemberRole(actor, data) {
+    const editor = this.serverRoleEditor(actor);
+    if (!editor) return;
+    const { server } = editor;
+    const requested = typeof data.target === "string" ? data.target : "";
+    const liveTarget = this.members.get(requested);
+    const liveTargetHere = liveTarget && liveTarget.serverId === server.id ? liveTarget : null;
+    const targetAccount = liveTargetHere ? this.accounts[liveTargetHere.key] : this.accounts[requested];
+    if (!targetAccount) {
+      this.send(actor.id, { t: "error", message: "That account does not exist." });
+      return;
+    }
+    const membership = server.members[targetAccount.key];
+    if (!membership) {
+      this.send(actor.id, { t: "error", message: "That account does not belong to this server." });
+      return;
+    }
+    const roleId = typeof data.roleId === "string" ? data.roleId : "";
+    const role = roleId ? this.roleById(server, roleId) : null;
+    if (roleId && !role) {
+      this.send(actor.id, { t: "error", message: "That custom role no longer exists." });
+      return;
+    }
+    if ((membership.roleId || "") === roleId) {
+      this.send(actor.id, { t: "notice", message: targetAccount.name + (role ? " already has the " + role.name + " role." : " does not have a custom role.") });
+      return;
+    }
+    if (role) membership.roleId = role.id;
+    else delete membership.roleId;
+    const targetName = targetAccount.name;
+    if (targetAccount.key !== actor.key) {
+      for (const live of this.members.values()) {
+        if (live.serverId === server.id && live.key === targetAccount.key) {
+          this.send(live.id, {
+            t: "notice",
+            message: role ? "You were given the " + role.name + " role." : "Your custom role was removed."
+          });
+        }
+      }
+    }
+    this.finishRoleChange(server, actor, targetName + (role ? " now has the " + role.name + " role." : " no longer has a custom role."));
   }
 
   moderate(admin, data) {
@@ -2696,6 +2970,7 @@ export class CallsRoom {
 
   users(serverId = DEFAULT_SERVER_ID, avatarBudget = Infinity) {
     let avatarsLeft = avatarBudget;
+    const server = this.serverById(serverId);
     return [...this.members.values()]
       .filter(member => member.serverId === serverId)
       .map(member => {
@@ -2703,12 +2978,14 @@ export class CallsRoom {
         const storedAvatar = (account && account.avatar) || "";
         const avatar = storedAvatar && storedAvatar.length <= avatarsLeft ? storedAvatar : "";
         if (avatar) avatarsLeft -= avatar.length;
+        const customRole = this.customRoleFor(server, account);
         return {
           id: member.id,
           name: member.name,
           displayName: (account && account.displayName) || member.name,
           avatar,
           role: member.role,
+          customRole: publicRole(customRole),
           superadmin: Boolean(account && account.superadmin),
           headDev: Boolean(account && account.headDev),
           globalAdmin: Boolean(account && account.role === "admin"),

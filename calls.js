@@ -1345,8 +1345,10 @@
       }
       case "serverUpdated": {
         if (!data.server || !state.server || data.server.id !== state.server.id) return;
+        const rolesBefore = JSON.stringify(Array.isArray(state.server.roles) ? state.server.roles : []);
         state.server = data.server;
         state.servers = state.servers.map(server => server.id === data.server.id ? data.server : server);
+        const rolesChanged = rolesBefore !== JSON.stringify(Array.isArray(state.server.roles) ? state.server.roles : []);
         let channelChanged = false;
         if (!state.server.channels.some(channel => channel.id === state.view)) {
           const text = state.server.channels.find(channel => channel.kind === "text");
@@ -1358,6 +1360,11 @@
         renderChannels();
         renderChannel();
         if (channelChanged) renderHistory(Array.isArray(state.histories[state.view]) ? state.histories[state.view] : []);
+        if (rolesChanged) {
+          renderMembers();
+          recolorMessages();
+          renderAnnouncements();
+        }
         renderIdentity();
         if (state.serverDialogOpen) renderServerDialog();
         break;
@@ -2596,6 +2603,7 @@
     badges.className = "calls-member-badges";
     if (user.headDev) badges.append(roleBadge("headdev"));
     else if (user.role === "admin" || user.role === "owner") badges.append(roleBadge(user.role));
+    if (user.customRole) badges.append(customRoleBadge(user.customRole));
     if (user.voice) badges.append(badge("voice", "In voice"));
     if (user.screen && user.voice) badges.append(badge("screen", "Sharing screen"));
     if (user.camera && user.voice) badges.append(badge("camera", "Camera on"));
@@ -2655,6 +2663,103 @@
     const badge = document.createElement("span");
     applyRoleBadge(badge, role);
     return badge;
+  }
+
+  function customRoleById(id) {
+    if (!id || !state.server || !Array.isArray(state.server.roles)) return null;
+    return state.server.roles.find(role => role && role.id === id) || null;
+  }
+
+  function customRoleForMessage(message) {
+    return message ? customRoleById(message.roleId) : null;
+  }
+
+  function customRoleTextColor(color) {
+    const match = /^#([a-f0-9]{6})$/i.exec(String(color || ""));
+    if (!match) return "#1e1f22";
+    const value = parseInt(match[1], 16);
+    const red = (value >> 16) & 255;
+    const green = (value >> 8) & 255;
+    const blue = value & 255;
+    return red * 0.299 + green * 0.587 + blue * 0.114 > 158 ? "#1e1f22" : "#ffffff";
+  }
+
+  function applyCustomRoleBadge(badge, role) {
+    if (!badge || !role) return;
+    badge.className = "calls-role-badge calls-role-custom";
+    badge.textContent = role.badge || role.name || "ROLE";
+    badge.title = (role.name || "Custom") + " custom role";
+    badge.dataset.roleId = role.id || "";
+    if (/^#[a-f0-9]{6}$/i.test(String(role.color || ""))) {
+      badge.style.backgroundColor = role.color;
+      badge.style.color = customRoleTextColor(role.color);
+    } else {
+      badge.style.removeProperty("background-color");
+      badge.style.removeProperty("color");
+    }
+  }
+
+  function customRoleBadge(role) {
+    const badge = document.createElement("span");
+    applyCustomRoleBadge(badge, role);
+    return badge;
+  }
+
+  function readableChatColor(color) {
+    const match = /^#([a-f0-9]{6})$/i.exec(String(color || ""));
+    if (!match) return "";
+    const value = parseInt(match[1], 16);
+    const channel = shift => {
+      const part = ((value >> shift) & 255) / 255;
+      return part <= 0.04045 ? part / 12.92 : Math.pow((part + 0.055) / 1.055, 2.4);
+    };
+    const luminance = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+    // Chat sits on #313338 (luminance 0.033). A dark role colour would make a
+    // message unreadable, so keep the default text colour and still apply the
+    // bold or italic style; the badge keeps the chosen colour.
+    return (luminance + 0.05) / 0.0831 >= 3 ? color : "";
+  }
+
+  function applyChatRole(text, role, headDev) {
+    if (!text) return;
+    if (headDev) {
+      text.style.removeProperty("color");
+      text.style.removeProperty("font-weight");
+      text.style.removeProperty("font-style");
+      return;
+    }
+    if (!role) {
+      text.style.removeProperty("color");
+      text.style.removeProperty("font-weight");
+      text.style.removeProperty("font-style");
+      return;
+    }
+    const chatColor = readableChatColor(role.color);
+    if (chatColor) text.style.color = chatColor;
+    else text.style.removeProperty("color");
+    const style = String(role.style || "normal");
+    const bold = style === "bold" || style === "bold italic";
+    const italic = style === "italic" || style === "bold italic";
+    if (bold) text.style.fontWeight = "700";
+    else text.style.removeProperty("font-weight");
+    if (italic) text.style.fontStyle = "italic";
+    else text.style.removeProperty("font-style");
+  }
+
+  function syncMessageRoleBadge(row, role) {
+    const head = row ? row.querySelector("header") : null;
+    if (!head) return;
+    const existing = head.querySelector(".calls-role-custom");
+    if (!role) {
+      if (existing) existing.remove();
+      return;
+    }
+    const badge = existing || customRoleBadge(role);
+    applyCustomRoleBadge(badge, role);
+    if (!existing) {
+      const stamp = head.querySelector("time");
+      head.insertBefore(badge, stamp || null);
+    }
   }
 
   function badge(kind, label) {
@@ -2924,6 +3029,9 @@
     row.dataset.accountName = message.name || "";
     if (message.mention) row.dataset.mention = message.mention;
     row.dataset.role = message.role === "admin" || message.role === "owner" ? "admin" : "member";
+    row.dataset.roleId = message.roleId || "";
+    row.dataset.headDev = message.headDev ? "true" : "false";
+    const customRole = customRoleForMessage(message);
     const author = userByName(message.name);
     // Prefer the account's current display name so a rename also reaches old
     // messages; the stored copy is the fallback for accounts that have left.
@@ -2938,7 +3046,8 @@
       name.title = message.name || "";
       const accent = (author && author.color) || accentFor(message.name);
       applyAvatar(avatar, authorLabel, author && author.avatar, accent);
-      if (accent) name.style.color = accent;
+      if (message.headDev) name.style.color = "#ff5c5c";
+      else if (accent) name.style.color = accent;
       head.append(name);
       if (message.headDev) head.append(roleBadge("headdev"));
       else if (message.role === "admin" || message.role === "owner") head.append(roleBadge(message.role));
@@ -2947,14 +3056,16 @@
       stamp.textContent = formatTime(time);
       head.append(stamp);
       row.append(avatar, head);
+      syncMessageRoleBadge(row, customRole);
     }
     const text = document.createElement("p");
+    text.className = deleted ? "calls-msg-deleted-text" : "calls-msg-text";
     if (deleted) {
-      text.className = "calls-msg-deleted-text";
       text.textContent = "Message deleted" + (message.deletedBy ? " by " + message.deletedBy : "");
       text.title = message.deletedBy ? "Deleted by " + message.deletedBy : "This message was deleted";
     } else {
       text.textContent = message.text;
+      applyChatRole(text, customRole, message.headDev);
     }
     // A poll carries its question in the poll card; the message copy would
     // otherwise show the same question twice.
@@ -3459,15 +3570,26 @@
       const accountName = row.dataset.accountName || "";
       const user = userByName(accountName);
       const color = (user && user.color) || accentFor(accountName);
+      const headDev = row.dataset.headDev === "true";
       const name = row.querySelector("header b");
       if (name) {
         if (user) name.textContent = displayNameFor(user);
-        if (color) name.style.color = color;
+        if (headDev) name.style.color = "#ff5c5c";
+        else if (color) name.style.color = color;
         else name.style.removeProperty("color");
       }
       const avatar = row.querySelector(".calls-msg-avatar");
       if (avatar && user) applyAvatar(avatar, name ? name.textContent : displayNameFor(user), user.avatar, color);
       else applyAccent(avatar, color);
+      const role = customRoleById(row.dataset.roleId || "");
+      syncMessageRoleBadge(row, role);
+      if (!row.classList.contains("calls-msg-deleted")) {
+        const text = row.querySelector(".calls-msg-text") || row.querySelector("p");
+        if (text) {
+          text.classList.add("calls-msg-text");
+          applyChatRole(text, role, headDev);
+        }
+      }
     }
   }
 
@@ -3493,6 +3615,7 @@
     const time = Number(message.ts) || Date.now();
     const card = document.createElement("article");
     card.className = "calls-announcement";
+    card.dataset.headDev = message.headDev ? "true" : "false";
     const head = document.createElement("header");
     const icon = document.createElement("span");
     icon.className = "calls-announcement-icon";
@@ -3502,14 +3625,19 @@
     name.textContent = message.displayName || message.name || "Admin";
     name.title = message.name || "";
     const badge = roleBadge(message.headDev ? "headdev" : message.role === "owner" ? "owner" : "admin");
+    const customRole = customRoleForMessage(message);
     const stamp = document.createElement("time");
     stamp.dateTime = new Date(time).toISOString();
     stamp.textContent = new Date(time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: !state.prefs.clock24 });
-    head.append(icon, name, badge, stamp);
+    head.append(icon, name, badge);
+    if (customRole) head.append(customRoleBadge(customRole));
+    head.append(stamp);
     const text = document.createElement("p");
     text.textContent = message.text;
+    applyChatRole(text, customRole, message.headDev);
     const accent = accentFor(message.name);
-    if (accent) name.style.color = accent;
+    if (message.headDev) name.style.color = "#ff5c5c";
+    else if (accent) name.style.color = accent;
     card.append(head, text);
     els.announcements.append(card);
     if (!quiet) els.announcements.scrollTop = els.announcements.scrollHeight;
@@ -5122,6 +5250,24 @@
           <h3>Member ranks</h3>
           <p>Promote or demote an account here. The change is saved with its membership, so it also works while the person is offline.</p>
           <div id="callsSettingsRanks"></div>
+        </section>
+        <section class="calls-server-section">
+          <h3>Custom roles</h3>
+          <p>Make appearance roles for your server: choose the name, badge, colour and chat text style, then give one to a member above. Custom roles are purely cosmetic and never grant admin powers.</p>
+          <div id="callsSettingsRoles"></div>
+          <form class="calls-role-form" id="callsRoleForm">
+            <input type="hidden" name="id" value="">
+            <div class="calls-form-grid">
+              <div class="calls-form-row"><label for="callsRoleName">Role name</label><input id="callsRoleName" name="name" maxlength="24" placeholder="VIP" required autocomplete="off"></div>
+              <div class="calls-form-row"><label for="callsRoleBadge">Badge</label><input id="callsRoleBadge" name="badge" maxlength="8" placeholder="VIP" autocomplete="off"></div>
+            </div>
+            <div class="calls-form-grid">
+              <div class="calls-form-row"><label for="callsRoleColor">Role &amp; chat colour</label><input id="callsRoleColor" name="color" type="color" value="#f0b232"></div>
+              <div class="calls-form-row"><label for="callsRoleStyle">Chat text</label><select id="callsRoleStyle" name="style"><option value="normal">Normal</option><option value="bold">Bold</option><option value="italic">Italic</option><option value="bold italic">Bold italic</option></select></div>
+            </div>
+            <div class="calls-role-preview"><span class="calls-form-label">Preview</span><span id="callsRolePreviewBadge" class="calls-role-badge calls-role-custom">VIP</span><span id="callsRolePreviewText" class="calls-role-preview-text">Chat text</span></div>
+            <div class="calls-form-actions"><button type="submit" class="calls-form-button primary" id="callsRoleSubmit">Create role</button><button type="button" class="calls-form-button" id="callsRoleCancel" hidden>Cancel edit</button></div>
+          </form>
         </section>` : ""}
         ${admin || !server.adminCodeSet ? "" : `<section class="calls-server-section">
           <h3>Become an admin</h3>
@@ -5263,8 +5409,9 @@
       });
     }
     const rankList = $("callsSettingsRanks");
+    const customRoles = Array.isArray(server.roles) ? server.roles : [];
+    const members = Array.isArray(server.rankMembers) ? server.rankMembers : [];
     if (rankList) {
-      const members = Array.isArray(server.rankMembers) ? server.rankMembers : [];
       if (!members.length) {
         const empty = document.createElement("p");
         empty.className = "calls-empty-note";
@@ -5290,7 +5437,8 @@
                 ? " server admin"
                 : " member";
         label.append(name, note);
-        row.append(label);
+        const actions = document.createElement("span");
+        actions.className = "calls-rank-actions";
         if (member.role !== "owner" && !member.superadmin && !member.headDev && !member.globalAdmin) {
           const action = document.createElement("button");
           action.type = "button";
@@ -5301,10 +5449,136 @@
             if (!window.confirm((nextRole === "admin" ? "Make " : "Remove the admin rank for ") + member.name + (nextRole === "admin" ? " a server admin?" : "?"))) return;
             send({ t: "setServerRank", target: member.key, role: nextRole });
           });
-          row.append(action);
+          actions.append(action);
         }
+        if (customRoles.length) {
+          const select = document.createElement("select");
+          select.className = "calls-role-select";
+          select.setAttribute("aria-label", "Custom role for " + member.name);
+          const none = document.createElement("option");
+          none.value = "";
+          none.textContent = "No custom role";
+          select.append(none);
+          for (const role of customRoles) {
+            const option = document.createElement("option");
+            option.value = role.id;
+            option.textContent = role.name;
+            select.append(option);
+          }
+          select.value = member.roleId || "";
+          select.addEventListener("change", () => {
+            const sent = send({ t: "setMemberRole", target: member.key, roleId: select.value });
+            if (!sent) {
+              notify("The chat connection dropped. Reconnecting…", true);
+              select.value = member.roleId || "";
+            }
+          });
+          actions.append(select);
+        }
+        row.append(label);
+        if (actions.children.length) row.append(actions);
         rankList.append(row);
       }
+    }
+    const roleList = $("callsSettingsRoles");
+    if (roleList) {
+      const roleForm = $("callsRoleForm");
+      const roleName = roleForm.elements.namedItem("name");
+      const roleBadge = roleForm.elements.namedItem("badge");
+      const roleColor = roleForm.elements.namedItem("color");
+      const roleStyle = roleForm.elements.namedItem("style");
+      const roleId = roleForm.elements.namedItem("id");
+      const roleSubmit = $("callsRoleSubmit");
+      const roleCancel = $("callsRoleCancel");
+      const previewBadge = $("callsRolePreviewBadge");
+      const previewText = $("callsRolePreviewText");
+      const refillPreview = () => {
+        const name = roleName.value.trim();
+        const previewRole = {
+          name: name || "Custom role",
+          badge: roleBadge.value.trim() || name.slice(0, 8).toUpperCase() || "ROLE",
+          color: roleColor.value,
+          style: roleStyle.value
+        };
+        applyCustomRoleBadge(previewBadge, previewRole);
+        applyChatRole(previewText, previewRole, false);
+      };
+      const resetRoleForm = () => {
+        roleForm.reset();
+        roleId.value = "";
+        roleColor.value = "#f0b232";
+        roleSubmit.textContent = "Create role";
+        roleCancel.hidden = true;
+        refillPreview();
+      };
+      const editRole = role => {
+        roleId.value = role.id;
+        roleName.value = role.name;
+        roleBadge.value = role.badge;
+        roleColor.value = /^#[a-f0-9]{6}$/i.test(role.color) ? role.color : "#f0b232";
+        roleStyle.value = role.style || "normal";
+        roleSubmit.textContent = "Save role";
+        roleCancel.hidden = false;
+        refillPreview();
+        roleForm.scrollIntoView({ block: "nearest" });
+      };
+      if (!customRoles.length) {
+        const empty = document.createElement("p");
+        empty.className = "calls-empty-note";
+        empty.textContent = "No custom roles yet. Make one below.";
+        roleList.append(empty);
+      }
+      for (const role of customRoles) {
+        const row = document.createElement("div");
+        row.className = "calls-role-row";
+        const identity = document.createElement("span");
+        identity.className = "calls-role-identity";
+        const badge = customRoleBadge(role);
+        const name = document.createElement("b");
+        name.textContent = role.name;
+        const count = members.filter(member => member.roleId === role.id).length;
+        const note = document.createElement("small");
+        note.textContent = count + (count === 1 ? " member" : " members") + " · " + (role.style || "normal") + " text";
+        identity.append(badge, name, note);
+        const actions = document.createElement("span");
+        actions.className = "calls-rank-actions";
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "calls-form-button";
+        edit.textContent = "Edit";
+        edit.title = "Edit the " + role.name + " role";
+        edit.addEventListener("click", () => editRole(role));
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "calls-form-button danger";
+        remove.textContent = "Delete";
+        remove.title = "Delete the " + role.name + " role";
+        remove.addEventListener("click", () => {
+          if (!window.confirm("Delete the " + role.name + " role? Members with it will lose it.")) return;
+          send({ t: "deleteServerRole", id: role.id });
+        });
+        actions.append(edit, remove);
+        row.append(identity, actions);
+        roleList.append(row);
+      }
+      roleForm.addEventListener("input", refillPreview);
+      roleForm.addEventListener("change", refillPreview);
+      roleForm.addEventListener("submit", event => {
+        event.preventDefault();
+        const name = roleName.value.trim();
+        if (name.length < 2) return notify("Role names need at least 2 characters.", true);
+        const payload = {
+          name,
+          badge: roleBadge.value.trim(),
+          color: roleColor.value,
+          style: roleStyle.value
+        };
+        if (roleId.value) payload.id = roleId.value;
+        const sent = send({ t: roleId.value ? "updateServerRole" : "createServerRole", ...payload });
+        if (!sent) notify("The chat connection dropped. Reconnecting…", true);
+      });
+      roleCancel.addEventListener("click", resetRoleForm);
+      resetRoleForm();
     }
     const claimForm = $("callsClaimCodeForm");
     if (claimForm) claimForm.addEventListener("submit", event => {

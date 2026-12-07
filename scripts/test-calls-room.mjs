@@ -1313,4 +1313,102 @@ async function act(context, id, type, extra = {}) {
   console.log("editing and deleting messages: ok");
 }
 
+/* ------------------------------------------------------------ custom roles */
+{
+  const context = makeRoom();
+  const owner = await join(context, "owner", { name: "Owner", password: "owner-password", clientId: "client-role-owner" });
+  assert.equal(owner.t, "welcome");
+  context.outbox.length = 0;
+  await context.room.handle("owner", JSON.stringify({ t: "createServer", name: "Role Club", visibility: "private" }));
+  const created = context.outbox.find(entry => entry.message.t === "serverCreated").message;
+  const serverId = created.server.id;
+  const invite = created.server.inviteCode;
+  const ownerTab = await join(context, "owner-tab", { token: owner.you.token, serverId, clientId: "client-role-owner" });
+  assert.equal(ownerTab.t, "welcome");
+  assert.equal(ownerTab.you.role, "owner");
+  const mira = await join(context, "mira", { name: "Mira", password: "mira-password", serverId, invite, clientId: "client-role-mira" });
+  assert.equal(mira.t, "welcome");
+
+  const memberAttempt = await act(context, "mira", "createServerRole", { name: "Nope" });
+  assert.equal(memberAttempt.t, "error", "ordinary members cannot create custom roles");
+  assert.equal(context.room.servers[serverId].roles.length, 0);
+
+  const createdRole = await act(context, "owner-tab", "createServerRole", {
+    name: "VIP", badge: "vip", color: "#00FF88", style: "bold italic"
+  });
+  assert.equal(createdRole.t, "notice");
+  const roles = context.room.servers[serverId].roles;
+  assert.equal(roles.length, 1);
+  const role = roles[0];
+  assert.match(role.id, /^r-[a-f0-9]{8}$/, "a custom role gets its own id");
+  assert.equal(role.name, "VIP");
+  assert.equal(role.badge, "vip", "the badge keeps its typed case for the stylesheet");
+  assert.equal(role.color, "#00ff88", "the role colour is normalised");
+  assert.equal(role.style, "bold italic");
+  const roleUpdate = context.outbox.filter(entry => entry.id === "mira" && entry.message.t === "serverUpdated").at(-1);
+  assert.ok(roleUpdate && roleUpdate.message.server.roles.some(entry => entry.id === role.id), "members receive the new role list");
+
+  const reserved = await act(context, "owner-tab", "createServerRole", { name: "Boss", badge: "ADMIN" });
+  assert.equal(reserved.t, "error", "a badge that imitates a real rank is refused");
+  assert.equal(context.room.servers[serverId].roles.length, 1);
+  const duplicate = await act(context, "owner-tab", "createServerRole", { name: "vip" });
+  assert.equal(duplicate.t, "error", "role names are compared case-insensitively");
+  const lookalikeBadges = ["\u200bADMIN", "ADMIN\u200b", "ＡＤＭＩＮ", "OWNER."];
+  for (const [index, badge] of lookalikeBadges.entries()) {
+    const refusedBadge = await act(context, "owner-tab", "createServerRole", { name: "Look " + index, badge });
+    assert.equal(refusedBadge.t, "error", "a lookalike badge is refused: " + JSON.stringify(badge));
+  }
+  assert.equal(context.room.servers[serverId].roles.length, 1, "lookalike badges create no roles");
+  const defaultSpoof = await act(context, "owner-tab", "createServerRole", { name: "\u200bADMIN" });
+  assert.equal(defaultSpoof.t, "notice");
+  const spoofRole = context.room.servers[serverId].roles.at(-1);
+  assert.equal(spoofRole.badge, "ROLE", "a reserved word in the name cannot become the badge");
+  assert.equal((await act(context, "owner-tab", "deleteServerRole", { id: spoofRole.id })).t, "notice");
+  assert.equal(context.room.servers[serverId].roles.length, 1);
+
+  const assigned = await act(context, "owner-tab", "setMemberRole", { target: mira.you.id, roleId: role.id });
+  assert.equal(assigned.t, "notice");
+  assert.equal(context.room.servers[serverId].members.mira.roleId, role.id, "the assignment is saved with the membership");
+  const usersAfterAssign = context.outbox.find(entry => entry.id === "mira" && entry.message.t === "users");
+  const miraUser = usersAfterAssign && usersAfterAssign.message.users.find(user => user.name === "Mira");
+  assert.ok(miraUser, "the member list is refreshed after a role change");
+  assert.equal(miraUser.customRole.id, role.id);
+  assert.equal(miraUser.customRole.badge, "vip");
+
+  context.outbox.length = 0;
+  await context.room.handle("mira", JSON.stringify({ t: "chat", text: "Role message", channel: "general" }));
+  const chat = context.outbox.find(entry => entry.message.t === "chat").message.msg;
+  assert.equal(chat.roleId, role.id, "messages carry the sender's custom role id");
+  assert.equal(chat.role, "member", "a custom role does not change the message rank");
+
+  assert.equal((await act(context, "owner-tab", "setMemberRole", { target: ownerTab.you.id, roleId: role.id })).t, "notice");
+  context.outbox.length = 0;
+  await context.room.handle("owner-tab", JSON.stringify({ t: "announce", text: "Role announcement" }));
+  const announcement = context.outbox.find(entry => entry.message.t === "announcement");
+  assert.ok(announcement, "the announcement broadcasts to members");
+  assert.equal(announcement.message.msg.roleId, role.id, "announcements carry the custom role id");
+
+  const edited = await act(context, "owner-tab", "updateServerRole", {
+    id: role.id, name: "Veteran", badge: "VET", color: "#123456", style: "italic"
+  });
+  assert.equal(edited.t, "notice");
+  assert.equal(context.room.servers[serverId].roles[0].name, "Veteran");
+  assert.equal(context.room.servers[serverId].roles[0].badge, "VET");
+  assert.equal(context.room.servers[serverId].roles[0].color, "#123456");
+  assert.equal(context.room.servers[serverId].roles[0].style, "italic");
+
+  const restored = makeRoom({ state: JSON.parse(JSON.stringify(context.room.snapshot())) });
+  assert.equal(restored.room.servers[serverId].roles[0].name, "Veteran", "custom roles survive a restart");
+  assert.equal(restored.room.servers[serverId].members.mira.roleId, role.id, "role assignments survive a restart");
+
+  const removed = await act(context, "owner-tab", "deleteServerRole", { id: role.id });
+  assert.equal(removed.t, "notice");
+  assert.equal(context.room.servers[serverId].roles.length, 0);
+  assert.equal(context.room.servers[serverId].members.mira.roleId, undefined, "deleting a role clears it from every membership");
+  const usersAfterDelete = context.outbox.find(entry => entry.id === "mira" && entry.message.t === "users");
+  assert.equal(usersAfterDelete.message.users.find(user => user.name === "Mira").customRole, null, "the deleted role leaves no badge behind");
+
+  console.log("custom roles: ok");
+}
+
 console.log("Seuss Calls room tests passed.");

@@ -346,6 +346,19 @@ demote members. The owner cannot be demoted. An owner's demotion also blocks
 that account from reclaiming admin with the shared server code until the owner
 promotes it again.
 
+Owners and site admins can also make up to 20 **custom roles** for a custom
+server. A role has a name, a badge of up to eight characters, a colour and a
+chat text style (normal, bold, italic or bold italic); assigning one to a member
+changes only that member's badge and message styling, never their powers. A
+message keeps the role it was sent with, so assigning a role later affects new
+messages while editing the role updates the badges already posted with it.
+Role chat colours that would be unreadable on the dark chat surface fall back to
+the normal text colour while keeping their bold or italic style. Server settings
+lists each role with its member count and offers Edit and Delete; deleted roles
+disappear from every member and message. Badges that could pass for a real rank
+(`OWNER`, `ADMIN`, `SUPER`, `MOD`, `HEAD DEV`) are refused, including lookalikes
+dressed up with full-width letters, zero-width spaces or punctuation.
+
 In every text channel, `@all`, `@owner`, `@admin` and `@member` are rank
 mentions. The server records the mention with the message, and the matching
 rank sees the message highlighted. `@admin` includes owners and site admins;

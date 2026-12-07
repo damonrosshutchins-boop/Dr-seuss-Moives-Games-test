@@ -2302,6 +2302,92 @@ body.calls-no-select {
   line-height: 1.45;
 }
 
+/* Custom roles: cosmetic badges, a compact member picker and the editor. A
+   custom pill is round and outlined so it cannot pass for a square rank badge,
+   even if its text mimics one. */
+#callsOverlay .calls-role-badge.calls-role-custom {
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
+}
+
+#callsOverlay .calls-rank-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+#callsOverlay .calls-role-select {
+  max-width: 150px;
+  padding: 6px 8px;
+  border: 1px solid #1e1f22;
+  border-radius: 6px;
+  background: #1e1f22;
+  color: #f2f3f5;
+  font-size: 12px;
+}
+
+#callsOverlay .calls-role-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 14px;
+  border-top: 1px solid #26272b;
+}
+
+#callsOverlay .calls-role-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  background: #2b2d31;
+  font-size: 12px;
+}
+
+#callsOverlay .calls-role-row + .calls-role-row {
+  margin-top: 6px;
+}
+
+#callsOverlay .calls-role-identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+
+#callsOverlay .calls-role-identity b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#callsOverlay .calls-role-identity small {
+  color: #949ba4;
+  font-size: 10px;
+}
+
+#callsOverlay .calls-role-preview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 7px;
+  background: #1e1f22;
+}
+
+#callsOverlay .calls-role-preview-text {
+  font-size: 13px;
+  color: #f2f3f5;
+}
+
 /* Keep server switching reachable when the rail would otherwise disappear. */
 @media (min-width: 641px) and (max-width: 860px) {
   #callsOverlay .calls-app {
