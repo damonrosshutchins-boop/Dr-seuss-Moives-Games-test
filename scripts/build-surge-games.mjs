@@ -73,6 +73,10 @@ async function clone(slug) {
 
 await fs.rm(OUT, { recursive: true, force: true });
 await fs.mkdir(OUT, { recursive: true });
+// Surge's CORS file is a project-wide policy, not a served page. It lets the
+// browser-side player read the hub directly, so proxied hub cards keep working
+// when the Wisp relay is unavailable; the relay remains their fallback.
+await fs.writeFile(path.join(OUT, "CORS"), "*\n");
 for (const slug of slugs) await clone(slug);
 
 // 1v1.LOL: pinned manifest published beside the launcher.

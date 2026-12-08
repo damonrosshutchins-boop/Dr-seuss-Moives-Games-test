@@ -208,13 +208,15 @@ async function makeLibcurl() {
   if (typeof LibcurlClient !== "function") throw new Error("Libcurl transport module did not export a client.");
   return new (politeTransport(browserLikeTransport(LibcurlClient)))({ wisp: endpoint, connections: [64, 48, 8] });
 }
-// A game mixes hosts with different network paths. Surge (DigitalOcean) works
-// through Epoxy but not libcurl's older TLS; Cloudflare-fronted CDNs such as
-// jsDelivr reject the relay's TCP tunnel entirely, while the browser can fetch
-// them directly because they send Access-Control-Allow-Origin: *. Use each
-// path where it works instead of one global transport, and fall back to the
-// relay for anything outside the CDN list.
-const CORS_HOSTS = ["cdn.jsdelivr.net", "raw.githubusercontent.com", "media.githubusercontent.com", "cdn.emulatorjs.org", "github.io", "gitlab.io", "pages.dev"];
+// A game mixes hosts with different network paths. A CORS-enabled host such as
+// jsDelivr, GitHub Pages or the Surge hub is fetched directly by the browser;
+// a Surge shard without the policy needs Epoxy over Wisp. Use each path where
+// it works instead of one global transport, and fall back to the relay.
+//
+// Surge only sends Access-Control-Allow-Origin when the project publishes a
+// `CORS` file. The hub carries one (scripts/build-surge-games.mjs), so its
+// pages can be fetched directly; every other Surge shard still uses Epoxy.
+const CORS_HOSTS = ["cdn.jsdelivr.net", "raw.githubusercontent.com", "media.githubusercontent.com", "cdn.emulatorjs.org", "github.io", "gitlab.io", "pages.dev", "seuss-arcade-hub.surge.sh"];
 function isCorsHost(host) {
   return CORS_HOSTS.some(name => host === name || host.endsWith("." + name));
 }
@@ -243,17 +245,36 @@ class CorsFetchTransport {
   }
 }
 class HybridTransport {
-  constructor(epoxy, makeLibcurl) {
-    this.epoxy = epoxy;
+  constructor(makeEpoxy, makeLibcurl) {
+    this.makeEpoxy = makeEpoxy;
     this.makeLibcurl = makeLibcurl;
     this.cors = new CorsFetchTransport();
     this.libcurl = null;
     this.loading = null;
+    this.epoxy = null;
+    this.epoxyLoading = null;
   }
   get ready() { return true; }
-  get transport() { return this.epoxy?.transport || "libcurl"; }
-  async init() {
-    if (this.epoxy && !this.epoxy.ready) await this.epoxy.init();
+  get transport() { return this.epoxy?.transport || "CORS or libcurl"; }
+  async init() {}
+  // Epoxy is imported only when a Surge page cannot use CORS. A card that
+  // names the CORS-enabled hub therefore never opens the Wisp relay, and a
+  // filtered relay cannot hold the player at startup.
+  async epoxyClient() {
+    if (!this.epoxy) {
+      if (!this.epoxyLoading) {
+        this.epoxyLoading = this.makeEpoxy()
+          .then(client => (this.epoxy = client))
+          .catch(error => {
+            this.epoxyLoading = null;
+            console.warn("[Seuss player] Epoxy transport unavailable:", error);
+            throw error;
+          });
+      }
+      await this.epoxyLoading;
+    }
+    if (!this.epoxy.ready) await this.epoxy.init();
+    return this.epoxy;
   }
   async libcurlClient() {
     if (!this.libcurl) {
@@ -274,12 +295,14 @@ class HybridTransport {
     const host = String(remote?.hostname || "").toLowerCase();
     if (isCorsHost(host)) {
       try { return await this.cors.request(remote, method, body, headers, signal); }
-      catch (error) { console.warn("[Seuss player] Direct CDN request failed; using the relay.", host, error); }
+      catch (error) { console.warn("[Seuss player] Direct CORS request failed; using the relay.", host, error); }
     }
     if (this.isSurge(host)) {
-      if (!this.epoxy) throw new Error("Surge pages need the Epoxy transport, which could not start in this browser.");
+      const epoxy = await this.epoxyClient().catch(error => {
+        throw new Error("Surge pages need the relay, which could not start in this browser: " + (error?.message || error));
+      });
       [method, headers] = this.asRangeGet(method, headers);
-      return this.epoxy.request(remote, method, body, headers, signal);
+      return epoxy.request(remote, method, body, headers, signal);
     }
     const active = await this.libcurlClient();
     return active.request(remote, method, body, headers, signal);
@@ -287,8 +310,10 @@ class HybridTransport {
   connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
     let hostname = "";
     try { hostname = new URL(url).hostname.toLowerCase(); } catch {}
-    if (this.epoxy && this.isSurge(hostname))
-      return this.epoxy.connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror);
+    if (this.isSurge(hostname))
+      return void this.epoxyClient().then(epoxy =>
+        epoxy.connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror)
+      ).catch(onerror);
     void this.libcurlClient().then(active =>
       active.connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror)
     ).catch(onerror);
@@ -321,18 +346,13 @@ async function createController(onProgress) {
     throw new Error("Scramjet controller did not initialize. Check browser console for script errors.");
   }
 
-  report("Setting up Cloudflare transport…", onProgress);
+  report("Preparing game transport…", onProgress);
   // Every outbound request leaves with Chrome-shaped headers, no proxy headers,
   // and a 429/503 that asks for a pause is honoured instead of retried at once.
-  let epoxy = null;
-  try {
-    epoxy = await makeEpoxy();
-    console.info("[Seuss player] Transport: Epoxy for Surge, direct CORS for CDNs, libcurl fallback");
-  } catch (error) {
-    console.warn("[Seuss player] Epoxy unavailable; Surge pages will have no transport.", error);
-  }
-  // libcurl is built on the first request outside Surge and the CDN list.
-  const transport = new HybridTransport(epoxy, makeLibcurl);
+  // CORS-capable hosts, including the Surge hub, are fetched directly; Epoxy
+  // and libcurl are built only when a request actually needs the relay.
+  const transport = new HybridTransport(makeEpoxy, makeLibcurl);
+  console.info("[Seuss player] Transport: direct CORS when allowed, Epoxy over Wisp otherwise, libcurl fallback");
   const instance = new window.$scramjetController.Controller({
     serviceworker: worker,
     transport,
