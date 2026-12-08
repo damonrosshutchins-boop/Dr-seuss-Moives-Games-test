@@ -2018,7 +2018,9 @@ const TWOV2_CSP = [
   "font-src 'self' data: blob:",
   // files.2v2.io is the game's own asset CDN, and its addressables catalogue
   // refers to it by absolute URL, so it is the one outside host allowed here.
-  "connect-src 'self' data: blob: ws: wss: https://files.2v2.io",
+  // The game picks a region by calling /api/init on its regional hosts; the
+  // Unity build and the matchmaking sockets need the same allowance.
+  "connect-src 'self' data: blob: ws: wss: https://2v2.io https://*.2v2.io https://files.2v2.io",
   "frame-src 'self' blob:",
   "worker-src 'self' blob:",
   "base-uri 'self'",
@@ -2671,11 +2673,13 @@ export default {
     }
 
     // 2v2's Unity build asks for its addressables catalogue at the origin root,
-    // which would leave the mirror and hit this worker's fallback instead. Only
-    // its own versioned folder is claimed: the legacy Minecraft mirror also
-    // lives at this root and must keep every other path.
-    if (pathname.startsWith("/StreamingAssets/aa0.0.2798/")) {
-      return withCors(request, await serveTwoVTwo(request, new URL(TWOV2_ROOT + pathname + url.search, url.origin)));
+    // which would leave the mirror and hit this worker's fallback instead. Its
+    // versioned folder changes with every release, so claim any addressables
+    // path the 2v2 mirror actually answers. The legacy Minecraft mirror also
+    // lives at this root and keeps every path the 2v2 mirror does not have.
+    if (pathname.startsWith("/StreamingAssets/aa")) {
+      const mirrored = await serveTwoVTwo(request, new URL(TWOV2_ROOT + pathname + url.search, url.origin));
+      if (mirrored.ok) return withCors(request, mirrored);
     }
 
     // Next.js builds its chunk URLs from the origin root, which several mirrors
