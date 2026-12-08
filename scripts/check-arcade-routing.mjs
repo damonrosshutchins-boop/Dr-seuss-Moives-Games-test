@@ -181,6 +181,8 @@ for(const mirror of SURGE_MIRRORS){
 for(const mirror of SITE_MIRRORS)
   if(!pagesWorkflow.includes(sitePagePath(mirror)))
     errors.push("Deploy check does not verify "+sitePagePath(mirror));
+if(!pagesWorkflow.includes("games/paper-mario-ttyd/coi-serviceworker.js"))
+  errors.push("Deploy check does not verify the Paper Mario isolation worker");
 if(libraryJs.includes(MIRROR_ORIGIN))errors.push("Catalogue still frames the retired Surge mirror host");
 // The retired Worker mirror must not creep back into the page or the catalogue.
 if(/\/mirror\//.test(libraryJs))errors.push("Catalogue still points at a retired Worker /mirror/ route");

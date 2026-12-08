@@ -167,11 +167,13 @@ those same-origin copies, so no game frame asks the hub for a document. The 11
 first-party GitHub Pages builds, GTA 2 and Dispatch are served from this site's
 own `games/<slug>/` pages, whose `<base>` points at the pinned GitHub Pages
 directories. The same entry documents load from the same-site copy rather than
-`seuss-arcade-mirror.surge.sh` or the publisher's page; each engine's startup
-was checked, but the multi-hundred-megabyte builds were not downloaded and
-played end to end. Paper Mario's launcher is served here too and opens in a
+`seuss-arcade-mirror.surge.sh` or the publisher's page; the 13 page-type
+engines' startup was checked, and Paper Mario's isolation, gate and disc
+request were checked, but the multi-hundred-megabyte builds were not
+downloaded and played end to end. Paper Mario's launcher is served here too and opens in a
 full tab, where a local isolation worker supplies the COOP and COEP headers its
-threads need; only its 330 MB disc streams from the publisher. Wacky Flip's
+threads need; its entry scripts and 330 MB disc still stream from the
+publisher named by its base. Wacky Flip's
 Unity SDK will not run from the launcher, so its card is a link to the game's
 own page rather than an embedded frame. Gorilla Tag (Web) is a direct publisher
 frame too: its current boolonx host serves the complete Unity build, so the card

@@ -11,6 +11,7 @@
     "test:search": "node scripts/test-search.mjs",
     "test:search-browser": "node scripts/test-search-browser.mjs",
     "test:launch-browser": "node scripts/test-launch-browser.mjs",
+    "test:paper-coi": "node scripts/test-paper-coi.mjs",
     "build:pages": "node scripts/build-pages.mjs",
     "publish:centipede": "node scripts/publish-centipede.mjs",
     "check:centipede": "node scripts/publish-centipede.mjs --check",

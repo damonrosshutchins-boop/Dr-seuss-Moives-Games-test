@@ -126,6 +126,10 @@ jobs:
         env:
           PLAYWRIGHT_CHANNEL: chromium
         run: npm run test:launch-browser
+      - name: Paper Mario isolation browser regression checks
+        env:
+          PLAYWRIGHT_CHANNEL: chromium
+        run: npm run test:paper-coi
 
   cloudflare-deploy:
     # The arcade relay (pinned game asset routes, BeamNG pack streaming, and
