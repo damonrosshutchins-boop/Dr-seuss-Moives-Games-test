@@ -131,8 +131,8 @@ and Happy Wheels through the proxy, so no card frames the hub. Those local
 launchers run on the arcade's own origin, so their third-party engine code
 executes with the arcade's storage and DOM access rather than in a cross-origin
 frame, as this site's other locally hosted games already do. Paper Mario's page carries a local isolation worker, because GitHub Pages
-cannot send the COOP and COEP headers its emulator needs; its 330 MB disc
-still streams from the publisher named by its base. `scripts/surge-mirrors.mjs` is the one map the generator, the
+cannot send the COOP and COEP headers its emulator needs; its entry scripts and 330 MB disc
+still stream from the publisher named by its base. `scripts/surge-mirrors.mjs` is the one map the generator, the
 fallback publisher and the routing audit share.
 
 The curated player reaches a game through the path that works for each host:
@@ -776,8 +776,15 @@ loaded frame, a frame that arrives after a failure, a frame that misses the
 15-second deadline and then arrives, a probe that answers while the document
 never loads (including closing the player while that request is pending), and a
 shortened final deadline that becomes a visible failure before a late document
-recovers it. The Pages workflow runs the transport checks and both browser
-checks before deploying.
+recovers it. The Pages workflow runs the transport checks and all three browser
+checks (`test:search-browser`, `test:launch-browser`, `test:paper-coi`) before
+deploying.
+
+`npm run test:paper-coi` serves the real pages under the deployed repository
+path and exercises both isolation paths: the page's own worker on a direct
+visit, and the arcade's root `sw.js` before a card opens. It aborts the 330 MB
+disc after the request, so it checks the isolation handoff and the local
+document rather than gameplay.
 
 Navigation is verified rather than assumed. Before each open the client probes
 its Scramjet route, re-runs the controller handshake when the browser has stopped

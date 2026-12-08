@@ -11,6 +11,9 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+// Serve the source at the same path GitHub Pages publishes it under, so the
+// root worker's registration scope and COI prefix are the deployed ones.
+const mount = "/Dr-seuss-Moives-Games-test";
 const gateHash = (await readFile(join(root, "gate.js"), "utf8"))
   .match(/PASSWORD_HASH = "([0-9a-f]{64})"/)?.[1];
 assert.ok(gateHash, "the Paper Mario isolation test needs the gate digest");
@@ -34,7 +37,9 @@ const TYPES = {
 };
 
 const server = createServer(async (request, response) => {
-  const pathname = decodeURIComponent(new URL(request.url, "http://127.0.0.1").pathname);
+  let pathname = decodeURIComponent(new URL(request.url, "http://127.0.0.1").pathname);
+  if (pathname === mount) pathname = "/";
+  else if (pathname.startsWith(mount + "/")) pathname = pathname.slice(mount.length);
   const file = resolve(root, "." + pathname);
   const hiddenSegment = pathname.split("/").some(segment => segment.startsWith("."));
   if ((file !== root && !file.startsWith(root + sep)) || hiddenSegment || !TYPES[extname(file)]) {
@@ -56,7 +61,7 @@ await new Promise((done, fail) => {
   server.once("error", fail);
   server.listen(0, "127.0.0.1", done);
 });
-const base = `http://127.0.0.1:${server.address().port}`;
+const base = `http://127.0.0.1:${server.address().port}${mount}`;
 const sleep = milliseconds => new Promise(done => setTimeout(done, milliseconds));
 const paperPath = "/games/paper-mario-ttyd/index.html";
 
@@ -155,10 +160,11 @@ try {
     const page = await context.newPage();
     await page.goto(`${base}/index.html#library`, { waitUntil: "domcontentloaded", timeout: 45000 });
     await page.waitForSelector(".card", { timeout: 30000 });
-    await page.evaluate(async () => {
-      await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    const scope = mount + "/";
+    await page.evaluate(async (scope) => {
+      await navigator.serviceWorker.register(scope + "sw.js", { scope });
       await navigator.serviceWorker.ready;
-    });
+    }, scope);
     await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 20000 });
     const rootController = await page.evaluate(() => navigator.serviceWorker.controller.scriptURL);
     assert.match(rootController, /\/sw\.js$/, "arcade: the root proxy worker is not controlling");
@@ -172,8 +178,7 @@ try {
     const state = await pageState(popup);
     assert.equal(state.coi, true, "arcade: crossOriginIsolated stayed false");
     assert.equal(state.url, base + paperPath, "arcade: the tab did not stay on the same-site page");
-    assert.ok(state.controller.endsWith("/sw.js") || state.controller.includes("coi-serviceworker.js"),
-      "arcade: no known isolation worker controls the page");
+    assert.ok(state.controller.endsWith("/sw.js"), "arcade: the root worker did not isolate the first document");
     await checkRequestSet(seen, "arcade");
     await popup.close();
     await context.close();
