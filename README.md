@@ -207,6 +207,10 @@ own origin, and it carries Movy's signed streams and Projection's chat socket.
 The Surge page gives the card a fixed, public document to frame, so the movie
 services are never the player's direct destination.
 
+`npm run check:movies` verifies the four published Surge pages and their
+Worker routes: each route must return the expected service document, not a
+stub or a challenge, and must stay frameable by its Surge page.
+
 The Movies tab carries **ShuttleTV**, **Projection Studios**, **Movy** and
 **YouShows**. Each card frames its Surge mirror page, which embeds the
 service's Worker route. The sites' players and streams remain their own; if a

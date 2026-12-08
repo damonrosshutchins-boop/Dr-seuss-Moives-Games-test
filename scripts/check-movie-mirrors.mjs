@@ -1,9 +1,11 @@
 import { MOVIE_MIRRORS, MOVIE_MIRROR_ORIGIN, movieMirrorUrl, movieRouteUrl } from "./movie-mirrors.mjs";
 
 // Published-page check for the Surge movie mirrors. It proves each mirror
-// document is live, frames the right Worker route and is still frameable, and
-// that the landing page links every page. It does not play a movie or test the
-// services' own streams; that is a browser and publisher concern.
+// document is live, frames the right Worker route and is still frameable, that
+// the Worker route is serving the service's page rather than an error or a
+// challenge, and that the route still lets the Surge document frame it. It does
+// not play a movie or test the services' own streams; that is a browser and
+// publisher concern.
 const errors = [];
 const request = (url, method = "GET") => fetch(url, {
   method,
@@ -11,6 +13,16 @@ const request = (url, method = "GET") => fetch(url, {
   headers: { "user-agent": "SeussCinemaMovieMirrorCheck/1.0" },
   signal: AbortSignal.timeout(30000)
 });
+
+function framingProblem(response, allowedAncestor, label) {
+  const xfo = (response.headers.get("x-frame-options") || "").toLowerCase();
+  if (xfo && xfo !== "allowall") return label + ": X-Frame-Options " + xfo;
+  const csp = (response.headers.get("content-security-policy") || "").toLowerCase();
+  const ancestors = /frame-ancestors([^;]*)/i.exec(csp)?.[1]?.trim();
+  if (ancestors && !ancestors.includes("*") && !ancestors.includes(allowedAncestor))
+    return label + ": CSP frame-ancestors " + ancestors;
+  return "";
+}
 
 const landing = await request(MOVIE_MIRROR_ORIGIN + "/").catch(error => ({ ok: false, status: 0, text: async () => String(error), headers: new Headers() }));
 const landingBody = await landing.text();
@@ -35,12 +47,35 @@ for (const movie of MOVIE_MIRRORS) {
   if (!response.ok) errors.push(movie.slug + ": HTTP " + response.status);
   if (!/<iframe\b[^>]*\bsrc=["']/.test(body)) errors.push(movie.slug + ": page has no mirror frame");
   if (!body.includes(route.replaceAll("&", "&amp;"))) errors.push(movie.slug + ": page does not frame " + route);
-  if ((response.headers.get("x-frame-options") || "").toLowerCase().includes("deny"))
-    errors.push(movie.slug + ": Surge page forbids framing");
+  const pageFraming = framingProblem(response, "damonrosshutchins-boop.github.io", "Surge page");
+  if (pageFraming) errors.push(movie.slug + ": " + pageFraming);
   const csp = (response.headers.get("content-security-policy") || "").toLowerCase();
-  if (/frame-ancestors\s+'none'/.test(csp)) errors.push(movie.slug + ": Surge page forbids framing in its CSP");
-  const routeResponse = await request(route, "HEAD").catch(error => ({ ok: false, status: String(error) }));
-  if (!routeResponse.ok) errors.push(movie.slug + ": Worker mirror route answered " + routeResponse.status);
+  const frameSrc = /frame-src([^;]*)/i.exec(csp)?.[1]?.trim();
+  if (frameSrc && !frameSrc.includes("*") && !frameSrc.includes("https:") && !frameSrc.includes(new URL(route).origin))
+    errors.push(movie.slug + ": Surge CSP frame-src does not allow " + new URL(route).origin);
+
+  let routeResponse;
+  try {
+    routeResponse = await request(route);
+  } catch (error) {
+    errors.push(movie.slug + ": Worker route " + error.message);
+    continue;
+  }
+  const routeBody = await routeResponse.text();
+  console.log(movie.slug + " route " + routeResponse.status + " " + routeBody.length + " bytes");
+  if (!routeResponse.ok) {
+    errors.push(movie.slug + ": Worker mirror route answered " + routeResponse.status);
+    continue;
+  }
+  const type = (routeResponse.headers.get("content-type") || "").toLowerCase();
+  if (!type.includes("text/html")) errors.push(movie.slug + ": Worker route is not HTML (" + type + ")");
+  if (routeBody.length < 5000) errors.push(movie.slug + ": Worker route returned a stub page");
+  if (!routeBody.toLowerCase().includes(movie.name.toLowerCase()))
+    errors.push(movie.slug + ": Worker route does not contain " + movie.name);
+  if (/just a moment|enable javascript and cookies|attention required|cf-chl/i.test(routeBody.slice(0, 20000)))
+    errors.push(movie.slug + ": Worker route returned a challenge or error page");
+  const routeFraming = framingProblem(routeResponse, "seuss-movies.surge.sh", "Worker route");
+  if (routeFraming) errors.push(movie.slug + ": " + routeFraming);
 }
 
 if (errors.length) {
@@ -48,4 +83,4 @@ if (errors.length) {
   for (const error of errors) console.error(" - " + error);
   process.exit(1);
 }
-console.log("Movie mirror check passed: " + MOVIE_MIRRORS.length + " Surge pages frame their live Worker mirror route.");
+console.log("Movie mirror check passed: " + MOVIE_MIRRORS.length + " Surge pages frame live Worker routes serving their services and staying frameable.");
