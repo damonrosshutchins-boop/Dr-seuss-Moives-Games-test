@@ -988,7 +988,7 @@ async function handleApproved(request, env, url) {
     if (pathname === "/approved-games/" + slug + "/status") {
       try {
         const upstream = await fetch(mc18SourceURL(item), {
-          redirect: item.url ? "follow" : "manual", signal: AbortSignal.timeout(20000), headers: { "user-agent": "Mozilla/5.0" }
+          redirect: item.url ? "follow" : "manual", signal: AbortSignal.timeout(20000), headers: { "accept-encoding": "identity", "user-agent": "Mozilla/5.0" }
         });
         const disposition = upstream.headers.get("content-disposition") || "";
         const size = Number(upstream.headers.get("content-length") || 0);
