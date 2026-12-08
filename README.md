@@ -600,16 +600,18 @@ bucket above. Online play stays off, because the live PsyNet config needs a real
 Steam ticket.
 
 
-## Minecraft 1.8 Wrust Mod and Minecraft 1.8 Mods
+## Minecraft 1.8 WurstX and Minecraft 1.8 Mods
 
 Both cards name a self-contained page on the Surge mirror and open it through
-Scramjet, so the browser only names the relay. Scramjet carries the 27 MB Wrust
+Scramjet, so the browser only names the relay. Scramjet carries the 16 MB WurstX
 shell and the EaglerForge countdown page; each boots to its game canvas.
 
-- **Minecraft 1.8 Wrust Mod:** the public Google Drive file `clwurst.html`
-  (27,847,113 bytes) is published as one self-contained Surge page by
-  `npm run build:surge`. Its ID is fixed at
-  `1TBtrBMMw9w9lqc3Z3aw4CARG_O04abIM` in the builder.
+- **Minecraft 1.8 WurstX:** the port's `wurstx.html` (16,017,838 bytes) from
+  `DhyeyTheEaglercrafter/WurstX-A-Ported-Hacked-Client` is published as one
+  self-contained Surge page by `npm run build:surge`. The builder pins commit
+  `c2632e45234d3226e5a591462d63b8e9b7b40944` and checks its SHA-256. The same
+  pinned file backs the fixed `/approved-games/minecraft-18-wrust/index.html`
+  relay route.
 - **Minecraft 1.8 Mods:** the EaglerForge shell is stitched from its pinned
   parts into one Surge page. It fetches four game chunks from jsDelivr at a
   fixed commit; those chunks total about 79 MB.

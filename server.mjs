@@ -448,16 +448,19 @@ app.get("/approved-games/gow-sparta/*",(req,res)=>void serveSpartaFile(req,res))
 app.head("/approved-games/gow-sparta/*",(req,res)=>void serveSpartaFile(req,res));
 
 
-// Minecraft 1.8 fixed-file Render routes. Both supplied Google Drive IDs are
-// public HTML files, not arbitrary browser-supplied URLs:
-//  - clwurst.html: 27,847,113 bytes (EaglercraftX 1.8 offline)
+// Minecraft 1.8 fixed-file Render routes. The WurstX port is pinned to one
+// GitHub commit; the EaglerForge loader is a public Google Drive HTML file:
+//  - wurstx.html: 16,017,838 bytes (EaglercraftX 1.8 WurstX port)
 //  - cleaglerforge.html: 1,035-byte EaglerForge loader
-// Each file ID and each EaglerForge part is immutable in this allowlist.
+// Each URL, file ID and EaglerForge part is immutable in this allowlist.
+const mc18WurstxCommit="c2632e45234d3226e5a591462d63b8e9b7b40944";
+const mc18WurstxURL="https://raw.githubusercontent.com/DhyeyTheEaglercrafter/WurstX-A-Ported-Hacked-Client/"+
+  mc18WurstxCommit+"/wurstx.html";
 const mc18Sources=new Map([
  ["minecraft-18-wrust",{
-   id:"1TBtrBMMw9w9lqc3Z3aw4CARG_O04abIM",
-   filename:"clwurst.html",
-   expectedSize:27847113
+   url:mc18WurstxURL,
+   filename:"wurstx.html",
+   expectedSize:16017838
  }],
  ["minecraft-18-mods",{
    id:"17mqNnsALl6ZvDVOtarz4EuP5pS8E4-R9",
@@ -476,26 +479,34 @@ const mc18DriveURL=(item)=>{
  u.searchParams.set("confirm","t");
  return u.href;
 };
+const mc18SourceURL=(item)=>item.url||mc18DriveURL(item);
 // Fixed route: never accepts a URL, hostname, file ID or redirect from users.
-async function serveMc18DriveHtml(req,res,item){
+async function serveMc18Html(req,res,item){
  if(!approvedGameCors(req,res))return;
  try{
-   const response=await fetch(mc18DriveURL(item),{
-     method:"GET",redirect:"error",signal:AbortSignal.timeout(150000),
+   const response=await fetch(mc18SourceURL(item),{
+     method:"GET",redirect:item.url?"follow":"error",signal:AbortSignal.timeout(150000),
      headers:{"User-Agent":"Mozilla/5.0"}
    });
    if(!response.ok){
      await response.body?.cancel();
-     return res.status(502).type("text/plain").send("Approved Drive file is unavailable ("+response.status+")");
+     return res.status(502).type("text/plain").send("Approved game file is unavailable ("+response.status+")");
    }
-   const disposition=response.headers.get("content-disposition")||"";
    const size=Number(response.headers.get("content-length")||0);
-   // Google may return an HTML login or quota notice with status 200.
-   if(!disposition.toLowerCase().includes(item.filename.toLowerCase())||
-      (size&&size!==item.expectedSize)){
-     await response.body?.cancel();
-     return res.status(502).type("text/plain").send(
-       "The approved Google Drive game file is unavailable or changed. Check its public sharing and version.");
+   if(item.url){
+     if(size&&size!==item.expectedSize){
+       await response.body?.cancel();
+       return res.status(502).type("text/plain").send("The pinned game file changed size and was not served.");
+     }
+   }else{
+     const disposition=response.headers.get("content-disposition")||"";
+     // Google may return an HTML login or quota notice with status 200.
+     if(!disposition.toLowerCase().includes(item.filename.toLowerCase())||
+        (size&&size!==item.expectedSize)){
+       await response.body?.cancel();
+       return res.status(502).type("text/plain").send(
+         "The approved Google Drive game file is unavailable or changed. Check its public sharing and version.");
+     }
    }
    res.setHeader("Content-Type","text/html; charset=utf-8");
    res.setHeader("Cache-Control","public, max-age=3600");
@@ -517,15 +528,15 @@ async function serveMc18DriveHtml(req,res,item){
    if(!response.body)return res.end();
    await pipeline(Readable.fromWeb(response.body),res);
  }catch(error){
-   console.error("Approved Minecraft Drive file fetch failed",item.filename,String(error));
+   console.error("Approved Minecraft game file fetch failed",item.filename,String(error));
    if(res.headersSent)res.destroy();
    else res.status(502).type("text/plain").send("Minecraft game source is temporarily unavailable");
  }
 }
 for(const [slug,item] of mc18Sources){
  const route="/approved-games/"+slug+"/index.html";
- app.get(route,(req,res)=>{void serveMc18DriveHtml(req,res,item);});
- app.head(route,(req,res)=>{void serveMc18DriveHtml(req,res,item);});
+ app.get(route,(req,res)=>{void serveMc18Html(req,res,item);});
+ app.head(route,(req,res)=>{void serveMc18Html(req,res,item);});
  app.options(route,(req,res)=>{
    if(!approvedGameCors(req,res))return;
    res.setHeader("Access-Control-Allow-Methods","GET, HEAD, OPTIONS");
@@ -536,19 +547,22 @@ for(const [slug,item] of mc18Sources){
    if(!approvedGameCors(req,res))return;
    res.setHeader("Cache-Control","no-store");
    try{
-     const upstream=await fetch(mc18DriveURL(item),{
-       redirect:"error",signal:AbortSignal.timeout(20000),
+     const upstream=await fetch(mc18SourceURL(item),{
+       redirect:item.url?"follow":"error",signal:AbortSignal.timeout(20000),
        headers:{"User-Agent":"Mozilla/5.0"}
      });
      const disposition=upstream.headers.get("content-disposition")||"";
      const size=Number(upstream.headers.get("content-length")||0);
-     const ok=upstream.ok&&disposition.toLowerCase().includes(item.filename.toLowerCase())&&
-       (!size||size===item.expectedSize);
+     const ok=upstream.ok&&(item.url
+       ? (!size||size===item.expectedSize)
+       : disposition.toLowerCase().includes(item.filename.toLowerCase())&&
+         (!size||size===item.expectedSize));
      await upstream.body?.cancel();
-     res.status(ok?200:502).json({ok,file:item.filename,source:"fixed Google Drive file ID",
+     res.status(ok?200:502).json({ok,file:item.filename,
+       source:item.url?"pinned GitHub raw file":"fixed Google Drive file ID",
        message:ok?"Approved game file reachable":"Approved game file unavailable or changed"});
    }catch(error){
-     console.error("Minecraft Drive probe failed",item.filename,String(error));
+     console.error("Minecraft game probe failed",item.filename,String(error));
      res.status(502).json({ok:false,message:"The approved game file could not be reached"});
    }
  });

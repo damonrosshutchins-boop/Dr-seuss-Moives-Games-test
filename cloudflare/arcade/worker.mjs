@@ -722,11 +722,13 @@ const cheeseCheckFiles = ["index.html", "Build/CheeseRollingWeb.loader.js", "Bui
 
 const horizonRoot = "https://raw.githubusercontent.com/AlexBoops/mc-rust-onweb/b21a7ae704b415182631429a7e71c797287661df/";
 
+const mc18WurstxCommit = "c2632e45234d3226e5a591462d63b8e9b7b40944";
+const mc18WurstxURL = "https://raw.githubusercontent.com/DhyeyTheEaglercrafter/WurstX-A-Ported-Hacked-Client/" + mc18WurstxCommit + "/wurstx.html";
 const mc18Sources = new Map([
   ["minecraft-18-wrust", {
-    id: "1TBtrBMMw9w9lqc3Z3aw4CARG_O04abIM",
-    filename: "clwurst.html",
-    expectedSize: 27847113
+    url: mc18WurstxURL,
+    filename: "wurstx.html",
+    expectedSize: 16017838
   }],
   ["minecraft-18-mods", {
     id: "17mqNnsALl6ZvDVOtarz4EuP5pS8E4-R9",
@@ -744,6 +746,7 @@ function mc18DriveURL(item) {
   url.searchParams.set("confirm", "t");
   return url.href;
 }
+const mc18SourceURL = (item) => item.url || mc18DriveURL(item);
 
 // Pinned by commit: the branch moves, so `@main` would let the upstream repo
 // swap the game's files (and its manifest) without any change here.
@@ -984,16 +987,19 @@ async function handleApproved(request, env, url) {
   for (const [slug, item] of mc18Sources) {
     if (pathname === "/approved-games/" + slug + "/status") {
       try {
-        const upstream = await fetch(mc18DriveURL(item), {
-          redirect: "manual", signal: AbortSignal.timeout(20000), headers: { "user-agent": "Mozilla/5.0" }
+        const upstream = await fetch(mc18SourceURL(item), {
+          redirect: item.url ? "follow" : "manual", signal: AbortSignal.timeout(20000), headers: { "user-agent": "Mozilla/5.0" }
         });
         const disposition = upstream.headers.get("content-disposition") || "";
         const size = Number(upstream.headers.get("content-length") || 0);
-        const ok = upstream.ok && disposition.toLowerCase().includes(item.filename.toLowerCase()) &&
-          (!size || size === item.expectedSize);
+        const ok = upstream.ok && (item.url
+          ? (!size || size === item.expectedSize)
+          : disposition.toLowerCase().includes(item.filename.toLowerCase()) &&
+            (!size || size === item.expectedSize));
         try { await upstream.body?.cancel(); } catch {}
         return json({
-          ok, file: item.filename, source: "fixed Google Drive file ID",
+          ok, file: item.filename,
+          source: item.url ? "pinned GitHub raw file" : "fixed Google Drive file ID",
           message: ok ? "Approved game file reachable" : "Approved game file unavailable or changed"
         }, ok ? 200 : 502);
       } catch {
@@ -1484,22 +1490,29 @@ async function serveMc18Html(request, item) {
   const headers = new Headers({ "accept-encoding": "identity", "user-agent": "Mozilla/5.0" });
   let upstream;
   try {
-    upstream = await fetch(mc18DriveURL(item), { redirect: "manual", signal: AbortSignal.timeout(150000), headers });
+    upstream = await fetch(mc18SourceURL(item), { redirect: item.url ? "follow" : "manual", signal: AbortSignal.timeout(150000), headers });
   } catch (error) {
-    console.warn("drive fetch failed", item.filename, String(error));
+    console.warn("Minecraft game fetch failed", item.filename, String(error));
     return textError(502, "Minecraft game source is temporarily unavailable");
   }
   if (!upstream.ok) {
     try { await upstream.body?.cancel(); } catch {}
-    return textError(502, "Approved Drive file is unavailable (" + upstream.status + ")");
+    return textError(502, "Approved game file is unavailable (" + upstream.status + ")");
   }
-  const disposition = upstream.headers.get("content-disposition") || "";
   const size = Number(upstream.headers.get("content-length") || 0);
-  // Google may return an HTML login or quota notice with status 200.
-  if (!disposition.toLowerCase().includes(item.filename.toLowerCase()) ||
-      (size && size !== item.expectedSize)) {
-    try { await upstream.body?.cancel(); } catch {}
-    return textError(502, "The approved Google Drive game file is unavailable or changed. Check its public sharing and version.");
+  if (item.url) {
+    if (size && size !== item.expectedSize) {
+      try { await upstream.body?.cancel(); } catch {}
+      return textError(502, "The pinned game file changed size and was not served.");
+    }
+  } else {
+    const disposition = upstream.headers.get("content-disposition") || "";
+    // Google may return an HTML login or quota notice with status 200.
+    if (!disposition.toLowerCase().includes(item.filename.toLowerCase()) ||
+        (size && size !== item.expectedSize)) {
+      try { await upstream.body?.cancel(); } catch {}
+      return textError(502, "The approved Google Drive game file is unavailable or changed. Check its public sharing and version.");
+    }
   }
   const out = corsHeaders(request, {
     "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff"

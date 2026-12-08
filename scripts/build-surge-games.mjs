@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -106,12 +107,19 @@ if(url.indexOf(from)===0)input=to+(url.indexOf("?")>=0?url.slice(url.indexOf("?"
 await write("happywheels/index.html", happy);
 await write("happywheels/config.json", await get("https://totaljerkface.com/hw-steam/config.json"));
 
-// Minecraft 1.8 Wurst: the owner-supplied Drive file, verified by size.
-const wrust = await get("https://drive.usercontent.google.com/download?id=1TBtrBMMw9w9lqc3Z3aw4CARG_O04abIM&export=download&confirm=t", "buffer");
-if (wrust.length !== 27847113) throw new Error(`Minecraft Wurst size changed: ${wrust.length}`);
-const wrustText = wrust.toString("utf8");
-if (!/<html/i.test(wrustText)) throw new Error("Minecraft Wurst is not an HTML document");
-await write("minecraft-18-wrust/index.html", wrustText);
+// Minecraft 1.8 WurstX: the owner-requested port, pinned by commit, byte size
+// and SHA-256 so the upstream branch cannot swap the client under this entry.
+const wurstxCommit = "c2632e45234d3226e5a591462d63b8e9b7b40944";
+const wurstxURL = `https://raw.githubusercontent.com/DhyeyTheEaglercrafter/WurstX-A-Ported-Hacked-Client/${wurstxCommit}/wurstx.html`;
+const wurstx = await get(wurstxURL, "buffer");
+const wurstxHash = createHash("sha256").update(wurstx).digest("hex");
+if (wurstx.length !== 16017838) throw new Error(`Minecraft WurstX size changed: ${wurstx.length}`);
+if (wurstxHash !== "1dcfc616042d90a7c59a43173977c8d538b43aa9fc590dd9a108a2e100d383b9")
+  throw new Error(`Minecraft WurstX hash changed: ${wurstxHash}`);
+const wurstxText = wurstx.toString("utf8");
+if (!/<html/i.test(wurstxText) || !/<title>EaglercraftX 1\.8/i.test(wurstxText))
+  throw new Error("Minecraft WurstX is not the expected HTML document");
+await write("minecraft-18-wrust/index.html", wurstxText);
 
 // Minecraft 1.8 Mods: the four pinned EaglerForge chunks are stitched here.
 const forge = [1,2,3,4].map(n => `${EAGLER}/PineTools.com_files/cleaglerforge.html.part${n}`);
