@@ -2293,9 +2293,13 @@ function siteMirrorTarget(site, pathname) {
 
 // The page, its code and its styles are moved inside the route; tags that only
 // exist to load ads, consent walls or page metrics are dropped.
-function siteMirrorRewrite(source, site, html) {
+function siteMirrorRewrite(source, site, html, script = false) {
   let out = source;
-  for (const [host, route] of site.hosts) out = out.split(host).join(route);
+  // A script keeps third-party host URLs absolute: the page's own code hands
+  // them to `new URL`/ofetch, which throw on a bare path, and the injected shim
+  // already maps every host onto its route before a request is made. A document
+  // still needs the rewrite, because an attribute cannot be mapped at runtime.
+  if (!script) for (const [host, route] of site.hosts) out = out.split(host).join(route);
   // A script's own absolute URLs must sometimes keep their scheme and host: a
   // bundle that builds URLs with `new URL` from its config throws on a bare path.
   // Such a site sets rawScripts; others have their paths moved inside the route
@@ -2317,7 +2321,14 @@ function siteMirrorRewrite(source, site, html) {
   // Next.js derives every chunk path from "/_next/", so those tags keep their
   // root-absolute form and the request is routed back by the page's referer.
   out = out.replace(/((?:src|href|content|poster|action)\s*=\s*["'])\/(?!\/|approved-games\/)/gi,
-    (match, lead, offset, whole) => (whole.startsWith("_next/", offset + match.length) ? match : lead + site.root + match.slice(lead.length)));
+    (match, lead, offset, whole) => {
+      const rest = whole.slice(offset + match.length);
+      // /_next/ already starts at the origin root, and a value this mirror has
+      // already rewritten (a host route such as /movies/movy/vendor-api) must
+      // not take the route prefix a second time.
+      if (rest.startsWith("_next/") || rest.startsWith(site.root.slice(1) + "/")) return match;
+      return lead + site.root + match.slice(lead.length);
+    });
   return out.replace(/<\/head>/i, siteMirrorScript(site) + "</head>");
 }
 
@@ -2426,6 +2437,16 @@ async function serveMirrorStream(request, url, site) {
   const type = (upstream.headers.get("content-type") || "").toLowerCase();
   if (type) out.set("content-type", type);
   if (request.method === "HEAD") return new Response(null, { status: upstream.status, headers: out });
+  // An error (a refused or expired signature, say) is not a playlist, even
+  // when the address ended in .m3u8; rewriting its HTML would hand the player
+  // a fake manifest instead of the upstream's own failure.
+  if (!upstream.ok) {
+    for (const name of ["content-range", "accept-ranges", "content-length"]) {
+      const value = upstream.headers.get(name);
+      if (value) out.set(name, value);
+    }
+    return new Response(upstream.body, { status: upstream.status, headers: out });
+  }
   if (type.includes("mpegurl") || /\.m3u8$/i.test(target.pathname)) {
     let text;
     try {
@@ -2513,7 +2534,7 @@ async function serveSiteMirror(request, url, site) {
     console.warn("site mirror read failed", site.root, url.pathname, String(error));
     return textError(502, "This site returned an unreadable file");
   }
-  return new Response(siteMirrorRewrite(source, site, html), { status: upstream.status, headers: out });
+  return new Response(siteMirrorRewrite(source, site, html, type.includes("javascript")), { status: upstream.status, headers: out });
 }
 
 // The built game pages load the front door with a relative path. Served through

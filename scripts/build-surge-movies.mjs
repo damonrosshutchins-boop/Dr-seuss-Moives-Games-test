@@ -17,6 +17,10 @@ function escapeHtml(value) {
 function head(title, extraStyle = "") {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>
 <style>:root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;height:100%;background:#080b10;color:#f3f0e8;font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}a{color:#ffd166}header{position:fixed;inset:0 0 auto;height:42px;display:flex;align-items:center;gap:14px;padding:0 14px;background:#080b10e8;border-bottom:1px solid #ffffff18;backdrop-filter:blur(10px);z-index:3;font-size:13px}header a{text-decoration:none;white-space:nowrap}header strong{flex:1;text-align:center;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}iframe{position:fixed;inset:42px 0 0;width:100%;height:calc(100% - 42px);border:0;background:#000}
+/* Embedded in the arcade player, the page is the frame: its standalone chrome
+   (Arcade and original-site links) is dead inside the player's sandbox, so it
+   is removed and the mirror takes the full height. */
+html.framed header{display:none}html.framed iframe{inset:0;height:100%}
 /* Loading veil: removed as soon as the Worker mirror's document loads. */#veil{position:fixed;inset:0;z-index:2;display:grid;place-items:center;gap:16px;padding:24px;text-align:center;background:radial-gradient(120% 120% at 50% 0,#17202b 0,#080b10 70%);transition:opacity .35s ease}#veil.gone{opacity:0;pointer-events:none}.spinner{width:38px;height:38px;border:3px solid #ffffff22;border-top-color:#ffd166;border-radius:50%;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}#veil p{margin:0;color:#b9b4a8;max-width:34ch}#veil .hint{font-size:13px}#veil a{white-space:nowrap}@media (prefers-reduced-motion:reduce){.spinner{animation:none}}
 ${extraStyle}</style></head><body>`;
 }
@@ -30,7 +34,7 @@ function mirrorPage(movie) {
 <div id="veil"><div class="spinner" aria-hidden="true"></div><p>Opening ${name}…</p><p class="hint">If it does not load, <a href="${route}">open the mirror directly</a>.</p></div>
 <iframe src="${route}" title="${name}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
 <noscript><p style="padding:70px 20px">This mirror needs JavaScript and frames to show ${name}. <a href="${route}">Open the mirror directly</a> or visit <a href="${origin}">${name}</a>.</p></noscript>
-<script>(function(){var veil=document.getElementById("veil"),frame=document.querySelector("iframe");function clear(){veil.classList.add("gone");setTimeout(function(){if(veil.parentNode)veil.parentNode.removeChild(veil);},400);}frame.addEventListener("load",clear);setTimeout(function(){if(veil.parentNode)veil.querySelector(".hint").textContent="Still opening — you can open the mirror directly if this page stays empty.";},15000);})();</script>
+<script>(function(){try{if(window.self!==window.top)document.documentElement.className+=" framed";}catch(error){document.documentElement.className+=" framed";}var veil=document.getElementById("veil"),frame=document.querySelector("iframe");function clear(){veil.classList.add("gone");setTimeout(function(){if(veil.parentNode)veil.parentNode.removeChild(veil);},400);}frame.addEventListener("load",clear);setTimeout(function(){if(veil.parentNode)veil.querySelector(".hint").textContent="Still opening — you can open the mirror directly if this page stays empty.";},15000);})();</script>
 </body></html>`;
 }
 

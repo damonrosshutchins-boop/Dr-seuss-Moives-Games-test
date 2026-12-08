@@ -130,8 +130,6 @@ jobs:
         env:
           PLAYWRIGHT_CHANNEL: chromium
         run: npm run test:paper-coi
-      - name: Live movie mirror checks
-        run: npm run check:movies
 
   cloudflare-deploy:
     # The arcade relay (pinned game asset routes, BeamNG pack streaming, and

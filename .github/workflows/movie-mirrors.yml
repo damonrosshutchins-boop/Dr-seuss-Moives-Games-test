@@ -1,0 +1,35 @@
+name: Movie mirrors
+
+# The four movie services are other people's sites. Their availability says
+# nothing about the arcade's own release, so this check runs on a schedule and
+# on changes to the mirror scripts instead of gating the Pages deploy, where a
+# third-party outage would freeze unrelated work.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/movie-mirrors.mjs'
+      - 'scripts/check-movie-mirrors.mjs'
+      - 'scripts/build-surge-movies.mjs'
+      - 'cloudflare/arcade/worker.mjs'
+      - '.github/workflows/movie-mirrors.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # The check needs no dependencies: it imports the movie map and uses the
+      # runtime's own fetch.
+      - name: Check the published Surge mirrors and their Worker routes
+        run: node scripts/check-movie-mirrors.mjs
