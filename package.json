@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.mjs",
     "test:calls": "node scripts/test-calls-room.mjs && node scripts/test-calls-store.mjs",
+    "test:calls-browser": "node scripts/test-calls-browser.mjs",
     "test:beamng-packs": "node scripts/test-beamng-packs.mjs",
     "test:beamng-http": "node scripts/test-beamng-http.mjs",
     "test:search": "node scripts/test-search.mjs",

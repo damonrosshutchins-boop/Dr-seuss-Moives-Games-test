@@ -1412,4 +1412,218 @@ async function act(context, id, type, extra = {}) {
   console.log("custom roles: ok");
 }
 
+/* --------------------------------------------- profiles, friends and DMs */
+{
+  const context = makeRoom();
+  const ada = await join(context, "ada", { name: "Ada", clientId: "client-ada" });
+  assert.equal(ada.t, "welcome");
+  assert.equal(ada.you.description, "", "a new account starts without a description");
+  assert.deepEqual(ada.social, { friends: [], incoming: [], outgoing: [] });
+
+  const bo = await join(context, "bo", { name: "Bo", clientId: "client-bo" });
+  const cy = await join(context, "cy", { name: "Cy", clientId: "client-cy" });
+  assert.equal(bo.t, "welcome");
+  assert.equal(cy.t, "welcome");
+
+  // A description is flattened to one clean line and shared through users().
+  context.outbox.length = 0;
+  await context.room.handle("ada", JSON.stringify({ t: "profile", description: "  Writes\nstories  " }));
+  const profileFrame = context.outbox.find(entry => entry.id === "ada" && entry.message.t === "profile");
+  assert.equal(profileFrame.message.description, "Writes stories");
+  const usersFrame = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "users");
+  const adaUser = usersFrame.message.users.find(user => user.name === "Ada");
+  assert.equal(adaUser.description, "Writes stories", "other members see the description in the user list");
+
+  const longDescription = await act(context, "ada", "profile", { description: "x".repeat(400) });
+  assert.equal(longDescription.description.length, CALLS_LIMITS.descriptionMax, "a long description is trimmed");
+  assert.equal(context.room.accounts.ada.description.length, CALLS_LIMITS.descriptionMax);
+
+  // Friend request, accept, mutual request and removal.
+  const requested = await act(context, "ada", "friendRequest", { key: "bo" });
+  assert.equal(requested.t, "social", "the requester gets their updated social state");
+  assert.deepEqual(context.room.accounts.ada.friendOut, ["bo"]);
+  assert.deepEqual(context.room.accounts.bo.friendIn, ["ada"]);
+  const boIncoming = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "social");
+  assert.equal(boIncoming.message.social.incoming[0].name, "Ada", "the request names the sender");
+  const boNotice = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "friendRequest");
+  assert.equal(boNotice.message.from.key, "ada");
+
+  const duplicateRequest = await act(context, "ada", "friendRequest", { key: "bo" });
+  assert.equal(duplicateRequest, undefined, "a repeated request sends nothing");
+  assert.equal(context.outbox.filter(entry => entry.id === "bo" && entry.message.t === "friendRequest").length, 0, "a repeated request does not notify twice");
+
+  const accepted = await act(context, "bo", "friendAccept", { key: "ada" });
+  assert.equal(accepted.t, "friend", "accepting tells the accepter about the new friend");
+  assert.equal(accepted.friend.key, "ada");
+  assert.deepEqual(context.room.accounts.ada.friends, ["bo"]);
+  assert.deepEqual(context.room.accounts.bo.friends, ["ada"]);
+  assert.deepEqual(context.room.accounts.ada.friendOut, [], "accepting clears the pending request");
+  assert.deepEqual(context.room.accounts.bo.friendIn, []);
+
+  const dan = await join(context, "dan", { name: "Dan", clientId: "client-dan" });
+  assert.equal(dan.t, "welcome");
+  await act(context, "ada", "friendRequest", { key: "dan" });
+  const mutual = await act(context, "dan", "friendRequest", { key: "ada" });
+  assert.equal(mutual.t, "friend", "a request back auto-accepts");
+  assert.deepEqual(context.room.accounts.ada.friends, ["bo", "dan"]);
+  assert.deepEqual(context.room.accounts.dan.friends, ["ada"]);
+
+  const eve = await join(context, "eve", { name: "Eve", clientId: "client-eve" });
+  assert.equal(eve.t, "welcome");
+  await act(context, "ada", "friendRequest", { key: "eve" });
+  const declined = await act(context, "eve", "friendDecline", { key: "ada" });
+  assert.equal(declined.t, "social");
+  assert.deepEqual(context.room.accounts.ada.friendOut, [], "a declined request is cleared for the sender");
+  assert.deepEqual(context.room.accounts.eve.friendIn, []);
+
+  await act(context, "bo", "friendRemove", { key: "ada" });
+  assert.deepEqual(context.room.accounts.ada.friends, ["dan"], "removing a friend is mutual");
+  assert.deepEqual(context.room.accounts.bo.friends, []);
+
+  // Requests cannot target yourself and unknown names do nothing.
+  assert.equal(await act(context, "ada", "friendRequest", { key: "ada" }), undefined);
+  assert.equal(await act(context, "ada", "friendRequest", { key: "nobody" }), undefined);
+  assert.equal(await act(context, "ada", "friendAccept", { key: "nobody" }), undefined);
+  assert.deepEqual(context.room.accounts.ada.friends, ["dan"]);
+
+  // Private messages are stored per account pair and delivered to both sides.
+  const sent = await act(context, "ada", "dm", { to: "bo", text: "  Secret\nhello  " });
+  assert.equal(sent.t, "dm");
+  assert.equal(sent.message.text, "Secret\nhello", "private messages keep chat's line handling and trim the edges");
+  assert.equal(sent.key, "bo", "the sender sees the receiver as the thread key");
+  const boDm = context.outbox.find(entry => entry.id === "bo" && entry.message.t === "dm");
+  assert.equal(boDm.message.key, "ada", "the receiver sees the sender as the thread key");
+  assert.equal(boDm.message.from.name, "Ada");
+  assert.deepEqual(await (async () => {
+    const history = await act(context, "bo", "dmOpen", { key: "ada" });
+    return history.messages.map(message => message.text);
+  })(), ["Secret\nhello"], "the conversation loads from either side");
+  assert.equal((await act(context, "bo", "dmOpen", { key: "cy" })).messages.length, 0, "a fresh pair starts empty");
+
+  // A DM cannot target yourself, and retyped account keys still resolve.
+  assert.equal(await act(context, "ada", "dm", { to: "ada", text: "loop" }), undefined);
+  const typedKey = await act(context, "cy", "dm", { to: "ADA", text: "case test" });
+  assert.equal(typedKey.t, "dm", "the target key is case-insensitive");
+  const adaDm = context.outbox.find(entry => entry.id === "ada" && entry.message.t === "dm");
+  assert.equal(adaDm.message.from.key, "cy");
+
+  // Thin the thread so the burst below starts from a known count.
+  context.room.threads[Object.keys(context.room.threads)[0]].messages.length = 0;
+
+  // A DM burst is throttled by the same per-window budget as chat.
+  let limited = null;
+  for (let i = 0; i < CALLS_LIMITS.chatPerWindow + 2; i += 1) {
+    limited = await act(context, "cy", "dm", { to: "bo", text: "burst " + i });
+    if (limited && limited.t === "error") break;
+  }
+  assert.equal(limited && limited.t, "error", "a private-message burst is rate limited");
+
+  // Descriptions, friendships and threads survive a snapshot restore.
+  const snapshot = JSON.parse(JSON.stringify(context.room.snapshot()));
+  assert.equal(snapshot.version, 5, "the snapshot version records the new state");
+  const restored = makeRoom({ state: snapshot });
+  const restoredBo = await join(restored, "bo-restored", { name: "Bo", clientId: "client-bo-restored" });
+  assert.equal(restoredBo.t, "welcome");
+  assert.equal(restoredBo.you.description, "", "Bo never set a description");
+  assert.deepEqual(restored.room.accounts.bo.friends, []);
+  const restoredAda = await join(restored, "ada-restored", { name: "Ada", clientId: "client-ada-restored" });
+  assert.equal(restoredAda.you.description, "x".repeat(CALLS_LIMITS.descriptionMax), "the description survives a restart");
+  assert.deepEqual(restoredAda.social.friends.map(person => person.key), ["dan"], "friendships survive a restart");
+  const danPeek = await act(context, "dan", "dmOpen", { key: "ada" });
+  assert.deepEqual(danPeek.messages, [], "a third account cannot read another pair's history");
+
+  // A name cut in the middle of an emoji must still get a usable thread key.
+  const emojiName = "a".repeat(23) + "😀";
+  const emojiJoin = await join(context, "emoji-user", { name: emojiName, clientId: "client-emoji" });
+  assert.equal(emojiJoin.t, "welcome");
+  const emojiDm = await act(context, "emoji-user", "dm", { to: "bo", text: "surrogate safe" });
+  assert.equal(emojiDm.t, "dm", "a surrogate-boundary name still opens a private thread");
+  const emojiHistory = await act(context, "emoji-user", "dmOpen", { key: "bo" });
+  assert.deepEqual(emojiHistory.messages.map(message => message.text), ["surrogate safe"]);
+
+  const restoredHistory = await act(restored, "ada-restored", "dmOpen", { key: "bo" });
+  assert.deepEqual(restoredHistory.messages.map(message => message.text), [], "the emptied thread is kept as an empty conversation");
+  const restoredCy = await join(restored, "cy-restored", { name: "Cy", clientId: "client-cy-restored" });
+  assert.equal(restoredCy.t, "welcome");
+  const cyHistory = await act(restored, "cy-restored", "dmOpen", { key: "ada" });
+  assert.deepEqual(cyHistory.messages.map(message => message.text), ["case test"], "private history survives a restart");
+
+  // A full friends list refuses the friendship instead of writing one side.
+  const capContext = makeRoom();
+  const capAda = await join(capContext, "cap-ada", { name: "CapAda", clientId: "client-cap-ada" });
+  const capBo = await join(capContext, "cap-bo", { name: "CapBo", clientId: "client-cap-bo" });
+  assert.equal(capAda.t, "welcome");
+  assert.equal(capBo.t, "welcome");
+  await act(capContext, "cap-ada", "friendRequest", { key: "capbo" });
+  capContext.room.accounts.capbo.friends = Array.from({ length: CALLS_LIMITS.friendMax }, (_, index) => "filler-" + index);
+  const cappedAccept = await act(capContext, "cap-bo", "friendAccept", { key: "capada" });
+  assert.equal(cappedAccept.t, "error", "accepting into a full list is refused");
+  assert.deepEqual(capContext.room.accounts.capada.friends, [], "the requester is not made a one-sided friend");
+  assert.ok(capContext.room.accounts.capbo.friendIn.includes("capada"), "the pending request is left for a decline");
+  capContext.room.accounts.capbo.friends = [];
+  assert.equal((await act(capContext, "cap-bo", "friendDecline", { key: "capada" })).t, "social");
+
+  // A timeout that stops chat also stops private messages.
+  context.room.members.get("ada").timeoutUntil = Date.now() + 60000;
+  const timedOutDm = await act(context, "ada", "dm", { to: "bo", text: "should not send" });
+  assert.equal(timedOutDm.t, "error", "a timed-out account cannot send private messages");
+  context.room.members.get("ada").timeoutUntil = 0;
+
+  // The thread table evicts its least recently used conversation instead of
+  // blocking every new pair once it fills up.
+  const evictContext = makeRoom();
+  const evictAda = await join(evictContext, "evict-ada", { name: "EvictAda", clientId: "client-evict-ada" });
+  const evictBo = await join(evictContext, "evict-bo", { name: "EvictBo", clientId: "client-evict-bo" });
+  assert.equal(evictAda.t, "welcome");
+  assert.equal(evictBo.t, "welcome");
+  for (let index = 0; index < CALLS_LIMITS.dmThreadsMax; index += 1) {
+    evictContext.room.threads["seed-" + index + "|seed-pair"] = { messages: [], updatedAt: index + 1 };
+  }
+  const evictSent = await act(evictContext, "evict-ada", "dm", { to: "evictbo", text: "new thread" });
+  assert.equal(evictSent.t, "dm", "a new pair still opens at the thread cap");
+  assert.equal(Object.keys(evictContext.room.threads).length, CALLS_LIMITS.dmThreadsMax, "the table stays capped");
+  assert.equal(evictContext.room.threads["seed-0|seed-pair"], undefined, "the oldest thread is evicted");
+  assert.ok(Object.values(evictContext.room.threads).some(thread => thread.messages[0] && thread.messages[0].text === "new thread"));
+
+  // A repaired one-sided friendship must not also appear as a pending request.
+  const ghostState = JSON.parse(JSON.stringify(context.room.snapshot()));
+  ghostState.accounts.ada.friends = ["bo"];
+  ghostState.accounts.bo.friends = [];
+  ghostState.accounts.ada.friendIn = ["bo"];
+  ghostState.accounts.ada.friendOut = [];
+  ghostState.accounts.bo.friendIn = [];
+  ghostState.accounts.bo.friendOut = ["ada"];
+  const ghostRoom = makeRoom({ state: ghostState });
+  assert.deepEqual(ghostRoom.room.accounts.bo.friends, ["ada"], "a one-sided friendship is repaired both ways");
+  assert.deepEqual(ghostRoom.room.accounts.ada.friendIn, [], "a promoted friendship is not also incoming");
+  assert.deepEqual(ghostRoom.room.accounts.bo.friendOut, [], "a promoted friendship is not also outgoing");
+
+  // If the missing side's list is already full, the stray link is dropped so
+  // the pair cannot get stuck as "already friends" on one side only.
+  const cappedGhost = JSON.parse(JSON.stringify(context.room.snapshot()));
+  cappedGhost.accounts.ada.friends = ["bo"];
+  cappedGhost.accounts.ada.friendIn = [];
+  cappedGhost.accounts.ada.friendOut = [];
+  cappedGhost.accounts.bo.friends = [];
+  cappedGhost.accounts.bo.friendIn = [];
+  cappedGhost.accounts.bo.friendOut = [];
+  for (let index = 0; index < CALLS_LIMITS.friendMax; index += 1) {
+    const key = "fill" + index;
+    cappedGhost.accounts[key] = {
+      ...cappedGhost.accounts.bo,
+      key,
+      name: "Fill" + index,
+      friends: [],
+      friendIn: [],
+      friendOut: []
+    };
+    cappedGhost.accounts.bo.friends.push(key);
+  }
+  const cappedGhostRoom = makeRoom({ state: cappedGhost });
+  assert.ok(!cappedGhostRoom.room.accounts.ada.friends.includes("bo"), "a friendship that cannot fit both sides is dropped");
+  assert.equal(cappedGhostRoom.room.accounts.bo.friends.length, CALLS_LIMITS.friendMax, "the full list is left intact");
+
+  console.log("profiles, friends and DMs: ok");
+}
+
 console.log("Seuss Calls room tests passed.");

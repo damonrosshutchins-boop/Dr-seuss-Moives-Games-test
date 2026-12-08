@@ -27,6 +27,8 @@ jobs:
           node --check scripts/build-site-mirrors.mjs
           node --check scripts/mirror-documents.mjs
           node --check scripts/gate-page.mjs
+      - name: Test the Seuss Calls room protocol
+        run: npm run test:calls
       - run: npm run build:pages
       - name: Import provided Eaglercraft 26.2 HTML if publicly downloadable
         shell: bash
@@ -130,6 +132,10 @@ jobs:
         env:
           PLAYWRIGHT_CHANNEL: chromium
         run: npm run test:paper-coi
+      - name: Calls profile, friends and DM browser regression checks
+        env:
+          PLAYWRIGHT_CHANNEL: chromium
+        run: npm run test:calls-browser
 
   cloudflare-deploy:
     # The arcade relay (pinned game asset routes, BeamNG pack streaming, and

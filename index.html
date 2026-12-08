@@ -102,6 +102,7 @@ main>header{position:relative;z-index:3}
    </section>
   </main>
   <aside class="calls-members" id="callsMembers" aria-label="Members">
+   <button type="button" id="callsFriendRequests" class="calls-friend-requests" hidden>👋 Friend requests <span id="callsFriendRequestCount">0</span></button>
    <ul class="calls-member-list" id="callsMemberList"></ul>
    <div class="calls-bans" id="callsBans" hidden>
     <p class="calls-group">Banned — <span id="callsBanCount">0</span></p>
@@ -174,11 +175,38 @@ main>header{position:relative;z-index:3}
     <div class="calls-color-list" id="callsColorList" role="group" aria-label="Accent colour"></div>
     <label class="calls-profile-field" for="callsStatusInput">Custom status<small>Shown under your name · 40 characters</small></label>
     <input id="callsStatusInput" class="calls-profile-input" maxlength="40" placeholder="e.g. Building something cool" autocomplete="off">
+    <label class="calls-profile-field" for="callsDescriptionInput">Profile description<small>Shown when someone opens your member card · 160 characters</small></label>
+    <textarea id="callsDescriptionInput" class="calls-profile-input calls-profile-description" maxlength="160" rows="3" placeholder="Tell people a little about yourself"></textarea>
     <p class="calls-profile-label">Chat appearance</p>
     <label class="calls-profile-check"><input type="checkbox" id="callsPrefCompact"> Compact messages</label>
     <label class="calls-profile-check"><input type="checkbox" id="callsPrefClock"> 24-hour timestamps</label>
     <button type="button" class="calls-primary" id="callsProfileSave">Save profile</button>
    </div>
+  </div>
+ </div>
+ <div id="callsUserDialog" class="calls-server-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="callsUserName">
+  <div class="calls-server-dialog-card calls-user-card">
+   <header class="calls-server-dialog-head"><div><span class="calls-kicker">MEMBER</span><h2 id="callsUserName">Member</h2></div><button type="button" id="callsUserClose" class="calls-icon" title="Close" aria-label="Close">✕</button></header>
+   <div class="calls-user-head"><span class="calls-avatar" id="callsUserAvatar">?</span><div><b id="callsUserRole" hidden>Member</b><small id="callsUserHandle">@name</small></div></div>
+   <p class="calls-user-description" id="callsUserDescription" hidden></p>
+   <div class="calls-user-actions"><button type="button" class="calls-primary" id="callsUserFriend">Add friend</button><button type="button" class="calls-form-button" id="callsUserMessage">Message</button></div>
+  </div>
+ </div>
+ <div id="callsFriendDialog" class="calls-server-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="callsFriendTitle">
+  <div class="calls-server-dialog-card calls-user-card">
+   <header class="calls-server-dialog-head"><div><span class="calls-kicker">FRIENDS</span><h2 id="callsFriendTitle">Friend requests</h2></div><button type="button" id="callsFriendClose" class="calls-icon" title="Close" aria-label="Close">✕</button></header>
+   <ul class="calls-friend-list" id="callsFriendList"></ul>
+  </div>
+ </div>
+ <div id="callsDmDialog" class="calls-server-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="callsDmTitle">
+  <div class="calls-server-dialog-card calls-dm-card">
+   <header class="calls-server-dialog-head"><div><span class="calls-kicker">PRIVATE MESSAGE</span><h2 id="callsDmTitle">Direct message</h2></div><button type="button" id="callsDmClose" class="calls-icon" title="Close" aria-label="Close">✕</button></header>
+   <div class="calls-dm-messages" id="callsDmMessages" aria-live="polite"></div>
+   <form class="calls-dm-form" id="callsDmForm">
+    <label class="calls-sr" for="callsDmInput">Private message</label>
+    <input id="callsDmInput" class="calls-profile-input" maxlength="500" placeholder="Send a private message…" autocomplete="off">
+    <button type="submit" class="calls-primary" id="callsDmSend">Send</button>
+   </form>
   </div>
  </div>
  <div id="callsPollDialog" class="calls-server-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="callsPollTitle">

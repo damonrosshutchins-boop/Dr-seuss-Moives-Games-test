@@ -348,11 +348,36 @@ password demotes the old admin the next time that account joins.
   when it is full, a new ban is refused rather than silently orphaned. Admins can
   unban from the member list.
 
-Clicking anywhere on a member row opens the same moderation menu as its `⋯`
-button, so a Head Dev or admin can mute, kick or ban from the profile itself.
-The row is keyboard-accessible (Enter or Space) and the menu names the account
-before the actions. Ranking controls stay in the server settings; the owner and
-Head Dev accounts remain protected from server-admin moderation.
+Clicking anywhere on a member row opens that member's card: display name,
+accent colour, status and, if they set one, the profile description from **My
+profile**. The card offers **Add friend** and **Message**, and the row is
+keyboard-accessible (Enter or Space). Moderators keep a separate `⋯` button on
+each row for mute, kick and ban, so opening a profile never starts a moderation
+action. Ranking controls stay in the server settings; the owner and Head Dev
+accounts remain protected from server-admin moderation.
+
+### Profiles, friends and private messages
+
+**My profile** stores a display name, picture, accent colour, status (40
+characters) and description (160 characters, one line). Anyone who opens your
+member card sees the description; it is stored with the account and restored on
+the next sign-in.
+
+**Add friend** sends a request rather than adding the person instantly. The
+recipient gets a **Friend requests** button above the member list, where they can
+accept or decline; asking someone who already asked you completes the
+friendship both ways. Friends get a ★ beside their name. Open a friend's card
+again to remove them: the button reads **Friends ★** and asks for confirmation.
+The room keeps up to 100 friends and 50 pending requests per account.
+
+**Message** opens a private conversation stored on the room server for that pair
+only. History reloads whenever either side opens it, including after a reload,
+and messages sent while the other person is offline are there when they next
+open the conversation. Private messages use chat's 500-character limit and its
+five-messages-per-four-seconds pace (counted separately from channel chat), and a
+timed-out account cannot send them. The room keeps the
+120 most recently active conversations with up to 60 messages each; when that
+table fills, the conversation untouched longest is dropped.
 
 ### Servers
 

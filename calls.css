@@ -3299,3 +3299,237 @@ body.calls-no-select {
   color: #ffb3b5;
   font-size: 11px;
 }
+
+/* ---------------------------------------------- people, friends and DMs */
+#callsOverlay .calls-friend-requests {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid #5865f2;
+  border-radius: 8px;
+  background: rgba(88, 101, 242, 0.16);
+  color: #dfe2ff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-friend-requests:hover {
+  background: rgba(88, 101, 242, 0.3);
+}
+
+#callsOverlay .calls-friend-requests[hidden] {
+  display: none;
+}
+
+#callsOverlay .calls-friend-requests span {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #5865f2;
+  color: #fff;
+  font-size: 11px;
+  text-align: center;
+}
+
+#callsOverlay .calls-friend-mark {
+  color: #f0b232;
+  font-size: 12px;
+  line-height: 1;
+}
+
+#callsOverlay .calls-user-card {
+  width: min(420px, 100%);
+}
+
+#callsOverlay .calls-user-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px 12px;
+}
+
+#callsOverlay .calls-user-head > .calls-avatar {
+  width: 56px;
+  height: 56px;
+  flex: 0 0 auto;
+  font-size: 20px;
+}
+
+#callsOverlay .calls-user-head > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+#callsOverlay .calls-user-head b {
+  color: #f0b232;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+#callsOverlay .calls-user-head b[hidden] {
+  display: none;
+}
+
+#callsOverlay .calls-user-head small {
+  color: #b5bac1;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+#callsOverlay .calls-user-description {
+  margin: 0;
+  padding: 0 20px 16px;
+  color: #dbdee1;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#callsOverlay .calls-user-description[hidden] {
+  display: none;
+}
+
+#callsOverlay .calls-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0 20px 20px;
+}
+
+#callsOverlay .calls-user-actions button {
+  flex: 1 1 140px;
+  margin: 0;
+}
+
+#callsOverlay .calls-friend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+#callsOverlay .calls-friend-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#callsOverlay .calls-friend-row .calls-member-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+#callsOverlay .calls-friend-row .calls-primary {
+  width: auto;
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+#callsOverlay .calls-friend-row .calls-profile-remove {
+  padding: 6px 12px;
+}
+
+#callsOverlay .calls-profile-description {
+  min-height: 76px;
+  font-family: inherit;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+#callsOverlay .calls-dm-card {
+  width: min(560px, 100%);
+}
+
+#callsOverlay .calls-dm-messages {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 220px;
+  max-height: min(420px, 55vh);
+  padding: 16px 20px;
+  overflow-y: auto;
+  background: #2b2d31;
+}
+
+#callsOverlay .calls-dm-message {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 82%;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #404249;
+  color: #f2f3f5;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+#callsOverlay .calls-dm-message small {
+  color: #b5bac1;
+  font-size: 10px;
+}
+
+#callsOverlay .calls-dm-own {
+  align-self: flex-end;
+  background: #5865f2;
+}
+
+#callsOverlay .calls-dm-own small {
+  color: #e0e3ff;
+}
+
+#callsOverlay .calls-dm-note {
+  margin: auto;
+  padding: 10px;
+  color: #949ba4;
+  font-size: 12px;
+  text-align: center;
+}
+
+#callsOverlay .calls-dm-form {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid #26272b;
+  background: #313338;
+}
+
+#callsOverlay .calls-dm-form .calls-profile-input {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+#callsOverlay .calls-dm-form .calls-primary {
+  width: auto;
+  margin: 0;
+  padding: 8px 16px;
+}
+
+@media (max-width: 640px) {
+  #callsOverlay .calls-user-head,
+  #callsOverlay .calls-user-actions,
+  #callsOverlay .calls-friend-list {
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+
+  #callsOverlay .calls-dm-messages {
+    min-height: 180px;
+    padding: 12px 14px;
+  }
+}

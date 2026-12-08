@@ -90,6 +90,11 @@ export const CALLS_LIMITS = Object.freeze({
   serverMembersMax: 100,
   serverInviteChars: 12,
   statusMax: 40,
+  descriptionMax: 160,
+  friendMax: 100,
+  friendPendingMax: 50,
+  dmMessagesMax: 60,
+  dmThreadsMax: 120,
   displayNameMax: 24,
   avatarMax: 6000,
   // A welcome can carry eight channel histories and every online account. Cap
@@ -219,11 +224,13 @@ function cleanServerCode(value) {
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 
 export function cleanName(value) {
-  const name = String(value ?? "")
+  let name = String(value ?? "")
     .replace(CONTROL, "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, CALLS_LIMITS.nameMax);
+  // Never keep half of a surrogate pair as an account name.
+  if (/[\uD800-\uDBFF]$/.test(name)) name = name.slice(0, -1);
   return name.length >= CALLS_LIMITS.nameMin ? name : "";
 }
 
@@ -338,6 +345,32 @@ function cleanStatus(value) {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, CALLS_LIMITS.statusMax);
+}
+
+// A profile description is shown to anyone who opens the member's card, so it
+// is a single clean line rather than free-form markup.
+function cleanDescription(value) {
+  return String(value ?? "")
+    .replace(CONTROL, "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, CALLS_LIMITS.descriptionMax);
+}
+
+// A private thread is keyed by the two account keys in a fixed order. Encoding
+// each half keeps a name containing the separator from joining two threads.
+function wellFormed(value) {
+  const text = String(value ?? "");
+  // A 24-code-unit cut can leave a lone surrogate. encodeURIComponent throws on
+  // one, which would break every lookup for that account's thread.
+  if (typeof text.toWellFormed === "function") return text.toWellFormed();
+  return text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+}
+
+function accountPair(left, right) {
+  const pair = [wellFormed(left), wellFormed(right)].map(encodeURIComponent).sort();
+  return pair[0] + "|" + pair[1];
 }
 
 function cleanDataImage(value, max, pattern = CHAT_IMAGE) {
@@ -526,6 +559,9 @@ export class CallsRoom {
     // is just a key here and can never reach Object.prototype.
     this.accounts = Object.create(null);
     this.sessions = Object.create(null);
+    // Private conversations live beside the accounts, one thread per pair, so a
+    // thread can be loaded when either member opens it.
+    this.threads = Object.create(null);
     this.bans = [];
     this.clientBans = Object.create(null);
     // Custom servers live alongside the original public lobby. Accounts are
@@ -592,6 +628,10 @@ export class CallsRoom {
         timeoutUntil: Math.max(0, Number(value.timeoutUntil) || 0),
         color: cleanProfileColor(value.color),
         status: cleanStatus(value.status),
+        description: cleanDescription(value.description),
+        friends: Array.isArray(value.friends) ? value.friends.filter(key => typeof key === "string") : [],
+        friendIn: Array.isArray(value.friendIn) ? value.friendIn.filter(key => typeof key === "string") : [],
+        friendOut: Array.isArray(value.friendOut) ? value.friendOut.filter(key => typeof key === "string") : [],
         claiming: false,
         banned: value.banned && typeof value.banned === "object" ? { at: Number(value.banned.at) || Date.now(), by: String(value.banned.by || "") } : null
       };
@@ -603,6 +643,8 @@ export class CallsRoom {
     }
 
     this.restoreServers(state.servers);
+    this.restoreSocial(state);
+    this.restoreThreads(state.threads);
 
     this.bans = (Array.isArray(state.bans) ? state.bans : [])
       .filter(entry => entry && typeof entry.key === "string" && this.accounts[entry.key])
@@ -685,16 +727,254 @@ export class CallsRoom {
     return evicted;
   }
 
+  /* ---------------------------------------------------------- social graph */
+  accountByKey(rawKey) {
+    const key = String(rawKey ?? "").toLocaleLowerCase();
+    return key && this.accounts[key] ? this.accounts[key] : null;
+  }
+
+  person(key) {
+    const account = this.accounts[key];
+    if (!account) return null;
+    return {
+      key: account.key,
+      name: account.name,
+      displayName: account.displayName || account.name,
+      color: account.color || "",
+      status: account.status || "",
+      description: account.description || ""
+    };
+  }
+
+  socialFor(account) {
+    if (!account) return { friends: [], incoming: [], outgoing: [] };
+    const people = keys => keys.map(key => this.person(key)).filter(Boolean);
+    return {
+      friends: people(account.friends),
+      incoming: people(account.friendIn),
+      outgoing: people(account.friendOut)
+    };
+  }
+
+  restoreSocial(state) {
+    const raw = (state && state.accounts) || {};
+    const cleanKeys = (value, self, cap) => {
+      const out = [];
+      for (const entry of Array.isArray(value) ? value : []) {
+        if (typeof entry !== "string") continue;
+        const key = entry.toLocaleLowerCase();
+        if (key === self || !this.accounts[key] || out.includes(key)) continue;
+        out.push(key);
+        if (out.length >= cap) break;
+      }
+      return out;
+    };
+    for (const account of Object.values(this.accounts)) {
+      const stored = raw[account.key] || {};
+      account.friends = cleanKeys(stored.friends, account.key, CALLS_LIMITS.friendMax);
+      account.friendIn = cleanKeys(stored.friendIn, account.key, CALLS_LIMITS.friendPendingMax);
+      account.friendOut = cleanKeys(stored.friendOut, account.key, CALLS_LIMITS.friendPendingMax);
+      account.friendIn = account.friendIn.filter(key => !account.friends.includes(key));
+      account.friendOut = account.friendOut.filter(key => !account.friends.includes(key));
+    }
+    // A friendship and a pending request are mutual. Repair a half-written link
+    // from an interrupted save instead of showing one side a stranger.
+    for (const account of Object.values(this.accounts)) {
+      for (const key of [...account.friends]) {
+        const other = this.accounts[key];
+        if (!other || other.friends.includes(account.key)) continue;
+        // If the other list is full the link cannot exist on both sides, so
+        // drop it here instead of leaving a friend the other side never had.
+        if (other.friends.length < CALLS_LIMITS.friendMax) other.friends.push(account.key);
+        else account.friends = account.friends.filter(entry => entry !== key);
+      }
+      for (const key of [...account.friendOut]) {
+        const other = this.accounts[key];
+        if (!other || other.friendIn.includes(account.key)) continue;
+        if (other.friendIn.length < CALLS_LIMITS.friendPendingMax) other.friendIn.push(account.key);
+        else account.friendOut = account.friendOut.filter(entry => entry !== key);
+      }
+    }
+    // A repaired friendship can leave the same pair in a pending list on the
+    // other side. Pending now means "not yet a friend", so clear those links.
+    for (const account of Object.values(this.accounts)) {
+      account.friendIn = account.friendIn.filter(key => !account.friends.includes(key));
+      account.friendOut = account.friendOut.filter(key => !account.friends.includes(key));
+    }
+  }
+
+  restoreThreads(raw) {
+    this.threads = Object.create(null);
+    if (!raw || typeof raw !== "object") return;
+    const restored = Object.entries(raw)
+      .map(([pair, thread]) => {
+        const parts = pair.split("|").map(part => {
+          try { return decodeURIComponent(part); } catch { return ""; }
+        });
+        if (parts.length !== 2 || !this.accounts[parts[0]] || !this.accounts[parts[1]]) return null;
+        if (!thread || !Array.isArray(thread.messages)) return null;
+        const messages = thread.messages
+          .filter(message => message && typeof message.from === "string" && parts.includes(message.from) && typeof message.text === "string")
+          .map(message => ({ id: String(message.id || newId()), from: message.from, text: cleanText(message.text), ts: Number(message.ts) || Date.now() }))
+          .filter(message => message.text)
+          .slice(-CALLS_LIMITS.dmMessagesMax);
+        return [accountPair(parts[0], parts[1]), { messages, updatedAt: Number(thread.updatedAt) || Date.now() }];
+      })
+      .filter(Boolean)
+      .sort((left, right) => right[1].updatedAt - left[1].updatedAt)
+      .slice(0, CALLS_LIMITS.dmThreadsMax);
+    for (const [key, thread] of restored) this.threads[key] = thread;
+  }
+
+  sendToKey(key, message) {
+    for (const member of this.members.values()) {
+      if (member.key === key) this.send(member.id, message);
+    }
+  }
+
+  sendSocial(...keys) {
+    this.persist();
+    for (const key of keys) {
+      const account = this.accounts[key];
+      if (account) this.sendToKey(key, { t: "social", social: this.socialFor(account) });
+    }
+  }
+
+  makeFriends(left, right) {
+    // A friendship must exist on both sides or neither; a full list blocks it
+    // before anything is written.
+    const roomFor = (owner, key) => owner.friends.includes(key) || owner.friends.length < CALLS_LIMITS.friendMax;
+    if (!roomFor(left, right.key) || !roomFor(right, left.key)) return false;
+    for (const [owner, other] of [[left, right], [right, left]]) {
+      owner.friends = owner.friends.filter(key => key !== other.key);
+      owner.friendIn = owner.friendIn.filter(key => key !== other.key);
+      owner.friendOut = owner.friendOut.filter(key => key !== other.key);
+      if (!owner.friends.includes(other.key)) owner.friends.push(other.key);
+    }
+    this.sendSocial(left.key, right.key);
+    const leftPerson = this.person(left.key);
+    const rightPerson = this.person(right.key);
+    if (rightPerson) this.sendToKey(right.key, { t: "friend", friend: leftPerson });
+    if (leftPerson) this.sendToKey(left.key, { t: "friend", friend: rightPerson });
+    return true;
+  }
+
+  friendRequest(member, data) {
+    const me = this.accounts[member.key];
+    const target = this.accountByKey(data.key);
+    if (!me || !target || target.key === me.key) return;
+    if (me.friends.includes(target.key)) {
+      this.send(member.id, { t: "notice", message: target.name + " is already on your friends list." });
+      return;
+    }
+    if (me.friends.length >= CALLS_LIMITS.friendMax || target.friends.length >= CALLS_LIMITS.friendMax) {
+      this.send(member.id, { t: "error", message: "One of your friends lists is full." });
+      return;
+    }
+    // Asking someone who already asked you is the same as accepting.
+    if (me.friendIn.includes(target.key)) {
+      if (!this.makeFriends(me, target)) this.send(member.id, { t: "error", message: "One of your friends lists is full." });
+      return;
+    }
+    if (me.friendOut.includes(target.key)) return;
+    if (me.friendOut.length >= CALLS_LIMITS.friendPendingMax || target.friendIn.length >= CALLS_LIMITS.friendPendingMax) {
+      this.send(member.id, { t: "error", message: "There are too many pending friend requests." });
+      return;
+    }
+    me.friendOut.push(target.key);
+    if (!target.friendIn.includes(me.key)) target.friendIn.push(me.key);
+    this.sendSocial(me.key, target.key);
+    const from = this.person(me.key);
+    if (from) this.sendToKey(target.key, { t: "friendRequest", from });
+  }
+
+  friendAccept(member, data) {
+    const me = this.accounts[member.key];
+    const from = this.accountByKey(data.key);
+    if (!me || !from || !me.friendIn.includes(from.key)) return;
+    if (!this.makeFriends(me, from)) this.send(member.id, { t: "error", message: "One of your friends lists is full." });
+  }
+
+  friendDecline(member, data) {
+    const me = this.accounts[member.key];
+    const from = this.accountByKey(data.key);
+    if (!me || !from) return;
+    me.friendIn = me.friendIn.filter(key => key !== from.key);
+    from.friendOut = from.friendOut.filter(key => key !== me.key);
+    this.sendSocial(me.key, from.key);
+  }
+
+  friendRemove(member, data) {
+    const me = this.accounts[member.key];
+    const other = this.accountByKey(data.key);
+    if (!me || !other) return;
+    me.friends = me.friends.filter(key => key !== other.key);
+    other.friends = other.friends.filter(key => key !== me.key);
+    this.sendSocial(me.key, other.key);
+  }
+
+  dm(member, data) {
+    const me = this.accounts[member.key];
+    const target = this.accountByKey(data.to);
+    if (!me || !target || target.key === me.key) return;
+    // A timeout that stops chat also stops private messages.
+    if (!this.canSpeak(member)) return;
+    const text = cleanText(data.text);
+    if (!text) return;
+    const now = Date.now();
+    member.dmTimes = (member.dmTimes || []).filter(at => now - at < CALLS_LIMITS.chatWindowMs);
+    if (member.dmTimes.length >= CALLS_LIMITS.chatPerWindow) {
+      this.send(member.id, { t: "error", message: "Slow down a moment between private messages." });
+      return;
+    }
+    member.dmTimes.push(now);
+    const key = accountPair(me.key, target.key);
+    let thread = this.threads[key];
+    if (!thread) {
+      const pairs = Object.keys(this.threads);
+      if (pairs.length >= CALLS_LIMITS.dmThreadsMax) {
+        // Evict the conversation that has sat untouched longest rather than
+        // letting one account fill the room's table and block everyone else.
+        const oldest = pairs.sort((left, right) =>
+          (Number(this.threads[left].updatedAt) || 0) - (Number(this.threads[right].updatedAt) || 0))[0];
+        if (oldest && oldest !== key) delete this.threads[oldest];
+      }
+      thread = this.threads[key] = { messages: [], updatedAt: now };
+    }
+    const message = { id: newId(), from: me.key, text, ts: now };
+    thread.messages.push(message);
+    if (thread.messages.length > CALLS_LIMITS.dmMessagesMax) thread.messages.splice(0, thread.messages.length - CALLS_LIMITS.dmMessagesMax);
+    thread.updatedAt = now;
+    this.persist();
+    const from = this.person(me.key);
+    if (from) {
+      this.sendToKey(me.key, { t: "dm", key: target.key, message, from });
+      this.sendToKey(target.key, { t: "dm", key: me.key, message, from });
+    }
+  }
+
+  dmOpen(member, data) {
+    const target = this.accountByKey(data.key);
+    if (!target || target.key === member.key) return;
+    const thread = this.threads[accountPair(member.key, target.key)];
+    this.send(member.id, {
+      t: "dmHistory",
+      key: target.key,
+      messages: thread ? thread.messages.map(message => ({ ...message })) : []
+    });
+  }
+
   snapshot() {
     return {
-      version: 4,
+      version: 5,
       history: this.history,
       announcements: this.announcements,
       accounts: this.accounts,
       sessions: this.sessions,
       bans: this.bans,
       clientBans: this.clientBans,
-      servers: this.servers
+      servers: this.servers,
+      threads: this.threads
     };
   }
 
@@ -1107,7 +1387,25 @@ export class CallsRoom {
           if (session.key === key) delete this.sessions[token];
         }
         this.removeAccountFromServers(key);
+        this.forgetAccount(key);
       }
+    }
+  }
+
+  // A reclaimed account must not linger as a friend, a pending request or the
+  // other half of a private thread.
+  forgetAccount(key) {
+    for (const account of Object.values(this.accounts)) {
+      if (account.key === key) continue;
+      account.friends = (account.friends || []).filter(entry => entry !== key);
+      account.friendIn = (account.friendIn || []).filter(entry => entry !== key);
+      account.friendOut = (account.friendOut || []).filter(entry => entry !== key);
+    }
+    for (const pair of Object.keys(this.threads)) {
+      const parts = pair.split("|").map(part => {
+        try { return decodeURIComponent(part); } catch { return ""; }
+      });
+      if (parts.includes(key)) delete this.threads[pair];
     }
   }
 
@@ -1844,6 +2142,10 @@ export class CallsRoom {
           avatar: "",
           color: "",
           status: "",
+          description: "",
+          friends: [],
+          friendIn: [],
+          friendOut: [],
           claiming: false,
           banned: null
         };
@@ -1973,8 +2275,12 @@ export class CallsRoom {
         displayName: account.displayName || account.name,
         avatar: account.avatar || "",
         color: account.color || "",
-        status: account.status || ""
+        status: account.status || "",
+        description: account.description || ""
       },
+      // Friends and pending requests are per account, so they travel with the
+      // welcome instead of the room-wide user list.
+      social: this.socialFor(account),
       // The PNG background travels in the serverUpdated frame immediately
       // after this welcome. Keeping it out of the welcome leaves room for the
       // histories and the online user list in the opening frame.
@@ -2032,6 +2338,12 @@ export class CallsRoom {
       case "react": return this.react(member, data);
       case "typing": return this.typing(member, data.channel);
       case "profile": return this.setProfile(member, data);
+      case "friendRequest": return this.friendRequest(member, data);
+      case "friendAccept": return this.friendAccept(member, data);
+      case "friendDecline": return this.friendDecline(member, data);
+      case "friendRemove": return this.friendRemove(member, data);
+      case "dm": return this.dm(member, data);
+      case "dmOpen": return this.dmOpen(member, data);
       case "voice": return this.voice(member, data.on === true);
       case "mute": return this.mute(member, data.muted === true);
       case "camera": return this.camera(member, data.on === true, data.screen === true);
@@ -2433,6 +2745,7 @@ export class CallsRoom {
     account.avatar = avatar;
     if (Object.prototype.hasOwnProperty.call(data, "color")) account.color = cleanProfileColor(data.color);
     if (Object.prototype.hasOwnProperty.call(data, "status")) account.status = cleanStatus(data.status);
+    if (Object.prototype.hasOwnProperty.call(data, "description")) account.description = cleanDescription(data.description);
     this.persist();
     this.announceUsers(member.serverId);
     this.send(member.id, {
@@ -2441,7 +2754,8 @@ export class CallsRoom {
       displayName: account.displayName || account.name,
       avatar: account.avatar || "",
       color: account.color,
-      status: account.status
+      status: account.status,
+      description: account.description
     });
   }
 
@@ -2998,7 +3312,8 @@ export class CallsRoom {
           screen: Boolean(member.screen),
           timeoutUntil: member.timeoutUntil > Date.now() ? member.timeoutUntil : 0,
           color: (account && account.color) || "",
-          status: (account && account.status) || ""
+          status: (account && account.status) || "",
+          description: (account && account.description) || ""
         };
       })
       .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "en", { sensitivity: "base" }) || String(a.id).localeCompare(String(b.id)));

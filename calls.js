@@ -18,6 +18,7 @@
   const NAME_MAX = 24;
   const TEXT_MAX = 500;
   const STATUS_MAX = 40;
+  const DESCRIPTION_MAX = 160;
   const DISPLAY_NAME_MAX = 24;
   const PREFS_KEY = "seuss-calls-prefs";
   const REACTIONS = ["👍", "❤️", "😂", "🎉", "👀", "🔥", "😮", "😢", "😡", "🥳", "💯", "✅"];
@@ -99,6 +100,27 @@
     profileAvatar: $("callsProfileAvatar"),
     profileName: $("callsProfileName"),
     profilePreview: $("callsProfilePreview"),
+    profileDescription: $("callsDescriptionInput"),
+    friendRequests: $("callsFriendRequests"),
+    friendRequestCount: $("callsFriendRequestCount"),
+    friendDialog: $("callsFriendDialog"),
+    friendClose: $("callsFriendClose"),
+    friendList: $("callsFriendList"),
+    userDialog: $("callsUserDialog"),
+    userClose: $("callsUserClose"),
+    userCardAvatar: $("callsUserAvatar"),
+    userCardName: $("callsUserName"),
+    userCardHandle: $("callsUserHandle"),
+    userCardRole: $("callsUserRole"),
+    userCardDescription: $("callsUserDescription"),
+    userFriend: $("callsUserFriend"),
+    userMessage: $("callsUserMessage"),
+    dmDialog: $("callsDmDialog"),
+    dmClose: $("callsDmClose"),
+    dmTitle: $("callsDmTitle"),
+    dmMessages: $("callsDmMessages"),
+    dmForm: $("callsDmForm"),
+    dmInput: $("callsDmInput"),
     prefCompact: $("callsPrefCompact"),
     prefClock: $("callsPrefClock"),
     viewIcon: $("callsViewIcon"),
@@ -227,6 +249,10 @@
     profileColor: "",
     profileDisplayName: "",
     profileAvatar: "",
+    social: { friends: new Set(), incoming: new Map(), outgoing: new Set() },
+    userCard: null,
+    friendDialogOpen: false,
+    dm: { peer: null, messages: [], loading: false, error: "", timer: 0, pendingText: "", sending: false },
     pendingImage: "",
     images: new Map(),
     imageRequests: new Set(),
@@ -1112,6 +1138,9 @@
         clearImageRequests();
         state.retry = 0;
         state.me = data.you;
+        applySocial(data.social);
+        state.dm.sending = false;
+        resumeDm();
         state.role = data.you && (data.you.role === "admin" || data.you.role === "owner") ? data.you.role : "member";
         state.superadmin = Boolean(data.you && data.you.superadmin);
         state.headDev = Boolean(data.you && data.you.headDev);
@@ -1177,6 +1206,7 @@
           if (typeof self.avatar === "string") state.me.avatar = self.avatar;
           if (typeof self.color === "string") state.me.color = self.color;
           if (typeof self.status === "string") state.me.status = self.status;
+          if (typeof self.description === "string") state.me.description = self.description;
           state.profileDisplayName = state.me.displayName || state.me.name;
           state.profileAvatar = state.me.avatar || "";
           const until = Number(self.timeoutUntil) || 0;
@@ -1186,6 +1216,13 @@
           }
         }
         if (isTimedOut() && state.voice.on) leaveVoice(false);
+        if (state.userCard) {
+          const fresh = state.users.find(user => user.id === state.userCard.id);
+          if (fresh) {
+            state.userCard = fresh;
+            renderUserCard(fresh);
+          } else closeUserCard();
+        }
         renderMembers();
         recolorMessages();
         renderVoiceStage();
@@ -1302,6 +1339,7 @@
         if (state.me) {
           state.me.color = /^#[0-9a-f]{6}$/i.test(String(data.color || "")) ? data.color : "";
           state.me.status = String(data.status || "").slice(0, STATUS_MAX);
+          state.me.description = String(data.description || "").slice(0, DESCRIPTION_MAX);
           if (data.displayName) state.me.displayName = String(data.displayName).slice(0, DISPLAY_NAME_MAX);
           if (typeof data.avatar === "string") state.me.avatar = data.avatar;
         }
@@ -1312,6 +1350,26 @@
         renderMembers();
         recolorMessages();
         renderVoiceStage();
+        break;
+      }
+      case "social": {
+        applySocial(data.social);
+        break;
+      }
+      case "friendRequest": {
+        notify(displayNameFor(data.from) + " sent you a friend request.", false);
+        break;
+      }
+      case "friend": {
+        notify("You are now friends with " + displayNameFor(data.friend) + ".", false);
+        break;
+      }
+      case "dm": {
+        receiveDm(data);
+        break;
+      }
+      case "dmHistory": {
+        receiveDmHistory(data);
         break;
       }
       case "announcement": {
@@ -1410,6 +1468,7 @@
         state.me = null;
         state.users = [];
         dropPeers();
+        closeSocialSurfaces();
         state.retry = 0;
         renderAll();
         if (data.serverId && data.serverId !== "global") {
@@ -1449,6 +1508,7 @@
         state.me = null;
         state.users = [];
         dropPeers();
+        closeSocialSurfaces();
         state.pendingPassword = "";
         state.pendingAccessCode = "";
         state.retry = 0;
@@ -1498,6 +1558,10 @@
       }
       case "error": {
         const message = String(data.message || "Seuss Calls hit an error.");
+        // A rejected private message is retryable: release the in-flight guard
+        // and leave the typed text in the box.
+        state.dm.sending = false;
+        state.dm.pendingText = "";
         notify(message, true);
         if (!state.connected && !state.me) {
           // The room refused the join: stop waiting on "Connecting…" and offer
@@ -2080,7 +2144,7 @@
       });
       win.document.addEventListener("click", event => {
         if (els.modMenu.classList.contains("hidden")) return;
-        if (els.modMenu.contains(event.target) || (event.target && event.target.closest && event.target.closest(".calls-member-menu, .calls-member-clickable"))) return;
+        if (els.modMenu.contains(event.target) || (event.target && event.target.closest && event.target.closest(".calls-member-menu"))) return;
         closeModMenu();
       });
       win.addEventListener("resize", () => {
@@ -2332,6 +2396,7 @@
     hideScreen();
     closeModMenu();
     closeProfile();
+    closeSocialSurfaces();
     showGate("");
     renderAll();
     renderAnnouncements();
@@ -2576,6 +2641,340 @@
       user.role !== "owner" && !user.superadmin && !user.headDev);
   }
 
+  /* ------------------------------------------------------- people & friends */
+  function personKey(person) {
+    return String((person && (person.key || person.name)) || "").toLocaleLowerCase();
+  }
+
+  function applySocial(raw) {
+    const social = raw && typeof raw === "object" ? raw : {};
+    const list = value => Array.isArray(value) ? value.filter(person => person && personKey(person)) : [];
+    state.social.friends = new Set(list(social.friends).map(personKey));
+    state.social.outgoing = new Set(list(social.outgoing).map(personKey));
+    state.social.incoming = new Map(list(social.incoming).map(person => [personKey(person), person]));
+    renderFriendRequests();
+    if (state.userCard) {
+      const fresh = state.users.find(user => personKey(user) === personKey(state.userCard));
+      if (fresh) {
+        state.userCard = fresh;
+        renderUserCard(fresh);
+      }
+    }
+    renderMembers();
+  }
+
+  function friendStateFor(key) {
+    if (!key) return "none";
+    if (state.social.friends.has(key)) return "friends";
+    if (state.social.incoming.has(key)) return "incoming";
+    if (state.social.outgoing.has(key)) return "outgoing";
+    return "none";
+  }
+
+  function friendActionLabel(friend) {
+    if (friend === "friends") return "Friends ★";
+    if (friend === "incoming") return "Accept friend request";
+    if (friend === "outgoing") return "Request sent";
+    return "Add friend";
+  }
+
+  function openUserCard(user) {
+    if (!user || !els.userDialog) return;
+    if (state.me && user.id === state.me.id) {
+      openProfile();
+      return;
+    }
+    state.userCard = user;
+    renderUserCard(user);
+    els.userDialog.classList.remove("hidden");
+    if (els.userClose) els.userClose.focus();
+  }
+
+  function closeUserCard() {
+    state.userCard = null;
+    if (els.userDialog) els.userDialog.classList.add("hidden");
+    if (els.userCardDescription) {
+      els.userCardDescription.textContent = "";
+      els.userCardDescription.hidden = true;
+    }
+  }
+
+  function renderUserCard(user) {
+    if (!user) return;
+    const label = displayNameFor(user);
+    if (els.userCardAvatar) applyAvatar(els.userCardAvatar, label, user.avatar, user.color);
+    if (els.userCardName) {
+      els.userCardName.textContent = label;
+      els.userCardName.style.color = user.color || "";
+    }
+    if (els.userCardHandle) {
+      els.userCardHandle.textContent = "@" + user.name + (user.status ? " · " + user.status : "");
+    }
+    if (els.userCardDescription) {
+      const description = String(user.description || "").trim();
+      els.userCardDescription.textContent = description;
+      els.userCardDescription.hidden = !description;
+    }
+    if (els.userCardRole) {
+      const role = user.headDev ? "Head developer" : user.role === "owner" ? "Owner" : user.role === "admin" ? "Admin" : "Member";
+      els.userCardRole.textContent = role;
+      els.userCardRole.hidden = role === "Member";
+    }
+    const friend = friendStateFor(personKey(user));
+    if (els.userFriend) {
+      els.userFriend.textContent = friendActionLabel(friend);
+      els.userFriend.dataset.friendState = friend;
+      els.userFriend.disabled = friend === "outgoing" || !state.connected;
+    }
+    if (els.userMessage) els.userMessage.disabled = !state.connected;
+  }
+
+  function friendAction() {
+    const user = state.userCard;
+    if (!user || !state.connected) return;
+    const key = personKey(user);
+    const friend = friendStateFor(key);
+    if (friend === "friends") {
+      if (!window.confirm("Remove " + displayNameFor(user) + " from your friends?")) return;
+      send({ t: "friendRemove", key });
+      notify("Removed " + displayNameFor(user) + " from your friends.", false);
+    } else if (friend === "incoming") {
+      send({ t: "friendAccept", key });
+    } else if (friend === "none") {
+      send({ t: "friendRequest", key });
+      notify("Friend request sent to " + displayNameFor(user) + ".", false);
+    }
+  }
+
+  function renderFriendRequests() {
+    const incoming = [...state.social.incoming.values()];
+    if (els.friendRequests) {
+      els.friendRequests.hidden = incoming.length === 0;
+      els.friendRequests.setAttribute("aria-label", incoming.length === 1 ? "1 friend request" : incoming.length + " friend requests");
+    }
+    if (els.friendRequestCount) els.friendRequestCount.textContent = String(incoming.length);
+    if (state.friendDialogOpen) renderFriendDialog();
+  }
+
+  function renderFriendDialog() {
+    if (!els.friendList) return;
+    els.friendList.replaceChildren();
+    const incoming = [...state.social.incoming.values()];
+    if (!incoming.length) {
+      const empty = document.createElement("li");
+      empty.className = "calls-dm-note";
+      empty.textContent = "No friend requests waiting.";
+      els.friendList.append(empty);
+      return;
+    }
+    for (const person of incoming) {
+      const row = document.createElement("li");
+      row.className = "calls-friend-row";
+      const avatar = document.createElement("span");
+      avatar.className = "calls-avatar calls-avatar-sm";
+      applyAvatar(avatar, displayNameFor(person), person.avatar, person.color);
+      const copy = document.createElement("span");
+      copy.className = "calls-member-copy";
+      const name = document.createElement("b");
+      name.textContent = displayNameFor(person);
+      if (person.color) name.style.color = person.color;
+      const small = document.createElement("small");
+      small.textContent = person.status || "@" + person.name;
+      copy.append(name, small);
+      const accept = document.createElement("button");
+      accept.type = "button";
+      accept.className = "calls-primary calls-friend-accept";
+      accept.textContent = "Accept";
+      accept.addEventListener("click", () => send({ t: "friendAccept", key: personKey(person) }));
+      const decline = document.createElement("button");
+      decline.type = "button";
+      decline.className = "calls-profile-remove calls-friend-decline";
+      decline.textContent = "Decline";
+      decline.addEventListener("click", () => send({ t: "friendDecline", key: personKey(person) }));
+      row.append(avatar, copy, accept, decline);
+      els.friendList.append(row);
+    }
+  }
+
+  function openFriendDialog() {
+    if (!els.friendDialog) return;
+    state.friendDialogOpen = true;
+    renderFriendDialog();
+    els.friendDialog.classList.remove("hidden");
+    if (els.friendClose) els.friendClose.focus();
+  }
+
+  function closeFriendDialog() {
+    state.friendDialogOpen = false;
+    if (els.friendDialog) els.friendDialog.classList.add("hidden");
+    if (els.friendList) els.friendList.replaceChildren();
+  }
+
+  // Signing out, being kicked or being denied ends the account's session; no
+  // private text or member card may stay mounted behind the gate afterwards.
+  function closeSocialSurfaces() {
+    closeDm();
+    closeUserCard();
+    closeFriendDialog();
+    state.social = { friends: new Set(), incoming: new Map(), outgoing: new Set() };
+    renderFriendRequests();
+    if (els.noticeText) els.noticeText.textContent = "";
+    if (els.notice) els.notice.hidden = true;
+    if (els.retry) els.retry.hidden = true;
+  }
+
+  function dmTime(ts) {
+    const date = new Date(Number(ts) || Date.now());
+    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: !state.prefs.clock24 });
+  }
+
+  function watchDmLoad() {
+    clearTimeout(state.dm.timer);
+    state.dm.timer = setTimeout(() => {
+      if (!state.dm.loading || !state.dm.peer) return;
+      state.dm.loading = false;
+      state.dm.error = "That conversation took too long to load. Close and reopen it.";
+      renderDm();
+    }, 10000);
+  }
+
+  function openDm(user) {
+    if (!user || !els.dmDialog) return;
+    state.dm.peer = user;
+    state.dm.messages = [];
+    state.dm.loading = true;
+    state.dm.error = "";
+    state.dm.sending = false;
+    state.dm.pendingText = "";
+    if (els.dmTitle) els.dmTitle.textContent = displayNameFor(user);
+    els.dmDialog.classList.remove("hidden");
+    renderDm();
+    watchDmLoad();
+    if (!send({ t: "dmOpen", key: personKey(user) })) {
+      clearTimeout(state.dm.timer);
+      state.dm.loading = false;
+      state.dm.error = "Reconnect to load this conversation.";
+      renderDm();
+    }
+    if (els.dmInput) {
+      els.dmInput.value = "";
+      els.dmInput.focus();
+    }
+  }
+
+  // A reconnect keeps an open conversation on screen; reload its history and
+  // catch messages sent while the socket was down.
+  function resumeDm() {
+    if (!state.dm.peer || !els.dmDialog || els.dmDialog.classList.contains("hidden")) return;
+    state.dm.loading = true;
+    state.dm.error = "";
+    renderDm();
+    watchDmLoad();
+    send({ t: "dmOpen", key: personKey(state.dm.peer) });
+  }
+
+  function closeDm() {
+    state.dm.peer = null;
+    state.dm.messages = [];
+    state.dm.loading = false;
+    state.dm.error = "";
+    state.dm.pendingText = "";
+    state.dm.sending = false;
+    clearTimeout(state.dm.timer);
+    state.dm.timer = 0;
+    if (els.dmDialog) els.dmDialog.classList.add("hidden");
+    if (els.dmMessages) els.dmMessages.replaceChildren();
+    if (els.dmTitle) els.dmTitle.textContent = "Direct message";
+    if (els.dmInput) els.dmInput.value = "";
+  }
+
+  function renderDm() {
+    if (!els.dmMessages) return;
+    els.dmMessages.replaceChildren();
+    if (state.dm.loading) {
+      const note = document.createElement("p");
+      note.className = "calls-dm-note";
+      note.textContent = "Loading conversation…";
+      els.dmMessages.append(note);
+      return;
+    }
+    if (state.dm.error) {
+      const note = document.createElement("p");
+      note.className = "calls-dm-note";
+      note.textContent = state.dm.error;
+      els.dmMessages.append(note);
+      return;
+    }
+    if (!state.dm.messages.length) {
+      const note = document.createElement("p");
+      note.className = "calls-dm-note";
+      note.textContent = state.dm.peer ? "No messages yet. Say hello to " + displayNameFor(state.dm.peer) + "." : "No messages yet.";
+      els.dmMessages.append(note);
+      return;
+    }
+    const meKey = personKey(state.me);
+    for (const message of state.dm.messages) {
+      if (!message || typeof message.text !== "string") continue;
+      const own = String(message.from).toLocaleLowerCase() === meKey;
+      const bubble = document.createElement("p");
+      bubble.className = "calls-dm-message" + (own ? " calls-dm-own" : "");
+      const meta = document.createElement("small");
+      meta.textContent = (own ? "You" : displayNameFor(state.dm.peer)) + " · " + dmTime(message.ts);
+      const text = document.createElement("span");
+      text.textContent = message.text;
+      bubble.append(meta, text);
+      els.dmMessages.append(bubble);
+    }
+    els.dmMessages.scrollTop = els.dmMessages.scrollHeight;
+  }
+
+  function sendDm(event) {
+    if (event) event.preventDefault();
+    if (!state.dm.peer || !els.dmInput || state.dm.sending) return;
+    const text = els.dmInput.value.replace(/\s+/g, " ").trim().slice(0, TEXT_MAX);
+    if (!text) return;
+    if (!send({ t: "dm", to: personKey(state.dm.peer), text })) {
+      notify("Reconnect before sending private messages.", true);
+      return;
+    }
+    // Keep the text in the box until the server echoes it, so a timeout or
+    // slow-mode rejection never eats what was typed. The guard also stops a
+    // second Enter on a slow link from sending the same line twice.
+    state.dm.sending = true;
+    state.dm.pendingText = text;
+    els.dmInput.focus();
+  }
+
+  function receiveDm(data) {
+    if (!data || !data.message) return;
+    if (String(data.message.from || "").toLocaleLowerCase() === personKey(state.me)) {
+      const pending = state.dm.pendingText;
+      state.dm.sending = false;
+      state.dm.pendingText = "";
+      if (pending && els.dmInput && els.dmInput.value.replace(/\s+/g, " ").trim().slice(0, TEXT_MAX) === pending) els.dmInput.value = "";
+    }
+    if (state.dm.peer && String(data.key || "").toLocaleLowerCase() === personKey(state.dm.peer)) {
+      clearTimeout(state.dm.timer);
+      state.dm.timer = 0;
+      state.dm.loading = false;
+      state.dm.error = "";
+      state.dm.messages.push(data.message);
+      renderDm();
+      return;
+    }
+    notify("Private message from " + displayNameFor(data.from) + ": " + String(data.message.text || "").slice(0, 60), false);
+  }
+
+  function receiveDmHistory(data) {
+    if (!state.dm.peer || String(data.key || "").toLocaleLowerCase() !== personKey(state.dm.peer)) return;
+    clearTimeout(state.dm.timer);
+    state.dm.timer = 0;
+    state.dm.loading = false;
+    state.dm.error = "";
+    state.dm.messages = Array.isArray(data.messages) ? data.messages : [];
+    renderDm();
+  }
+
   function memberRow(user) {
     const item = document.createElement("li");
     item.className = "calls-member";
@@ -2609,20 +3008,32 @@
     if (user.camera && user.voice) badges.append(badge("camera", "Camera on"));
     if (user.muted && user.voice) badges.append(badge("muted", "Muted"));
     if (user.timeoutUntil > Date.now()) badges.append(badge("timeout", "Muted by an admin"));
-    const manageable = canModerateUser(user);
-    if (manageable) {
-      item.classList.add("calls-member-clickable");
-      item.tabIndex = 0;
-      item.title = "Open moderation for " + user.name;
-      item.addEventListener("click", event => {
-        if (event.target.closest("button")) return;
-        openModMenu(user, item);
-      });
-      item.addEventListener("keydown", event => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        openModMenu(user, item);
-      });
+    const isFriend = state.social.friends.has(String(user.name || "").toLocaleLowerCase());
+    if (isFriend) {
+      const mark = document.createElement("span");
+      mark.className = "calls-friend-mark";
+      mark.textContent = "★";
+      mark.title = "Friend";
+      mark.setAttribute("aria-label", "Friend");
+      badges.append(mark);
+    }
+    // Every member row opens a profile card; the ⋯ button keeps moderation
+    // one click away for admins.
+    item.classList.add("calls-member-clickable");
+    item.tabIndex = 0;
+    item.title = "Open " + user.name + "'s profile";
+    item.addEventListener("click", event => {
+      if (event.target.closest("button")) return;
+      openUserCard(user);
+    });
+    item.addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      // Enter/Space on the ⋯ button must open moderation, not bubble here.
+      if (event.target.closest("button")) return;
+      event.preventDefault();
+      openUserCard(user);
+    });
+    if (canModerateUser(user)) {
       const menu = document.createElement("button");
       menu.type = "button";
       menu.className = "calls-member-menu";
@@ -4674,6 +5085,10 @@
     state.profileDisplayName = (state.me && (state.me.displayName || state.me.name)) || state.name;
     state.profileAvatar = (state.me && state.me.avatar) || "";
     els.profileStatus.value = (state.me && state.me.status) || "";
+    if (els.profileDescription) {
+      els.profileDescription.value = (state.me && state.me.description) || "";
+      els.profileDescription.disabled = !state.connected;
+    }
     if (els.displayNameInput) els.displayNameInput.value = state.profileDisplayName;
     if (els.avatarHint) els.avatarHint.textContent = "PNG, JPG or WebP · cropped square and compressed";
     els.profileStatus.disabled = !state.connected;
@@ -4787,11 +5202,13 @@
       return;
     }
     const status = els.profileStatus.value.replace(/\s+/g, " ").trim().slice(0, STATUS_MAX);
+    const description = els.profileDescription ? els.profileDescription.value.replace(/\s+/g, " ").trim().slice(0, DESCRIPTION_MAX) : ((state.me && state.me.description) || "");
     state.profileColor = /^#[0-9a-f]{6}$/i.test(state.profileColor) ? state.profileColor.toLowerCase() : "";
     state.profileDisplayName = displayName;
     if (state.me) {
       state.me.color = state.profileColor;
       state.me.status = status;
+      state.me.description = description;
       state.me.displayName = displayName;
       state.me.avatar = state.profileAvatar;
     }
@@ -4800,7 +5217,8 @@
       displayName,
       avatar: state.profileAvatar,
       color: state.profileColor,
-      status
+      status,
+      description
     });
     else notify("Profile changes save once Seuss Calls is connected.", true);
     renderIdentity();
@@ -4893,6 +5311,26 @@
   els.profile.addEventListener("click", openProfile);
   els.profileClose.addEventListener("click", closeProfile);
   els.profileSave.addEventListener("click", saveProfile);
+  if (els.friendRequests) els.friendRequests.addEventListener("click", openFriendDialog);
+  if (els.friendClose) els.friendClose.addEventListener("click", closeFriendDialog);
+  if (els.friendDialog) els.friendDialog.addEventListener("click", event => {
+    if (event.target === els.friendDialog) closeFriendDialog();
+  });
+  if (els.userClose) els.userClose.addEventListener("click", closeUserCard);
+  if (els.userDialog) els.userDialog.addEventListener("click", event => {
+    if (event.target === els.userDialog) closeUserCard();
+  });
+  if (els.userFriend) els.userFriend.addEventListener("click", friendAction);
+  if (els.userMessage) els.userMessage.addEventListener("click", () => {
+    const user = state.userCard;
+    closeUserCard();
+    if (user) openDm(user);
+  });
+  if (els.dmClose) els.dmClose.addEventListener("click", closeDm);
+  if (els.dmDialog) els.dmDialog.addEventListener("click", event => {
+    if (event.target === els.dmDialog) closeDm();
+  });
+  if (els.dmForm) els.dmForm.addEventListener("submit", sendDm);
   if (els.pollButton) els.pollButton.addEventListener("click", openPollDialog);
   if (els.pollClose) els.pollClose.addEventListener("click", closePollDialog);
   if (els.pollAddOption) els.pollAddOption.addEventListener("click", () => addPollOption());
@@ -5627,7 +6065,7 @@
 
   document.addEventListener("click", event => {
     if (els.modMenu.classList.contains("hidden")) return;
-    if (els.modMenu.contains(event.target) || (event.target.closest && event.target.closest(".calls-member-menu, .calls-member-clickable"))) return;
+    if (els.modMenu.contains(event.target) || (event.target.closest && event.target.closest(".calls-member-menu"))) return;
     closeModMenu();
   });
 
@@ -5647,6 +6085,18 @@
     }
     if (reactionPicker) {
       closeReactionPicker(true);
+      return;
+    }
+    if (els.dmDialog && !els.dmDialog.classList.contains("hidden")) {
+      closeDm();
+      return;
+    }
+    if (els.userDialog && !els.userDialog.classList.contains("hidden")) {
+      closeUserCard();
+      return;
+    }
+    if (els.friendDialog && !els.friendDialog.classList.contains("hidden")) {
+      closeFriendDialog();
       return;
     }
     if (!els.profileDialog.classList.contains("hidden")) {

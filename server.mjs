@@ -1412,4 +1412,4 @@ const port=Number(process.env.PORT||10000);
 // expose the whole games tree (including ungated pages) on the LAN. A hosted
 // instance sets HOST=0.0.0.0 explicitly.
 const host=process.env.HOST||"127.0.0.1";
-server.listen(port,host,()=>console.log("Seuss Scramjet/Wisp listening on "+host+":"+port));
+server.listen(port,host,()=>{const address=server.address();const bound=address&&typeof address==="object"?address.port:port;console.log("Seuss Scramjet/Wisp listening on "+host+":"+bound);});
