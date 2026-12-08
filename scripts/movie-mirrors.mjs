@@ -15,6 +15,23 @@
 
 export const MOVIE_MIRROR_ORIGIN = "https://seuss-movies.surge.sh";
 export const RELAY_ORIGIN = "https://seuss-arcade-relay.damonrosshutchins.workers.dev";
+// The published arcade that embeds the Surge pages, and the library entry inside
+// it. The Worker names the same origin as PAGES_ORIGIN in its frame-ancestors
+// chain, so the builder and the published-page check read it from this map and
+// the routing audit keeps the two copies equal.
+export const ARCADE_ORIGIN = "https://damonrosshutchins-boop.github.io";
+export const ARCADE_LIBRARY_URL = ARCADE_ORIGIN + "/Dr-seuss-Moives-Games-test/#library";
+// The media features the player and each Surge page delegate to the mirror. The
+// builder writes them into the page's iframe, and the routing audit checks the
+// player's own frame against the same list, so the two levels cannot drift.
+export const MOVIE_MEDIA_FEATURES = Object.freeze([
+  "autoplay",
+  "fullscreen",
+  "encrypted-media",
+  "picture-in-picture",
+  "clipboard-write",
+  "screen-wake-lock"
+]);
 
 export const MOVIE_MIRRORS = Object.freeze([
   {

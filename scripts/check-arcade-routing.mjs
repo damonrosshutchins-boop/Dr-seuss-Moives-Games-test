@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { libraryVersion } from "./stamp-library-version.mjs";
 import { MIRROR_ORIGIN, HUB_ORIGIN, SURGE_MIRRORS, SITE_MIRRORS, mirrorPageUrl, sitePagePath, sitePageUrl } from "./surge-mirrors.mjs";
-import { MOVIE_MIRROR_ORIGIN, RELAY_ORIGIN as MOVIE_RELAY_ORIGIN, MOVIE_MIRRORS } from "./movie-mirrors.mjs";
+import { MOVIE_MIRROR_ORIGIN, RELAY_ORIGIN as MOVIE_RELAY_ORIGIN, ARCADE_ORIGIN, MOVIE_MEDIA_FEATURES, MOVIE_MIRRORS } from "./movie-mirrors.mjs";
 
 // Build-time routing audit. Checks that catalogue links cannot accidentally
 // bypass the restricted proxy, that local launchers were actually built, and
@@ -35,7 +35,7 @@ const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, fallback
   fs.readFile("mono-effects.js", "utf8"),
   fs.readFile(".github/workflows/pages.yml", "utf8")
 ]);
-const site="https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/";
+const site=ARCADE_ORIGIN+"/Dr-seuss-Moives-Games-test/";
 const base="/Dr-seuss-Moives-Games-test/";
 // The catalogue moved to library.js so the search page can share it.
 const rows=libraryJs.split(/\r?\n/).filter(row=>row.startsWith("{id:'"));
@@ -339,7 +339,13 @@ for(const [label,source,required] of [
   ["Tab disguise artwork",html,["id=\"cloakIcon\"","assets/cloak/classroom.png","assets/cloak/docs.png","assets/cloak/slides.png","assets/cloak/drive.png","assets/cloak/sheets.png","assets/cloak/search.png","assets/cloak/gmail.png","assets/cloak/kahoot.png","assets/cloak/canva.png","assets/cloak/canvas.png","assets/cloak/iready.png","SeussCloak.icons"]],
   ["Tab disguise artwork on the search page",searchPage,["assets/cloak/classroom.png","assets/cloak/docs.png","assets/cloak/slides.png","assets/cloak/drive.png","assets/cloak/sheets.png","assets/cloak/search.png","assets/cloak/gmail.png","assets/cloak/kahoot.png","assets/cloak/canva.png","assets/cloak/canvas.png","assets/cloak/iready.png"]],
   ["Dispatch mirror",arcadeWorker,["DISPATCH_ROUTE","DISPATCH_LFS_ROOT","dispatchHtml","media.githubusercontent.com"]],
-  ["Projection Studios movie mirror",arcadeWorker,["MOVIE_ROUTE","MOVIE_ORIGIN","serveMovieApp","serveMovieSocket","movieRewrite","projection-studios.dogeeats531.workers.dev"]],
+  ["Projection Studios movie mirror",arcadeWorker,["MOVIE_ROUTE","MOVIE_ORIGIN","serveMovieApp","serveMovieSocket","movieRewrite","MOVIE_FRAME_ANCESTORS","projection-studios.dogeeats531.workers.dev"]],
+  // Browsers check frame-ancestors against the whole ancestor chain, so a mirror
+  // policy that names only the Surge page still leaves the nested route blank.
+  ["Movie mirror framing policy",arcadeWorker,["MOVIE_FRAME_ANCESTORS","frame-ancestors 'self'",MOVIE_MIRROR_ORIGIN,"http://127.0.0.1:*","http://localhost:*"]],
+  // A movie mirror's players need media permissions the player grants; the
+  // Surge page can only delegate what the player already gave it. The player's
+  // own frame tag is asserted against the shared feature list after this table.
   ["Toby Web mirror",arcadeWorker,["TOBY_ROUTE","TOBY_ORIGIN","TOBY_API_ORIGIN","serveToby","tobyRewrite","themes-api.booksforschool.online"]],
   ["2v2.io mirror with ads blocked",arcadeWorker,["TWOV2_ROUTE","TWOV2_ORIGIN","serveTwoVTwo","twoVTwoRewrite","TWOV2_AD_BLOCK","content-security-policy"]],
   ["Mirror client-route routing",arcadeWorker,["siteFromReferer(request)","sec-fetch-mode","url.searchParams.has(\"_rsc\")","request.method === \"GET\"","const arcadeOwned = pathname.startsWith(\"/approved-\")"]],
@@ -353,6 +359,38 @@ for(const [label,source,required] of [
   ['Mirrored game gate and isolation',arcadeWorker,['serveGateAsset','pathname === "/gate.js"','GATE_TTL_MS','AbortSignal.timeout(5000)','if (html && site.isolation) {','out.set("cross-origin-opener-policy", "same-origin")','out.set("cross-origin-embedder-policy", "require-corp")','if (pathname === site.root) return Response.redirect','crossorigin="anonymous"']],
 ]){
   for(const snippet of required)if(!source.includes(snippet))errors.push(label+": missing "+snippet);
+}
+// A framing policy is only in force where a mirror applies it, so check each
+// generic movie policy and Projection's document response rather than one exact
+// policy string: a harmless reorder keeps passing, a dropped directive fails.
+const ancestorsExpression=/const MOVIE_FRAME_ANCESTORS = ([^;]+);/.exec(arcadeWorker)?.[1]||"";
+if(!ancestorsExpression.includes("PAGES_ORIGIN")&&!ancestorsExpression.includes(ARCADE_ORIGIN))
+  errors.push("Movie framing policy does not name the arcade origin");
+if(!ancestorsExpression.includes(MOVIE_MIRROR_ORIGIN))
+  errors.push("Movie framing policy does not name the Surge origin");
+const siteMirrorSource=arcadeWorker.slice(arcadeWorker.indexOf("const SITE_MIRRORS"),arcadeWorker.indexOf("const SITE_MIRROR_LIST"));
+for(const slug of ["movy","shuttle","youshows"]){
+  const start=siteMirrorSource.indexOf('root: "/movies/'+slug+'"');
+  const policyStart=siteMirrorSource.indexOf("policy: [",start);
+  const policyEnd=siteMirrorSource.indexOf("].join(",policyStart);
+  if(start<0||policyStart<0||policyEnd<0||!siteMirrorSource.slice(policyStart,policyEnd).includes("MOVIE_FRAME_ANCESTORS"))
+    errors.push("Movie mirror framing policy is missing from "+slug);
+}
+if(!arcadeWorker.includes('out.set("content-security-policy", MOVIE_FRAME_ANCESTORS)'))
+  errors.push("Projection movie mirror does not send the framing policy");
+if(!arcadeWorker.includes('const PAGES_ORIGIN = "'+ARCADE_ORIGIN+'"'))
+  errors.push("Worker PAGES_ORIGIN and movie-mirrors ARCADE_ORIGIN disagree");
+// The player's own frame must carry every feature the Surge pages delegate.
+// Check the tag's allow attribute, not the page: the comment above the viewer
+// names the features too and would satisfy a whole-document search.
+const playerFrame=/<iframe id="frame"[^>]*>/.exec(html)?.[0]||"";
+if(!playerFrame) errors.push("Player frame not found");
+else{
+  const playerAllow=new Set((/<iframe\b[^>]*\ballow="([^"]*)"/.exec(playerFrame)?.[1]||"").split(";").map(token=>token.trim()).filter(Boolean));
+  for(const feature of MOVIE_MEDIA_FEATURES)
+    if(!playerAllow.has(feature)) errors.push("Movie permissions in the player: missing "+feature+" on the player frame");
+  if(!playerFrame.includes('sandbox="allow-scripts allow-forms allow-same-origin allow-pointer-lock"'))
+    errors.push("Player frame sandbox changed");
 }
 // Every game now loads through the Cloudflare Worker; the Render service is gone.
 // The Search page, client and router are checked by the endpoint-specific rule

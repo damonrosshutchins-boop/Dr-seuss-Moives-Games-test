@@ -1790,6 +1790,13 @@ async function serveHappyWheelsApi(request, url) {
   });
 }
 
+// Browsers check frame-ancestors against every ancestor in the chain, not just
+// the parent document. A movie mirror is therefore framed by its Surge page,
+// which is itself framed by the GitHub Pages arcade, so both origins are named.
+// Loopback hosts keep local previews of the arcade working; a top-level visit to
+// the route is not a framed navigation and never consults this directive.
+const MOVIE_FRAME_ANCESTORS = "frame-ancestors 'self' https://seuss-movies.surge.sh " + PAGES_ORIGIN + " http://127.0.0.1:* http://localhost:*";
+
 /* ---------------------------------------------- Projection Studios mirror --- */
 
 // The movie site lives on another workers.dev host. Cloudflare will not let the
@@ -1866,6 +1873,10 @@ async function serveMovieApp(request, url) {
   const live = type.includes("text/html") || rest.startsWith("/api/") || rest.startsWith("/ws");
   out.set("cache-control", live || !upstream.ok ? "no-store" : "public, max-age=3600");
   out.set("x-content-type-options", "nosniff");
+  // Projection sends no policy of its own, so this mirror supplies only the one
+  // directive that keeps its authenticated catalogue from being framed by a
+  // stranger; every other resource keeps its current permissions.
+  if (type.includes("text/html")) out.set("content-security-policy", MOVIE_FRAME_ANCESTORS);
   if (request.method === "HEAD") return new Response(null, { status: upstream.status, headers: out });
   if (!textual) return new Response(upstream.body, { status: upstream.status, headers: out });
   let source;
@@ -2182,7 +2193,8 @@ const SITE_MIRRORS = {
       "worker-src 'self' blob:",
       "base-uri 'self'",
       "form-action 'self'",
-      "object-src 'none'"
+      "object-src 'none'",
+      MOVIE_FRAME_ANCESTORS
     ].join("; "),
     ads: /(?:googletagmanager|googlesyndication|doubleclick|google-analytics|cloudflareinsights|adservice|cookieyes|popads|propellerads|onclickads)/i
   },
@@ -2217,7 +2229,8 @@ const SITE_MIRRORS = {
       "worker-src 'self' blob:",
       "base-uri 'self'",
       "form-action 'self' https:",
-      "object-src 'none'"
+      "object-src 'none'",
+      MOVIE_FRAME_ANCESTORS
     ].join("; "),
     ads: /(?:googletagmanager|googlesyndication|doubleclick|google-analytics|cloudflareinsights|adservice|cookieyes|popads|propellerads|onclickads)/i
   },
@@ -2245,7 +2258,8 @@ const SITE_MIRRORS = {
       "worker-src 'self' blob:",
       "base-uri 'self'",
       "form-action 'self' https:",
-      "object-src 'none'"
+      "object-src 'none'",
+      MOVIE_FRAME_ANCESTORS
     ].join("; "),
     ads: /(?:enjellyclysma|googletagmanager|googlesyndication|doubleclick|google-analytics|cloudflareinsights|adservice|cookieyes|popads|propellerads|onclickads)/i
   }

@@ -205,11 +205,18 @@ Worker (`/movies/shuttle/`, `/movies/projection/`, `/movies/movy/` and
 service's page, scripts, styles and catalogue calls and rewrites them onto its
 own origin, and it carries Movy's signed streams and Projection's chat socket.
 The Surge page gives the card a fixed, public document to frame, so the movie
-services are never the player's direct destination.
+services are never the player's direct destination. Each mirrored document
+answers with `frame-ancestors` naming both the Surge page and the GitHub Pages
+arcade, because browsers check every ancestor in the chain, plus loopback hosts
+for local previews. A top-level visit to a mirror route is never restricted by
+the directive.
 
 `npm run check:movies` verifies the four published Surge pages and their
 Worker routes: each route must return the expected service document, not a
-stub or a challenge, and must stay frameable by its Surge page. The
+stub or a challenge, and any framing policy it sends must name the Surge page
+and the arcade that embeds it. A hardening that is in the repository but not yet
+published, such as the Worker policy or the page's media delegation, is printed
+as a deploy note instead of failing the check. The
 **Movie mirrors** workflow runs it daily and whenever the mirror scripts or the
 Worker change. It is deliberately separate from the Pages deploy: these are
 other people's sites, so their outage must not freeze an unrelated release.
