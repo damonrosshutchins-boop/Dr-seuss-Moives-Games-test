@@ -207,4 +207,15 @@ jobs:
             echo "::error::BeamNG pack range answered $RANGE_CODE, expected 206. The live Worker is stale or its pack route is broken."
             exit 1
           fi
+          # 2v2 is a server-side Unity mirror. Its addressables catalogue is
+          # requested at this origin root and its matchmaker uses the regional
+          # hosts, so a stale mirror leaves Play stuck offline. Keep the
+          # addressables version in step with the game's productVersion.
+          check /StreamingAssets/aa15z91852064/settings.json 200
+          CSP=$(curl -sSI -m 20 "$BASE/approved-games/2v2/" | tr -d '\r' | grep -i '^content-security-policy:' || true)
+          echo "2v2 CSP: $CSP"
+          if ! printf '%s' "$CSP" | grep -q 'https://\*\.2v2\.io'; then
+            echo "::error::The live 2v2 mirror CSP is missing its regional matchmaking hosts. Deploy cloudflare/arcade."
+            exit 1
+          fi
 

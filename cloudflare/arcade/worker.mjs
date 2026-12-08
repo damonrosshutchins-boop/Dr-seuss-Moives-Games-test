@@ -2016,10 +2016,8 @@ const TWOV2_CSP = [
   "img-src 'self' data: blob:",
   "media-src 'self' data: blob:",
   "font-src 'self' data: blob:",
-  // files.2v2.io is the game's own asset CDN, and its addressables catalogue
-  // refers to it by absolute URL, so it is the one outside host allowed here.
-  // The game picks a region by calling /api/init on its regional hosts; the
-  // Unity build and the matchmaking sockets need the same allowance.
+  // files.2v2.io is the game's asset CDN; the regional hosts answer its
+  // matchmaking API, and ws:/wss: covers the room sockets it opens.
   "connect-src 'self' data: blob: ws: wss: https://2v2.io https://*.2v2.io https://files.2v2.io",
   "frame-src 'self' blob:",
   "worker-src 'self' blob:",
@@ -2677,7 +2675,7 @@ export default {
     // versioned folder changes with every release, so claim any addressables
     // path the 2v2 mirror actually answers. The legacy Minecraft mirror also
     // lives at this root and keeps every path the 2v2 mirror does not have.
-    if (pathname.startsWith("/StreamingAssets/aa")) {
+    if ((request.method === "GET" || request.method === "HEAD") && pathname.startsWith("/StreamingAssets/aa")) {
       const mirrored = await serveTwoVTwo(request, new URL(TWOV2_ROOT + pathname + url.search, url.origin));
       if (mirrored.ok) return withCors(request, mirrored);
     }
