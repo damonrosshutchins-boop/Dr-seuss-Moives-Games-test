@@ -604,7 +604,7 @@ Steam ticket.
 
 Both cards name a self-contained page on the Surge mirror and open it through
 Scramjet, so the browser only names the relay. Scramjet carries the 16 MB WurstX
-shell and the EaglerForge countdown page; each boots to its game canvas.
+shell and the EaglerForge countdown page.
 
 - **Minecraft 1.8 WurstX:** the port's `wurstx.html` (16,017,838 bytes) from
   `DhyeyTheEaglercrafter/WurstX-A-Ported-Hacked-Client` is published as one

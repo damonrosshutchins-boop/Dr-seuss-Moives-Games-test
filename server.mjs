@@ -486,7 +486,7 @@ async function serveMc18Html(req,res,item){
  try{
    const response=await fetch(mc18SourceURL(item),{
      method:"GET",redirect:item.url?"follow":"error",signal:AbortSignal.timeout(150000),
-     headers:{"User-Agent":"Mozilla/5.0"}
+     headers:{"accept-encoding":"identity","User-Agent":"Mozilla/5.0"}
    });
    if(!response.ok){
      await response.body?.cancel();
@@ -549,7 +549,7 @@ for(const [slug,item] of mc18Sources){
    try{
      const upstream=await fetch(mc18SourceURL(item),{
        redirect:item.url?"follow":"error",signal:AbortSignal.timeout(20000),
-       headers:{"User-Agent":"Mozilla/5.0"}
+       headers:{"accept-encoding":"identity","User-Agent":"Mozilla/5.0"}
      });
      const disposition=upstream.headers.get("content-disposition")||"";
      const size=Number(upstream.headers.get("content-length")||0);
