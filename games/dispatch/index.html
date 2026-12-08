@@ -1,6 +1,149 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dispatch · Seuss Arcade</title>
-<meta http-equiv="refresh" content="0;url=../../index.html?play=dispatch">
-<style>:root{color-scheme:dark}html,body{margin:0;min-height:100%;background:#0b0c0f;color:#f3f0e8;font:15px/1.55 system-ui,sans-serif}main{max-width:560px;margin:0 auto;padding:28px;min-height:100dvh;display:grid;place-content:center;gap:10px;text-align:center}a{color:#ffd166}</style>
-</head><body><main><p>Opening Dispatch in the arcade player…</p><p><a href="../../index.html?play=dispatch">Continue to the arcade ↗</a></p></main></body></html>
+<html lang="en">
+<head><base href="https://dispatch.zaddy.space/">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispatch</title>
+<link rel="icon" href="favicon.ico">
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; aspect-ratio: 1280 / 720;
+           width: 100%; height: auto; outline: none; }
+  @media (min-aspect-ratio: 1280 / 720) { canvas { width: auto; height: 100%; } }
+  #status { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); text-align: center; width: min(90vw, 520px); z-index: 10; font: 13px system-ui, sans-serif; color: #9a9a9a; pointer-events: none; }
+  #fps { position: fixed; left: 8px; top: 6px; font: 600 13px ui-monospace, Consolas, monospace; color: #e8e8e8; background: transparent;
+         padding: 2px 6px; border-radius: 4px; pointer-events: none; display: none; }
+#load-progress { position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%); width: min(70vw, 340px); height: 5px; z-index: 10; }
+</style>
+</head>
+<body>
+<canvas id="canvas" width="1280" height="720" tabindex="0"></canvas>
+<div id="status">Loading…</div>
+<div id="fps"></div>
+<progress id="load-progress" aria-label="Loading game"></progress>
+<script>
+(() => {
+  const lfsPaths = new Set(["data/100","data/101","data/102","data/103","data/104","data/105","data/106","data/107","data/108","data/109","data/110","data/111","data/112","data/113","data/114","data/115","data/116","data/117","data/118","data/119","data/120","data/121","data/122","data/123","data/124","data/125","data/126","data/127","data/128","data/129","data/130","data/131","data/132","data/133","data/134","data/135","data/136","data/137","data/138","data/139","data/140","data/141","data/142","data/143","data/144","data/145","data/146","data/147","data/148","data/149","data/150","data/151","data/152","data/153","data/154","data/155","data/156","data/157","data/158","data/169","data/169.1","data/169.2","data/169.3","data/229","data/229.1","data/229.2","data/229.3","data/229.4","data/230","data/230.1","data/230.2","data/230.3","data/231","data/231.1","data/231.2","data/233","data/233.1","data/233.2","data/233.3","data/234","data/234.1","data/234.2","data/235","data/235.1","data/236","data/237","data/237.1","data/237.2","data/237.3","data/238","data/238.1","data/238.2","data/239","data/239.1","data/239.2","data/240","data/241","data/241.1","data/241.2","data/241.3","data/242","data/242.1","data/242.2","data/242.3","data/243","data/243.1","data/243.2","data/244","data/245","data/245.1","data/245.2","data/245.3","data/245.4","data/246","data/246.1","data/246.2","data/247","data/247.1","data/247.2","data/247.3","data/248","data/249","data/249.1","data/249.2","data/249.3","data/250","data/250.1","data/250.2","data/251","data/251.1","data/252","data/253","data/253.1","data/253.2","data/253.3","data/253.4","data/254","data/254.1","data/254.2","data/255","data/255.1","data/255.2","data/256","data/257","data/257.1","data/257.2","data/257.3","data/257.4","data/257.5","data/257.6","data/257.7","data/258","data/258.1","data/258.2","data/258.3","data/258.4","data/259","data/259.1","data/259.2","data/259.3","data/260","data/262","data/264","data/265","data/265.1","data/267","data/268","data/269","data/270","data/271","data/272","data/273","data/275","data/276","data/277","data/278","data/279","data/281","data/302","data/302.1","data/302.10","data/302.11","data/302.12","data/302.13","data/302.14","data/302.15","data/302.16","data/302.17","data/302.18","data/302.19","data/302.2","data/302.20","data/302.21","data/302.22","data/302.23","data/302.24","data/302.25","data/302.3","data/302.4","data/302.5","data/302.6","data/302.7","data/302.8","data/302.9","data/303","data/303.1","data/303.10","data/303.11","data/303.12","data/303.13","data/303.14","data/303.15","data/303.16","data/303.17","data/303.18","data/303.19","data/303.2","data/303.20","data/303.21","data/303.22","data/303.23","data/303.24","data/303.25","data/303.26","data/303.27","data/303.28","data/303.29","data/303.3","data/303.30","data/303.31","data/303.32","data/303.33","data/303.34","data/303.35","data/303.36","data/303.37","data/303.38","data/303.4","data/303.5","data/303.6","data/303.7","data/303.8","data/303.9","data/304","data/304.1","data/305","data/305.1","data/305.10","data/305.100","data/305.101","data/305.102","data/305.103","data/305.104","data/305.105","data/305.106","data/305.107","data/305.108","data/305.109","data/305.11","data/305.110","data/305.111","data/305.112","data/305.113","data/305.114","data/305.115","data/305.116","data/305.117","data/305.118","data/305.119","data/305.12","data/305.120","data/305.121","data/305.122","data/305.123","data/305.124","data/305.125","data/305.126","data/305.127","data/305.128","data/305.129","data/305.13","data/305.130","data/305.131","data/305.132","data/305.133","data/305.134","data/305.135","data/305.136","data/305.137","data/305.138","data/305.139","data/305.14","data/305.140","data/305.141","data/305.142","data/305.143","data/305.144","data/305.145","data/305.146","data/305.147","data/305.148","data/305.149","data/305.15","data/305.150","data/305.151","data/305.152","data/305.153","data/305.154","data/305.155","data/305.156","data/305.157","data/305.158","data/305.159","data/305.16","data/305.160","data/305.161","data/305.162","data/305.163","data/305.164","data/305.165","data/305.166","data/305.167","data/305.168","data/305.169","data/305.17","data/305.170","data/305.171","data/305.172","data/305.173","data/305.174","data/305.175","data/305.176","data/305.177","data/305.178","data/305.179","data/305.18","data/305.180","data/305.181","data/305.182","data/305.183","data/305.184","data/305.185","data/305.186","data/305.187","data/305.188","data/305.189","data/305.19","data/305.190","data/305.191","data/305.192","data/305.193","data/305.194","data/305.195","data/305.196","data/305.197","data/305.198","data/305.199","data/305.2","data/305.20","data/305.200","data/305.201","data/305.202","data/305.203","data/305.204","data/305.205","data/305.206","data/305.207","data/305.208","data/305.209","data/305.21","data/305.210","data/305.211","data/305.212","data/305.213","data/305.214","data/305.215","data/305.216","data/305.217","data/305.218","data/305.219","data/305.22","data/305.220","data/305.221","data/305.222","data/305.223","data/305.224","data/305.225","data/305.226","data/305.227","data/305.228","data/305.229","data/305.23","data/305.230","data/305.231","data/305.232","data/305.233","data/305.234","data/305.235","data/305.236","data/305.237","data/305.238","data/305.239","data/305.24","data/305.240","data/305.241","data/305.242","data/305.243","data/305.244","data/305.245","data/305.246","data/305.247","data/305.248","data/305.249","data/305.25","data/305.250","data/305.251","data/305.252","data/305.253","data/305.254","data/305.255","data/305.256","data/305.257","data/305.258","data/305.259","data/305.26","data/305.260","data/305.261","data/305.262","data/305.263","data/305.264","data/305.265","data/305.266","data/305.267","data/305.268","data/305.269","data/305.27","data/305.270","data/305.271","data/305.272","data/305.273","data/305.274","data/305.275","data/305.276","data/305.277","data/305.278","data/305.279","data/305.28","data/305.280","data/305.281","data/305.282","data/305.283","data/305.284","data/305.285","data/305.286","data/305.287","data/305.288","data/305.289","data/305.29","data/305.290","data/305.291","data/305.292","data/305.293","data/305.294","data/305.295","data/305.296","data/305.297","data/305.298","data/305.299","data/305.3","data/305.30","data/305.300","data/305.301","data/305.302","data/305.303","data/305.304","data/305.305","data/305.306","data/305.307","data/305.308","data/305.309","data/305.31","data/305.310","data/305.311","data/305.312","data/305.313","data/305.314","data/305.315","data/305.316","data/305.317","data/305.318","data/305.319","data/305.32","data/305.320","data/305.321","data/305.322","data/305.323","data/305.324","data/305.325","data/305.326","data/305.327","data/305.328","data/305.329","data/305.33","data/305.330","data/305.331","data/305.332","data/305.333","data/305.334","data/305.335","data/305.336","data/305.337","data/305.338","data/305.339","data/305.34","data/305.340","data/305.341","data/305.342","data/305.343","data/305.344","data/305.345","data/305.346","data/305.347","data/305.348","data/305.349","data/305.35","data/305.350","data/305.351","data/305.352","data/305.353","data/305.354","data/305.355","data/305.356","data/305.357","data/305.358","data/305.359","data/305.36","data/305.360","data/305.361","data/305.362","data/305.363","data/305.364","data/305.365","data/305.366","data/305.367","data/305.368","data/305.369","data/305.37","data/305.370","data/305.371","data/305.372","data/305.373","data/305.374","data/305.375","data/305.376","data/305.377","data/305.378","data/305.379","data/305.38","data/305.380","data/305.381","data/305.382","data/305.383","data/305.384","data/305.385","data/305.386","data/305.387","data/305.388","data/305.389","data/305.39","data/305.390","data/305.391","data/305.392","data/305.393","data/305.394","data/305.395","data/305.396","data/305.397","data/305.398","data/305.399","data/305.4","data/305.40","data/305.400","data/305.401","data/305.402","data/305.403","data/305.404","data/305.405","data/305.406","data/305.407","data/305.408","data/305.409","data/305.41","data/305.410","data/305.411","data/305.412","data/305.413","data/305.414","data/305.415","data/305.416","data/305.417","data/305.418","data/305.419","data/305.42","data/305.420","data/305.421","data/305.422","data/305.423","data/305.424","data/305.43","data/305.44","data/305.45","data/305.46","data/305.47","data/305.48","data/305.49","data/305.5","data/305.50","data/305.51","data/305.52","data/305.53","data/305.54","data/305.55","data/305.56","data/305.57","data/305.58","data/305.59","data/305.6","data/305.60","data/305.61","data/305.62","data/305.63","data/305.64","data/305.65","data/305.66","data/305.67","data/305.68","data/305.69","data/305.7","data/305.70","data/305.71","data/305.72","data/305.73","data/305.74","data/305.75","data/305.76","data/305.77","data/305.78","data/305.79","data/305.8","data/305.80","data/305.81","data/305.82","data/305.83","data/305.84","data/305.85","data/305.86","data/305.87","data/305.88","data/305.89","data/305.9","data/305.90","data/305.91","data/305.92","data/305.93","data/305.94","data/305.95","data/305.96","data/305.97","data/305.98","data/305.99","data/306","data/306.1","data/306.10","data/306.11","data/306.12","data/306.13","data/306.14","data/306.15","data/306.16","data/306.17","data/306.18","data/306.19","data/306.2","data/306.20","data/306.21","data/306.22","data/306.23","data/306.24","data/306.25","data/306.26","data/306.27","data/306.28","data/306.29","data/306.3","data/306.30","data/306.31","data/306.32","data/306.33","data/306.34","data/306.35","data/306.36","data/306.37","data/306.38","data/306.39","data/306.4","data/306.40","data/306.41","data/306.42","data/306.43","data/306.44","data/306.45","data/306.46","data/306.47","data/306.48","data/306.49","data/306.5","data/306.50","data/306.51","data/306.52","data/306.53","data/306.54","data/306.55","data/306.56","data/306.57","data/306.58","data/306.59","data/306.6","data/306.60","data/306.61","data/306.62","data/306.63","data/306.64","data/306.65","data/306.66","data/306.67","data/306.68","data/306.69","data/306.7","data/306.70","data/306.71","data/306.72","data/306.73","data/306.74","data/306.75","data/306.76","data/306.77","data/306.78","data/306.79","data/306.8","data/306.80","data/306.81","data/306.82","data/306.83","data/306.84","data/306.85","data/306.86","data/306.87","data/306.9","data/307","data/307.1","data/307.2","data/307.3","data/307.4","data/307.5","data/308","data/308.1","data/308.10","data/308.11","data/308.12","data/308.13","data/308.14","data/308.15","data/308.16","data/308.17","data/308.18","data/308.19","data/308.2","data/308.20","data/308.21","data/308.22","data/308.23","data/308.24","data/308.25","data/308.26","data/308.27","data/308.28","data/308.29","data/308.3","data/308.30","data/308.31","data/308.32","data/308.33","data/308.34","data/308.35","data/308.36","data/308.37","data/308.38","data/308.39","data/308.4","data/308.40","data/308.41","data/308.42","data/308.43","data/308.44","data/308.45","data/308.46","data/308.47","data/308.48","data/308.49","data/308.5","data/308.50","data/308.51","data/308.52","data/308.53","data/308.54","data/308.55","data/308.56","data/308.57","data/308.58","data/308.59","data/308.6","data/308.60","data/308.61","data/308.62","data/308.63","data/308.64","data/308.65","data/308.66","data/308.67","data/308.68","data/308.69","data/308.7","data/308.70","data/308.71","data/308.72","data/308.73","data/308.74","data/308.75","data/308.8","data/308.9","data/309","data/309.1","data/310","data/310.1","data/310.10","data/310.11","data/310.12","data/310.13","data/310.14","data/310.15","data/310.16","data/310.17","data/310.18","data/310.19","data/310.2","data/310.20","data/310.21","data/310.22","data/310.23","data/310.24","data/310.25","data/310.26","data/310.27","data/310.28","data/310.29","data/310.3","data/310.30","data/310.31","data/310.32","data/310.33","data/310.34","data/310.35","data/310.36","data/310.37","data/310.38","data/310.39","data/310.4","data/310.40","data/310.41","data/310.42","data/310.43","data/310.44","data/310.45","data/310.46","data/310.47","data/310.48","data/310.49","data/310.5","data/310.50","data/310.51","data/310.52","data/310.53","data/310.54","data/310.55","data/310.56","data/310.57","data/310.58","data/310.59","data/310.6","data/310.60","data/310.61","data/310.62","data/310.63","data/310.64","data/310.65","data/310.66","data/310.67","data/310.68","data/310.69","data/310.7","data/310.70","data/310.71","data/310.8","data/310.9","data/311","data/311.1","data/311.2","data/311.3","data/311.4","data/311.5","data/311.6","data/311.7","data/311.8","data/312","data/312.1","data/312.10","data/312.100","data/312.101","data/312.102","data/312.103","data/312.104","data/312.105","data/312.106","data/312.107","data/312.108","data/312.109","data/312.11","data/312.110","data/312.111","data/312.112","data/312.113","data/312.114","data/312.115","data/312.116","data/312.117","data/312.118","data/312.119","data/312.12","data/312.120","data/312.121","data/312.122","data/312.123","data/312.124","data/312.125","data/312.126","data/312.127","data/312.128","data/312.129","data/312.13","data/312.130","data/312.131","data/312.132","data/312.133","data/312.134","data/312.135","data/312.136","data/312.137","data/312.138","data/312.139","data/312.14","data/312.140","data/312.141","data/312.142","data/312.143","data/312.144","data/312.145","data/312.146","data/312.147","data/312.148","data/312.149","data/312.15","data/312.150","data/312.151","data/312.152","data/312.153","data/312.154","data/312.155","data/312.156","data/312.157","data/312.158","data/312.159","data/312.16","data/312.160","data/312.161","data/312.162","data/312.163","data/312.164","data/312.165","data/312.166","data/312.167","data/312.168","data/312.169","data/312.17","data/312.170","data/312.171","data/312.172","data/312.173","data/312.174","data/312.175","data/312.176","data/312.177","data/312.178","data/312.179","data/312.18","data/312.180","data/312.181","data/312.182","data/312.183","data/312.184","data/312.185","data/312.186","data/312.187","data/312.188","data/312.189","data/312.19","data/312.190","data/312.191","data/312.192","data/312.193","data/312.194","data/312.195","data/312.196","data/312.197","data/312.198","data/312.199","data/312.2","data/312.20","data/312.200","data/312.201","data/312.202","data/312.203","data/312.204","data/312.205","data/312.206","data/312.207","data/312.208","data/312.209","data/312.21","data/312.210","data/312.211","data/312.212","data/312.213","data/312.214","data/312.215","data/312.216","data/312.217","data/312.218","data/312.219","data/312.22","data/312.220","data/312.221","data/312.222","data/312.223","data/312.224","data/312.225","data/312.226","data/312.227","data/312.228","data/312.229","data/312.23","data/312.230","data/312.231","data/312.232","data/312.233","data/312.234","data/312.235","data/312.236","data/312.237","data/312.238","data/312.239","data/312.24","data/312.240","data/312.241","data/312.25","data/312.26","data/312.27","data/312.28","data/312.29","data/312.3","data/312.30","data/312.31","data/312.32","data/312.33","data/312.34","data/312.35","data/312.36","data/312.37","data/312.38","data/312.39","data/312.4","data/312.40","data/312.41","data/312.42","data/312.43","data/312.44","data/312.45","data/312.46","data/312.47","data/312.48","data/312.49","data/312.5","data/312.50","data/312.51","data/312.52","data/312.53","data/312.54","data/312.55","data/312.56","data/312.57","data/312.58","data/312.59","data/312.6","data/312.60","data/312.61","data/312.62","data/312.63","data/312.64","data/312.65","data/312.66","data/312.67","data/312.68","data/312.69","data/312.7","data/312.70","data/312.71","data/312.72","data/312.73","data/312.74","data/312.75","data/312.76","data/312.77","data/312.78","data/312.79","data/312.8","data/312.80","data/312.81","data/312.82","data/312.83","data/312.84","data/312.85","data/312.86","data/312.87","data/312.88","data/312.89","data/312.9","data/312.90","data/312.91","data/312.92","data/312.93","data/312.94","data/312.95","data/312.96","data/312.97","data/312.98","data/312.99","data/314","data/315","data/315.1","data/315.10","data/315.11","data/315.12","data/315.13","data/315.14","data/315.15","data/315.16","data/315.17","data/315.18","data/315.19","data/315.2","data/315.20","data/315.21","data/315.22","data/315.23","data/315.24","data/315.25","data/315.26","data/315.27","data/315.28","data/315.29","data/315.3","data/315.30","data/315.31","data/315.32","data/315.33","data/315.34","data/315.35","data/315.36","data/315.37","data/315.38","data/315.39","data/315.4","data/315.40","data/315.41","data/315.42","data/315.43","data/315.44","data/315.45","data/315.46","data/315.47","data/315.48","data/315.49","data/315.5","data/315.50","data/315.51","data/315.52","data/315.53","data/315.54","data/315.55","data/315.56","data/315.57","data/315.58","data/315.59","data/315.6","data/315.60","data/315.61","data/315.62","data/315.7","data/315.8","data/315.9","data/316","data/316.1","data/316.2","data/316.3","data/316.4","data/316.5","data/316.6","data/316.7","data/316.8","data/317","data/317.1","data/317.10","data/317.11","data/317.12","data/317.13","data/317.14","data/317.15","data/317.16","data/317.17","data/317.18","data/317.19","data/317.2","data/317.20","data/317.21","data/317.22","data/317.23","data/317.24","data/317.25","data/317.26","data/317.27","data/317.28","data/317.29","data/317.3","data/317.30","data/317.31","data/317.32","data/317.33","data/317.34","data/317.35","data/317.36","data/317.37","data/317.38","data/317.39","data/317.4","data/317.40","data/317.41","data/317.42","data/317.43","data/317.44","data/317.45","data/317.46","data/317.47","data/317.48","data/317.5","data/317.6","data/317.7","data/317.8","data/317.9","data/318","data/318.1","data/319","data/319.1","data/319.10","data/319.11","data/319.12","data/319.13","data/319.14","data/319.15","data/319.16","data/319.17","data/319.18","data/319.19","data/319.2","data/319.20","data/319.21","data/319.22","data/319.23","data/319.24","data/319.25","data/319.26","data/319.27","data/319.28","data/319.29","data/319.3","data/319.30","data/319.31","data/319.32","data/319.33","data/319.34","data/319.35","data/319.36","data/319.37","data/319.38","data/319.39","data/319.4","data/319.40","data/319.41","data/319.42","data/319.43","data/319.44","data/319.45","data/319.46","data/319.47","data/319.48","data/319.5","data/319.6","data/319.7","data/319.8","data/319.9","data/320","data/320.1","data/320.2","data/320.3","data/320.4","data/320.5","data/320.6","data/321","data/321.1","data/321.10","data/321.11","data/321.12","data/321.13","data/321.14","data/321.15","data/321.16","data/321.17","data/321.18","data/321.19","data/321.2","data/321.20","data/321.21","data/321.22","data/321.23","data/321.24","data/321.25","data/321.26","data/321.27","data/321.28","data/321.29","data/321.3","data/321.30","data/321.31","data/321.32","data/321.33","data/321.34","data/321.35","data/321.36","data/321.37","data/321.38","data/321.4","data/321.5","data/321.6","data/321.7","data/321.8","data/321.9","data/395","data/395.1","data/395.2","data/395.3","data/395.4","data/82","data/83","data/84","data/85","data/86","data/87","data/88","data/89","data/90","data/91","data/92","data/93","data/94","data/95","data/96","data/97","data/98","data/99","game.wasm.0","game.wasm.1","game.wasm.10","game.wasm.11","game.wasm.2","game.wasm.3","game.wasm.4","game.wasm.5","game.wasm.6","game.wasm.7","game.wasm.8","game.wasm.9"]);
+  const pageBase = new URL('./', document.baseURI);
+  const mediaBase = 'https://media.githubusercontent.com/media/Nawsif/hctapsid/main/';
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = (input, options) => {
+    const url = new URL(input instanceof Request ? input.url : input, document.baseURI);
+    if (url.origin === pageBase.origin && url.pathname.startsWith(pageBase.pathname)) {
+      const path = decodeURIComponent(url.pathname.slice(pageBase.pathname.length));
+      if (lfsPaths.has(path)) {
+        const target = mediaBase + path.split('/').map(encodeURIComponent).join('/') + url.search;
+        input = input instanceof Request ? new Request(target, input) : target;
+      }
+    }
+    return originalFetch(input, options);
+  };
+})();
+</script>
+<script>
+  (() => {
+    const el = document.getElementById("fps");
+    let on = true;
+    try { const v = localStorage.getItem("uewFps"); if (v !== null) on = v === "1"; } catch (e) {}
+    const q = new URLSearchParams(location.search).get("fps");
+    if (q !== null) on = q !== "0";
+    const show = () => { el.style.display = on ? "block" : "none"; };
+    show();
+    addEventListener("keydown", e => {
+      if (e.ctrlKey && e.shiftKey && e.code === "KeyF") {
+        on = !on; show();
+        try { localStorage.setItem("uewFps", on ? "1" : "0"); } catch (err) {}
+        e.preventDefault(); e.stopImmediatePropagation();
+      }
+    }, true);
+    let last = performance.now(), frames = 0;
+    const tick = now => {
+      const n = (window.Module && Module.uewPresents) || 0;
+      if (now - last >= 500) {
+        const fps = (n - frames) * 1000 / (now - last);
+        if (on) el.textContent = `${fps.toFixed(0)} FPS`;
+        frames = n; last = now;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  })();
+</script>
+<script>
+  const status = document.getElementById("status");
+  const parts = ["game.wasm.0", "game.wasm.1", "game.wasm.2", "game.wasm.3", "game.wasm.4", "game.wasm.5", "game.wasm.6", "game.wasm.7", "game.wasm.8", "game.wasm.9", "game.wasm.10", "game.wasm.11"];
+  var Module = {
+    canvas: document.getElementById("canvas"),
+    arguments: ["--image", "/image.bin", "--root", "/game", "--save", "/save/Dispatch-Win64-Shipping", "--exe", "Dispatch/Binaries/Win64/Dispatch-Win64-Shipping.exe", "-dx11"].concat(new URLSearchParams(location.search).getAll("arg")),
+    uewSave: "/save/Dispatch-Win64-Shipping",
+    uewAsyncShaders: true,
+    uewDebugPanel: false,
+    uewNetPlaceholders: true,
+    print: t => console.log(t),
+    printErr: t => console.log(t),
+    setStatus: t => { if (t) status.textContent = t; },
+    onRuntimeInitialized: () => { Module.loadingRuntimeReady = true; status.textContent = "Preparing game data…"; },
+  };
+  if (parts.length) {
+    Module.instantiateWasm = (imports, done) => {
+      (async () => {
+        let got = 0;
+        const bufs = await Promise.all(parts.map(async u => {
+          const b = new Uint8Array(await (await fetch(u)).arrayBuffer());
+          got += b.length;
+          status.textContent = `Loading code ${Math.round(got / 1048576)} MB`;
+          return b;
+        }));
+        const all = new Uint8Array(bufs.reduce((n, b) => n + b.length, 0));
+        let o = 0;
+        for (const b of bufs) { all.set(b, o); o += b.length; }
+        status.textContent = "Compiling…";
+        const r = await WebAssembly.instantiate(all, imports);
+        done(r.instance, r.module);
+      })().catch(e => { status.textContent = "Failed to load: " + e.message; });
+      return {};
+    };
+  }
+</script>
+<script>
+(() => {
+  const label = document.getElementById('status');
+  const progress = document.getElementById('load-progress');
+  let previous = 0, lastActivity = 0;
+  for (const type of ['keydown', 'keyup']) {
+    addEventListener(type, event => {
+      if (event.code === 'Backslash') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+  }
+  setInterval(() => {
+    if (/failed|error|abort/i.test(label.textContent)) {
+      progress.hidden = true;
+      return;
+    }
+    if (!Module.loadingRuntimeReady) return;
+    const files = Module.uewFiles;
+    const bytes = files ? files.received || files.fetched || 0 : 0;
+    const pending = files ? files.pending.size : 0;
+    const now = performance.now();
+    if (bytes !== previous || pending) lastActivity = now;
+    previous = bytes;
+    if (pending || (lastActivity && now - lastActivity < 1200)) {
+      label.textContent = `Loading game data · ${(bytes / 1048576).toFixed(1)} MiB received${pending ? ` · ${pending} pending blocks` : ''}`;
+      progress.hidden = false;
+    } else if (!(Module.uewPresents > 0)) {
+      label.textContent = `Starting game…${bytes ? ` · ${(bytes / 1048576).toFixed(1)} MiB received` : ''}`;
+      progress.hidden = false;
+    } else {
+      label.textContent = '';
+      progress.hidden = true;
+    }
+  }, 200);
+})();
+</script>
+<script src="game.js"></script>
+</body>
+</html>

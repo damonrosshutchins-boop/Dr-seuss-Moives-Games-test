@@ -91,8 +91,8 @@ addresses) and EmulatorJS or Unity pages, whose workers Scramjet does not route.
 Search v3 is not subject to that first limitation because its default relay uses
 a different egress path. Those pages need a fixed document instead: the hub's
 EmulatorJS and Unity launchers are published with this site and framed from
-here, while the mirror's pages are embedded from Surge, so the player still
-frames the game itself.
+here, while the mirror's pages are published with this site under
+`games/<slug>/`, so the player still frames the game itself.
 Pinned third-party runtimes and fonts (jsDelivr, EmulatorJS, Google Fonts)
 still load directly, because several engines will not run from anywhere else.
 A publisher page that refuses both proxying and a stable frame (Wacky Flip) is
@@ -102,9 +102,17 @@ additionally answers with `X-Frame-Options: DENY` and
 route. If a mirror ever stops answering, the player says so and links to the
 game's own tab where it has one.
 
-The large first-party builds, GTA 2 and Dispatch use a second Surge site,
-`https://seuss-arcade-mirror.surge.sh/`, built by `npm run build:mirror` into
-the gitignored `surge-mirror/` directory and published with:
+The large first-party builds, GTA 2 and Dispatch are published with this site
+under `games/<slug>/`. Each page is the game's own entry document plus one
+absolute `<base>` that points at the pinned directory carrying its build and
+data, so the multi-hundred-megabyte builds stay on their existing hosts and
+arrive with CORS. `npm run build:mirror-site` regenerates those committed
+pages; the catalogue frames them from the arcade's own origin, so no card asks
+`seuss-arcade-mirror.surge.sh` for a document.
+
+A second Surge site, `https://seuss-arcade-mirror.surge.sh/`, stays published
+as a browsable fallback. `npm run build:mirror` builds it into the gitignored
+`surge-mirror/` directory and publishes it with:
 
 ```bash
 cd surge-mirror
@@ -113,21 +121,17 @@ cd ..
 npm run check:mirror
 ```
 
-Each page is the game's own entry document plus one absolute `<base>` that
-points at the pinned directory carrying its build and data; Surge caps a
-project at 450 MB, so the multi-hundred-megabyte builds stay on GitHub Pages
-and arrive with CORS. The EmulatorJS/Unity launchers, Toby Web and Happy
+`npm run check:mirror` checks the committed `games/<slug>/` copies and the
+published fallback pages. The EmulatorJS/Unity launchers, Toby Web and Happy
 Wheels also stay on the Surge arcade hub as browsable copies; the catalogue
 plays the five engine launchers and Toby from this site's own `games/` pages
 and Happy Wheels through the proxy, so no card frames the hub. Those local
 launchers run on the arcade's own origin, so their third-party engine code
 executes with the arcade's storage and DOM access rather than in a cross-origin
-frame, as this site's other locally hosted games already do. `npm run check:mirror` fetches
-every mirror page's base and redirect and every hub page's status, so a stale
-publish fails there rather than in the player. Paper Mario's page is
-a one-step redirect because its emulator keeps the publisher's COOP and COEP
-headers. `scripts/surge-mirrors.mjs` is the one map the builder, the catalogue
-and the routing audit share.
+frame, as this site's other locally hosted games already do. Paper Mario's
+page is a one-step redirect because its emulator keeps the publisher's COOP and
+COEP headers. `scripts/surge-mirrors.mjs` is the one map the generator, the
+fallback publisher and the routing audit share.
 
 The curated player reaches a game through the path that works for each host:
 
@@ -158,18 +162,18 @@ page in the catalogue. The EmulatorJS and Unity launchers on the Surge arcade
 hub (Plants vs. Zombies DS, Mario Kart 64, Zelda, Centipede and Tomb of the
 Mask) and Toby Web are also published with this site, and their cards load
 those same-origin copies, so no game frame asks the hub for a document. The 11
-first-party GitHub Pages builds and GTA 2 are embedded from
-`seuss-arcade-mirror.surge.sh`, whose pages load their builds from the pinned
-GitHub Pages directories. Every one of these still plays in the player; the
-browser loads the Surge mirror document rather than the publisher's page.
-Paper Mario opens in a full tab because its emulator needs cross-origin
-isolation for threads, and the publisher's own COOP and COEP headers supply it
-after the Surge launcher redirects. Wacky Flip's Unity SDK will not run from
-the mirror, so its card is a link to the game's own page rather than an
-embedded frame. Gorilla Tag (Web) is a direct publisher frame too: its
-current boolonx host serves the complete Unity build, so the card streams that
-page and its 260 MB of assets directly instead of using the old split-part
-Surge wrapper.
+first-party GitHub Pages builds, GTA 2 and Dispatch are served from this site's
+own `games/<slug>/` pages, whose `<base>` points at the pinned GitHub Pages
+directories. Every one of these still plays in the player; the browser loads
+the same-site copy rather than `seuss-arcade-mirror.surge.sh` or the
+publisher's page. Paper Mario's launcher is served here too and opens in a full
+tab because its emulator needs cross-origin isolation for threads; the
+publisher's own COOP and COEP headers supply it after the redirect. Wacky Flip's
+Unity SDK will not run from the launcher, so its card is a link to the game's
+own page rather than an embedded frame. Gorilla Tag (Web) is a direct publisher
+frame too: its current boolonx host serves the complete Unity build, so the card
+streams that page and its 260 MB of assets directly instead of using the old
+split-part Surge wrapper.
 
 Haste (Web Port) opens in its own tab. Its GitHub Pages page registers a
 service worker that stitches the roughly 1.1 GB split Unity build and streaming
@@ -248,9 +252,9 @@ in the player without a relay round trip. Haha Games is gone because
 Cloudflare addresses, so that wrapper could only ever show its own empty
 shell. The player header's fallback link opens the catalogue in its own tab.
 
-Surge hosts the game pages. The hub pages Scramjet can carry, including Happy
-Wheels, are proxied; the hub's EmulatorJS and Unity launchers are published
-with this site and loaded from here; the mirror's pages are embedded directly.
+Surge hosts the fallback game pages. The hub pages Scramjet can carry,
+including Happy Wheels, are proxied; the hub's EmulatorJS and Unity launchers
+and the former mirror pages are published with this site and loaded from here.
 None of the cards navigates the tab. The builder also emits four live-service
 launchers (Toby, 2v2, Find The Needle and MCTM) that the cards no longer use;
 their Worker routes are the live ones.

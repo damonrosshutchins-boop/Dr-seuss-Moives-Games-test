@@ -209,18 +209,17 @@ main>header{position:relative;z-index:3}
 const library=window.SEUSS_LIBRARY||[];
 const $=id=>document.getElementById(id);let filter='all',selected=null,launchBusy=false,settingsReturnFocus=null,settingsShellWasInert=false;
 const favorites=new Set(JSON.parse(localStorage.getItem('seussFavorites')||'[]'));
-// The mirror's fixed game pages stay on Surge and the player frames them
-// directly. The hub's EmulatorJS and Unity launchers are published with this
-// site instead, and the rest of the hub is proxied, so no card frames the hub
-// itself.
-const SURGE_MIRROR_HOST='seuss-arcade-mirror.surge.sh',SURGE_HUB_HOST='seuss-arcade-hub.surge.sh',RELAY_HOST='seuss-arcade-relay.damonrosshutchins.workers.dev';
+// Every former Surge mirror document is published with this site under games/,
+// so the player opens it same-origin. The hub's EmulatorJS and Unity launchers
+// are published the same way and the rest of the hub is proxied, so no card
+// frames either Surge host.
+const RELAY_HOST='seuss-arcade-relay.damonrosshutchins.workers.dev';
 // A direct page's probe only needs the host's answer. One that accepts the
 // request and never answers should end in the same alert and fallback as a host
 // that refuses, not leave the player loading forever.
 const DIRECT_PROBE_TIMEOUT_MS=12000;
 const DIRECT_STILL_LOADING_MS=45000;
 function urlHost(url){try{return new URL(url,location.href).hostname;}catch(error){return '';}}
-function arcadeMirror(url){const host=urlHost(url);return host===SURGE_MIRROR_HOST||host===SURGE_HUB_HOST;}
 function relayRoute(url){return urlHost(url)===RELAY_HOST;}
 function isCrossOrigin(url){try{return new URL(url,location.href).origin!==location.origin;}catch(error){return false;}}
 function render(){const q=$('search').value.toLowerCase().trim();const items=library.filter(x=>(filter==='all'||(filter==='favorite'?favorites.has(x.id):filter==='crazy'?x.section==='crazy':x.kind===filter))&&(x.name.toLowerCase().includes(q)||x.desc.toLowerCase().includes(q)));items.sort((a,b)=>a.name.localeCompare(b.name,'en',{sensitivity:'base'}));$('heading').textContent=({all:'All games',game:'Games',movie:'Movies',favorite:'Favourites',crazy:'Crazy Games'})[filter];$('current').textContent=({all:'Discover',game:'Games',movie:'Movies',favorite:'Favorites',crazy:'Crazy Games'})[filter];$('count').textContent=items.length+' items';$('cards').replaceChildren();let cardIndex=0;for(const x of items){const ordinal=String(++cardIndex).padStart(2,'0');const card=document.createElement('article');card.className='card';card.innerHTML='<div class="art"><span class="tag"></span><span class="emoji"></span><span class="art-mono" aria-hidden="true"></span><span class="art-no" aria-hidden="true"></span></div><div class="body"><h3></h3><p></p><div class="actions"><button class="play">Open ↗</button><button class="fav" aria-label="Toggle favorite">♡</button></div></div>';card.querySelector('.tag').textContent=x.kind.toUpperCase();card.querySelector('.emoji').textContent=x.icon;card.querySelector('.art-mono').textContent=x.name.trim().charAt(0).toUpperCase();card.querySelector('.art-no').textContent=ordinal;card.querySelector('h3').textContent=x.name;card.querySelector('p').textContent=x.desc;card.querySelector('.play').textContent=x.external||x.newTab?'Open ↗':'Play here ▶';card.querySelector('.play').onclick=()=>openItem(x);
@@ -456,7 +455,7 @@ async function openItem(x){
   const session=++playerSession;
   selected=x;
   const isMovie=x.kind==='movie';
-  const directLabel=arcadeMirror(x.url)?'Loading through the Surge mirror…':isMovie?'Opening movie mirror…':'Loading publisher page…';
+  const directLabel=isMovie?'Opening movie mirror…':'Loading publisher page…';
   const frame=resetPlayerFrame();
   // Only the local dev server is cross-origin isolated with COEP: credentialless,
   // and only a cross-origin direct frame needs the anonymous context there.
@@ -519,12 +518,11 @@ async function openItem(x){
       return;
     }
     if(x.direct){
-      // Direct cards bypass Scramjet: the Surge mirror's Unity pages, the
-      // Worker's movie mirrors, and publisher builds like Gorilla Tag. Those
-      // hosts sit behind Cloudflare (whose addresses the relay's TCP sockets
-      // may not reach) or load service-worker builds a cross-origin frame
-      // cannot expose; the movie mirrors must stay on the Worker that rewrites
-      // them.
+      // Direct cards bypass Scramjet: the Worker's movie mirrors and publisher
+      // builds like Gorilla Tag. Those hosts sit behind Cloudflare (whose
+      // addresses the relay's TCP sockets may not reach) or load service-worker
+      // builds a cross-origin frame cannot expose; the movie mirrors must stay
+      // on the Worker that rewrites them.
       const target=new URL(x.url,location.href).href;
       // A frame fires load over the browser's own error page, so wait for the
       // probe as well before calling the direct page opened. Relay routes answer

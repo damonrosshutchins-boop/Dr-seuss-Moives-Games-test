@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
 import { stampLibraryVersion } from "./stamp-library-version.mjs";
 import { gatePage } from "./gate-page.mjs";
+import { SITE_MIRRORS, sitePagePath } from "./surge-mirrors.mjs";
 
 const require=createRequire(import.meta.url);
 const out="dist";
@@ -175,7 +176,7 @@ for(const slug of ["lobcorp","plague-inc","tabs"]){
   await fs.mkdir(path.join(out,"games",slug),{recursive:true});
   await fs.copyFile(path.join("games",slug,"index.html"),path.join(out,"games",slug,"index.html"));
 }
-for(const slug of ["balatro","happywheels","dispatch"]){
+for(const slug of ["balatro","happywheels"]){
   await fs.mkdir(path.join(out,"games",slug),{recursive:true});
   await fs.copyFile(path.join("games",slug,"index.html"),path.join(out,"games",slug,"index.html"));
 }
@@ -211,6 +212,24 @@ for(const slug of importedGames){
   if(!contents.trim()||!/<(?:html|head|body)\b/i.test(contents))
     throw Error("Invalid imported game launcher: "+destination);
   console.log("Published imported launcher: "+slug);
+}
+// The former Surge mirror documents are published with this site, so the
+// catalogue frames ./games/<slug>/index.html and the browser never asks the
+// mirror host for a game document. Each page keeps the pinned <base> that
+// carries its build and data.
+for(const entry of SITE_MIRRORS){
+  const relative=sitePagePath(entry);
+  const source=path.join(...relative.split("/"));
+  const destination=path.join(out,...relative.split("/"));
+  if(!await exists(source))throw new Error("Missing site mirror page: "+source);
+  await fs.mkdir(path.dirname(destination),{recursive:true});
+  await fs.copyFile(source,destination);
+  const contents=await fs.readFile(destination,"utf8");
+  if(entry.kind==="page"&&!contents.includes(`<base href="${entry.source}">`))
+    throw new Error("Site mirror page lost its base: "+relative);
+  if(contents.includes("seuss-arcade-mirror.surge.sh"))
+    throw new Error("Site mirror page still names the Surge mirror: "+relative);
+  console.log("Published site mirror: "+relative);
 }
 // 1v1.LOL's Unity manifest is pinned locally because the upstream copy points
 // its build files at the moving @main branch.

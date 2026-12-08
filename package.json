@@ -18,7 +18,8 @@
     "build:mirror": "node scripts/build-surge-mirror.mjs",
     "build:movies": "node scripts/build-surge-movies.mjs",
     "check:mirror": "node scripts/check-mirror.mjs",
-    "check:movies": "node scripts/check-movie-mirrors.mjs"
+    "check:movies": "node scripts/check-movie-mirrors.mjs",
+    "build:mirror-site": "node scripts/build-site-mirrors.mjs"
   },
   "engines": {
     "node": ">=22"

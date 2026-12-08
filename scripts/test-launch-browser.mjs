@@ -1,5 +1,5 @@
 // Browser regression checks for the arcade's direct launch state machine.
-// The real index.html and card handler are used; only the Surge target is
+// The real index.html and card handler are used; only the direct target is
 // answered locally so the checks do not depend on a third-party host.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -13,7 +13,7 @@ const GATE_HASH = (await readFile(join(root, "gate.js"), "utf8"))
   .match(/PASSWORD_HASH = "([0-9a-f]{64})"/)?.[1];
 assert.ok(GATE_HASH, "the launch browser test needs the gate digest");
 
-const TARGET = "https://seuss-arcade-mirror.surge.sh/karlson/index.html";
+const TARGET = "https://damonrosshutchins-boop.github.io/Geometry-Dash-webport/";
 const GAME_PAGE = "<!doctype html><html><head><title>Test game</title></head><body>test game</body></html>";
 const TYPES = {
   ".css": "text/css; charset=utf-8",
@@ -124,7 +124,7 @@ try {
   page.on("pageerror", error => pageErrors.push(String(error.message || error)));
   await page.goto(`${base}/index.html#library`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector(".card", { timeout: 30000 });
-  const card = page.locator(".card", { hasText: "Karlson (Web Port)" }).first();
+  const card = page.locator(".card", { hasText: "Geometry Dash (Webport)" }).first();
   await card.scrollIntoViewIfNeeded();
 
   const state = () => page.evaluate(() => ({

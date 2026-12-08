@@ -1,8 +1,11 @@
 // The game page mirrors that used to live on the Cloudflare Worker's /mirror/
 // routes. Each entry is one catalogue card and one fixed page:
 //
-//   host "mirror"  published by scripts/build-surge-mirror.mjs to
-//                  https://seuss-arcade-mirror.surge.sh/<slug>/index.html
+//   host "mirror"  the game's entry document. The catalogue plays the copy
+//                  published with this site at games/<slug>/index.html, built
+//                  by scripts/build-site-mirrors.mjs; the same document is
+//                  also published to https://seuss-arcade-mirror.surge.sh/
+//                  by scripts/build-surge-mirror.mjs as a browsable fallback.
 //   host "hub"     already published on https://seuss-arcade-hub.surge.sh/,
 //                  where the page keeps its own document and loads code from
 //                  its publisher or CDN
@@ -15,7 +18,8 @@
 // publisher's own headers (cross-origin isolation for a threaded emulator).
 //
 // This map is the routing audit's source of truth as well: a catalogue row may
-// not silently name a different mirror host or a retired /mirror/ route.
+// not silently name the Surge mirror host, a different mirror host or a retired
+// /mirror/ route.
 
 export const MIRROR_ORIGIN = "https://seuss-arcade-mirror.surge.sh";
 export const HUB_ORIGIN = "https://seuss-arcade-hub.surge.sh";
@@ -132,4 +136,15 @@ export const SURGE_MIRRORS = Object.freeze([
 export function mirrorPageUrl(entry) {
   const origin = entry.host === "hub" ? HUB_ORIGIN : MIRROR_ORIGIN;
   return origin + "/" + entry.slug + "/index.html";
+}
+
+// Every fixed mirror document is also published with the arcade, so a card can
+// frame it from this site instead of asking a second host for the document.
+export const SITE_MIRRORS = Object.freeze(SURGE_MIRRORS.filter(entry => entry.host === "mirror"));
+
+export function sitePagePath(entry) {
+  return "games/" + entry.slug + "/index.html";
+}
+export function sitePageUrl(entry) {
+  return "./" + sitePagePath(entry);
 }
