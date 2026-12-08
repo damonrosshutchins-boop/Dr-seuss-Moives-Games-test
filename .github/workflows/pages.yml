@@ -209,9 +209,18 @@ jobs:
           fi
           # 2v2 is a server-side Unity mirror. Its addressables catalogue is
           # requested at this origin root and its matchmaker uses the regional
-          # hosts, so a stale mirror leaves Play stuck offline. Keep the
-          # addressables version in step with the game's productVersion.
-          check /StreamingAssets/aa15z91852064/settings.json 200
+          # hosts, so a stale mirror leaves Play stuck offline. Read the live
+          # productVersion so this check survives the game's next build.
+          PAGE=$(curl -sS -m 20 "$BASE/approved-games/2v2/")
+          VERSION=$(printf '%s' "$PAGE" | grep -oE 'productVersion:[[:space:]]*"[^"]+"' | head -1 | sed -E 's/.*"([^"]+)"/\1/')
+          if [ -z "$VERSION" ]; then
+            echo "::error::Could not read the live 2v2 productVersion."
+            exit 1
+          fi
+          echo "2v2 addressables version: $VERSION"
+          check "/StreamingAssets/aa${VERSION}/settings.json" 200
+          # A missing addressables folder must fall through to the legacy root.
+          check /StreamingAssets/aa-does-not-exist/probe.bin 404
           CSP=$(curl -sSI -m 20 "$BASE/approved-games/2v2/" | tr -d '\r' | grep -i '^content-security-policy:' || true)
           echo "2v2 CSP: $CSP"
           if ! printf '%s' "$CSP" | grep -q 'https://\*\.2v2\.io'; then
