@@ -41,7 +41,7 @@ GitHub Actions builds the browser assets into `dist/` and deploys them to GitHub
 3. Visit https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/
 
 The static site serves the Scramjet worker under the GitHub Pages repository path. The curated player's tunneled requests use the separately hosted Cloudflare Wisp endpoint:
-`wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/`. Seuss Search v3 is independent of that Worker: it defaults to the public FreeWisp relay and explicitly refuses `workers.dev` and `onrender.com` endpoints. The player fetches CORS-enabled hosts, including the Surge hub, directly; only requests those hosts cannot serve go through the relay.
+`wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/`. Seuss Search v3 is independent of that Worker: it defaults to the public FreeWisp relay and explicitly refuses `workers.dev` and `onrender.com` endpoints. The player fetches CORS-enabled hosts, including the Surge hub and several pinned CDNs, directly; only requests those hosts cannot serve go through the relay. A direct fetch puts the game host in the browser's network log; the relay is what keeps it out.
 
 GitHub Pages cannot run a Wisp server, so pages a browser cannot fetch with CORS depend on a relay. For the curated player that relay is the Cloudflare Worker below; for Search v3 it is FreeWisp or a custom self-hosted Wisp server. The Surge hub publishes a project-wide CORS policy, so its proxied pages are fetched directly and the relay is only their fallback. Game pages Scramjet cannot carry (EmulatorJS, Unity and live-service pages) are published with this site under `games/`, and only their bulk data comes from the pinned source hosts; Gorilla Tag's current boolonx build is the exception, because that host serves its complete Unity player directly. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
 
@@ -612,7 +612,8 @@ Steam ticket.
 Both cards name a self-contained page on the Surge hub and open it through
 Scramjet. The hub publishes Surge's project-wide `CORS` policy, so Scramjet
 fetches its pages directly and keeps the restricted Wisp relay as a fallback
-instead of a requirement. Scramjet carries the 16 MB WurstX shell and the
+instead of a requirement. This covers the page and its assets; the clients'
+external multiplayer relays are separate and remain unwhitelisted. Scramjet carries the 16 MB WurstX shell and the
 EaglerForge countdown page.
 
 - **Minecraft 1.8 WurstX:** the port's `wurstx.html` (16,017,838 bytes) from

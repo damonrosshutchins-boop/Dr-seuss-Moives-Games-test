@@ -600,7 +600,7 @@ if(errors.length){
   for(const error of errors)console.error("ROUTING CHECK FAILED:",error);
   process.exitCode=1;
 }else{
-  console.log("Routing audit passed: "+entries.length+" entries ("+localCount+" local, "+remoteCount+" proxied with CORS first and the Wisp relay as fallback, "+directCount+" direct framed pages, "+newTabCount+" full-tab pages, "+externalCount+" links out; "+isolatedCount+" of these open top-level for isolation).");
+  console.log("Routing audit passed: "+entries.length+" entries ("+localCount+" local, "+remoteCount+" proxied (CORS-enabled hosts direct, others via Wisp), "+directCount+" direct framed pages, "+newTabCount+" full-tab pages, "+externalCount+" links out; "+isolatedCount+" of these open top-level for isolation).");
   console.log(`Remote pages use Scramjet; CORS-enabled hosts such as pinned CDNs and the Surge hub are fetched directly, with the relay as fallback, and the fixed EmulatorJS or Unity pages are served from this site under games/. Gorilla Tag frames its publisher's complete build. No Render host remains.`);
   if(directCount)console.log(directCount+" entries are embedded directly; the catalogue labels any remaining publisher frame.");
   if(newTabCount)console.log(newTabCount+" entries open in a full tab, where isolation and engine requirements can work outside the player sandbox.");
