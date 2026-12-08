@@ -2295,15 +2295,13 @@ function siteMirrorTarget(site, pathname) {
 // exist to load ads, consent walls or page metrics are dropped.
 function siteMirrorRewrite(source, site, html, script = false) {
   let out = source;
-  // A script keeps third-party host URLs absolute: the page's own code hands
-  // them to `new URL`/ofetch, which throw on a bare path, and the injected shim
-  // already maps every host onto its route before a request is made. A document
-  // still needs the rewrite, because an attribute cannot be mapped at runtime.
+  // A script keeps third-party host URLs absolute: its own code hands them to
+  // `new URL`/ofetch, which throw on a bare path, and the injected shim maps
+  // each host onto its route when the request is made. A document still needs
+  // the rewrite because an attribute cannot be mapped at runtime. The site's
+  // own origin is handled the same way for a bundle that sets rawScripts; any
+  // other script has its origin paths moved inside the route.
   if (!script) for (const [host, route] of site.hosts) out = out.split(host).join(route);
-  // A script's own absolute URLs must sometimes keep their scheme and host: a
-  // bundle that builds URLs with `new URL` from its config throws on a bare path.
-  // Such a site sets rawScripts; others have their paths moved inside the route
-  // so a script never reaches the origin directly.
   if (html || !site.rawScripts) out = out.split(site.origin + "/").join(site.root + "/");
   if (!html) return out;
   out = out.replace(/<script\b[^>]*\bsrc=["'][^"']*["'][^>]*>\s*<\/script>/gi, tag => (site.ads.test(tag) ? "" : tag));

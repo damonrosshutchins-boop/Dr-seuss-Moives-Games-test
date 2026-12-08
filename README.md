@@ -239,12 +239,6 @@ route leaves the arcade for a Surge page or a new tab, and a service that sends
 exception: they name the Surge mirror page because their Worker mirrors cannot
 be carried by the relay.
 
-- **Movie mirrors:** `/movies/shuttle/`, `/movies/projection/`,
-  `/movies/movy/` and `/movies/youshows/` are the Worker routes behind the four
-  Movies cards. Each card frames the matching page on
-  `https://seuss-movies.surge.sh/`, which embeds its route; the Surge site is
-  built by `npm run build:movies` and checked by `npm run check:movies`.
-
 - **Games and publishers:** the same Worker carries `/approved-games/2v2/`,
   `/approved-games/needle/`, `/approved-games/dispatch/` and the MCTM legacy
   root. Those pages either need a server rewrite to stay in a frame or load
