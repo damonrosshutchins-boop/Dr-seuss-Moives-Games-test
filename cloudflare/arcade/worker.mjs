@@ -2757,8 +2757,9 @@ export default {
       }
     }
 
-    // The /mirror/* game page routes moved to https://seuss-arcade-mirror.surge.sh,
-    // so the old paths answer 404 instead of falling through to the legacy site.
+    // The /mirror/* game page routes were retired when the game documents
+    // moved to games/<slug>/ on the arcade (with a Surge fallback), so the old
+    // paths answer 404 instead of falling through to the legacy site.
     if (pathname === "/mirror" || pathname.startsWith("/mirror/")) {
       return withCors(request, textError(404, "This game mirror no longer exists"));
     }

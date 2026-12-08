@@ -14,8 +14,8 @@
 // game's entry document only. Every document gets an absolute <base> pointing
 // at its pinned source directory, so its build and data still stream from the
 // host that already carries them (GitHub Pages, the Surge hub, its own CDN).
-// A "redirect" entry is one step of indirection for a page that must keep the
-// publisher's own headers (cross-origin isolation for a threaded emulator).
+// A "coi" entry registers a local isolation service worker instead, for a page
+// whose emulator needs cross-origin isolation that GitHub Pages cannot send.
 //
 // This map is the routing audit's source of truth as well: a catalogue row may
 // not silently name the Surge mirror host, a different mirror host or a retired
@@ -29,55 +29,55 @@ export const SURGE_MIRRORS = Object.freeze([
   // (Build/, data/, js/) or name a "./" base, so the Surge copy only has to
   // send every relative URL back to the pinned directory.
   {
-    id: "karlson", slug: "karlson", host: "mirror", kind: "page",
+    id: "karlson", slug: "karlson", host: "mirror",
     source: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/karlson/"
   },
   {
-    id: "happy-sheepies", slug: "happy-sheepies", host: "mirror", kind: "page",
+    id: "happy-sheepies", slug: "happy-sheepies", host: "mirror",
     source: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/happy-sheepies/"
   },
   {
-    id: "sonic-exe", slug: "sonic-exe", host: "mirror", kind: "page",
+    id: "sonic-exe", slug: "sonic-exe", host: "mirror",
     source: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/sonic-exe/"
   },
   {
-    id: "slender", slug: "slender", host: "mirror", kind: "page",
+    id: "slender", slug: "slender", host: "mirror",
     source: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/slender/"
   },
   {
-    id: "tattletail", slug: "tattletail", host: "mirror", kind: "page",
+    id: "tattletail", slug: "tattletail", host: "mirror",
     source: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/tattletail/"
   },
   {
-    id: "jelly-drift", slug: "jelly-drift", host: "mirror", kind: "page",
+    id: "jelly-drift", slug: "jelly-drift", host: "mirror",
     source: "https://damonrosshutchins-boop.github.io/centipede-mirror/games/jelly-drift/"
   },
   {
-    id: "deltatraveler", slug: "deltatraveler", host: "mirror", kind: "page",
+    id: "deltatraveler", slug: "deltatraveler", host: "mirror",
     source: "https://damonrosshutchins-boop.github.io/deltatraveler-mirror/"
   },
   {
-    id: "thats-not-my-neighbor", slug: "thats-not-my-neighbor", host: "mirror", kind: "page",
+    id: "thats-not-my-neighbor", slug: "thats-not-my-neighbor", host: "mirror",
     source: "https://damonrosshutchins-boop.github.io/thats-not-my-neighbor-mirror/"
   },
   {
     // Ren'Py registers ./service-worker.js for an optional offline cache. A
     // cross-origin registration is rejected, so the mirror removes that one
     // call; the game itself loads game.zip through the same <base>.
-    id: "donottakethiscathome", slug: "donottakethiscathome", host: "mirror", kind: "page",
+    id: "donottakethiscathome", slug: "donottakethiscathome", host: "mirror",
     source: "https://damonrosshutchins-boop.github.io/donottakethiscathome-mirror/",
     dropServiceWorker: true
   },
   {
-    id: "dead-plate", slug: "dead-plate", host: "mirror", kind: "page",
+    id: "dead-plate", slug: "dead-plate", host: "mirror",
     source: "https://damonrosshutchins-boop.github.io/dead-plate-mirror/"
   },
   {
-    id: "undertale-yellow", slug: "undertale-yellow", host: "mirror", kind: "page",
+    id: "undertale-yellow", slug: "undertale-yellow", host: "mirror",
     source: "https://damonrosshutchins-boop.github.io/undertale-yellow-mirror/"
   },
   {
-    id: "gta2-browser", slug: "gta2", host: "mirror", kind: "page",
+    id: "gta2-browser", slug: "gta2", host: "mirror",
     source: "https://m1stermo.github.io/gta2/"
   },
 
@@ -87,27 +87,27 @@ export const SURGE_MIRRORS = Object.freeze([
   // browsable fallback. Toby Web is served the same way, and Happy Wheels is
   // proxied; its page keeps its own document and loads code from the publisher.
   {
-    id: "plants-vs-zombies-ds", slug: "plants-vs-zombies-ds", host: "hub", kind: "page",
+    id: "plants-vs-zombies-ds", slug: "plants-vs-zombies-ds", host: "hub",
     source: HUB_ORIGIN + "/plants-vs-zombies-ds/"
   },
   {
-    id: "mario-kart-64", slug: "mario-kart-64", host: "hub", kind: "page",
+    id: "mario-kart-64", slug: "mario-kart-64", host: "hub",
     source: HUB_ORIGIN + "/mario-kart-64/"
   },
   {
-    id: "zelda-oot", slug: "zelda-oot", host: "hub", kind: "page",
+    id: "zelda-oot", slug: "zelda-oot", host: "hub",
     source: HUB_ORIGIN + "/zelda-oot/"
   },
   {
-    id: "centipede-arcade", slug: "centipede-arcade", host: "hub", kind: "page",
+    id: "centipede-arcade", slug: "centipede-arcade", host: "hub",
     source: HUB_ORIGIN + "/centipede-arcade/"
   },
   {
-    id: "tomb-of-the-mask", slug: "tomb-of-the-mask", host: "hub", kind: "page",
+    id: "tomb-of-the-mask", slug: "tomb-of-the-mask", host: "hub",
     source: HUB_ORIGIN + "/tomb-of-the-mask/"
   },
   {
-    id: "dispatch", slug: "dispatch", host: "mirror", kind: "page",
+    id: "dispatch", slug: "dispatch", host: "mirror",
     source: "https://dispatch.zaddy.space/",
     // The page reroutes its LFS files only when a fetch stays under the page's
     // own directory. With the mirror's base, `location.href` is the Surge page,
@@ -115,21 +115,22 @@ export const SURGE_MIRRORS = Object.freeze([
     patch: [["new URL('./', location.href)", "new URL('./', document.baseURI)"]]
   },
   {
-    id: "toby-web", slug: "toby", host: "hub", kind: "page",
+    id: "toby-web", slug: "toby", host: "hub",
     source: HUB_ORIGIN + "/toby/"
   },
   {
-    id: "happywheels", slug: "happywheels", host: "hub", kind: "page",
+    id: "happywheels", slug: "happywheels", host: "hub",
     source: HUB_ORIGIN + "/happywheels/"
   },
 
-  // Paper Mario's emulator needs cross-origin isolation for threads, and the
-  // publisher already sends COOP/COEP. A Surge copy would lose them, so the
-  // mirror page is a single redirect that opens the publisher in the same
-  // (full) tab; the card keeps newTab:true.
+  // Paper Mario's emulator needs cross-origin isolation for threads, and GitHub
+  // Pages cannot send the publisher's COOP/COEP headers. The page registers the
+  // local coi-serviceworker before the emulator boots and the card opens it in a
+  // full tab; the 330 MB disc still streams from the publisher named by <base>.
   {
-    id: "paper-mario-ttyd", slug: "paper-mario-ttyd", host: "mirror", kind: "redirect",
-    source: "https://nostaligafun.pages.dev/games/games-accualy/GC/PaperMarioTheThousandYearDoor_Data/index.html"
+    id: "paper-mario-ttyd", slug: "paper-mario-ttyd", host: "mirror",
+    source: "https://nostaligafun.pages.dev/games/games-accualy/GC/PaperMarioTheThousandYearDoor_Data/",
+    coi: true
   }
 ]);
 

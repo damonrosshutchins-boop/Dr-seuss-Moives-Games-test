@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { MIRROR_ORIGIN, HUB_ORIGIN, SURGE_MIRRORS, mirrorPageUrl } from "./surge-mirrors.mjs";
 import {
-  escapeHtml, withSlash, mirrorDocument, redirectDocument, fetchDocument, assertMirroredDocument
+  escapeHtml, withSlash, mirrorDocument, fetchDocument, assertMirroredDocument
 } from "./mirror-documents.mjs";
 
 // Publishes the game entry pages that used to be served by the Worker's
@@ -11,7 +11,8 @@ import {
 // under games/<slug>/ (scripts/build-site-mirrors.mjs). Surge is static and
 // caps a project at 450 MB, so each page is the game's own entry document with
 // one addition: an absolute <base> that sends its relative URLs back to the
-// pinned directory that carries the build and data.
+// pinned directory that carries the build and data. Paper Mario's page also
+// ships its isolation worker.
 //
 // Publish with:
 //   node scripts/build-surge-mirror.mjs
@@ -31,10 +32,6 @@ await fs.mkdir(OUT, { recursive: true });
 
 const publishing = SURGE_MIRRORS.filter(entry => entry.host === "mirror");
 for (const entry of publishing) {
-  if (entry.kind === "redirect") {
-    await write(path.join(entry.slug, "index.html"), redirectDocument(entry, ARCADE));
-    continue;
-  }
   const source = withSlash(entry.source);
   const html = await fetchDocument(source + "index.html", "SeussArcadeSurgeMirror/1.0");
   let mirrored = mirrorDocument(html, entry);
@@ -44,6 +41,10 @@ for (const entry of publishing) {
   }
   assertMirroredDocument(mirrored, entry);
   await write(path.join(entry.slug, "index.html"), mirrored);
+  if (entry.coi) {
+    const worker = path.join("games", entry.slug, "coi-serviceworker.js");
+    await write(path.join(entry.slug, "coi-serviceworker.js"), await fs.readFile(worker));
+  }
 }
 
 // A browsable hub, so the fallback is usable without the arcade.

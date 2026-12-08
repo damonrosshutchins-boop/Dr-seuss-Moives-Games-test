@@ -224,6 +224,11 @@ for(const entry of SITE_MIRRORS){
   if(!await exists(source))throw new Error("Missing site mirror page: "+source);
   await fs.mkdir(path.dirname(destination),{recursive:true});
   await fs.copyFile(source,destination);
+  if(entry.coi){
+    const worker=path.join("games",entry.slug,"coi-serviceworker.js");
+    if(!await exists(worker))throw new Error("Missing site isolation worker: "+worker);
+    await fs.copyFile(worker,path.join(out,"games",entry.slug,"coi-serviceworker.js"));
+  }
   const contents=await fs.readFile(destination,"utf8");
   if(entry.kind==="page"&&!contents.includes(`<base href="${entry.source}">`))
     throw new Error("Site mirror page lost its base: "+relative);

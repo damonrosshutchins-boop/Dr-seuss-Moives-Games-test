@@ -43,7 +43,7 @@ GitHub Actions builds the browser assets into `dist/` and deploys them to GitHub
 The static site serves the Scramjet worker under the GitHub Pages repository path. The curated player's tunneled requests use the separately hosted Cloudflare Wisp endpoint:
 `wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/`. Seuss Search v3 is independent of that Worker: it defaults to the public FreeWisp relay and explicitly refuses `workers.dev` and `onrender.com` endpoints. The player's direct CORS fetches for pinned CDNs do not use the relay.
 
-GitHub Pages cannot run a Wisp server, so proxied pages depend on a relay. For the curated player that relay is the Cloudflare Worker below; for Search v3 it is FreeWisp or a custom self-hosted Wisp server. Game pages Scramjet cannot carry (EmulatorJS, Unity and live-service pages) are published on Surge instead, and only their bulk data comes from the pinned source hosts; Gorilla Tag's current boolonx build is the exception, because that host serves its complete Unity player directly. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
+GitHub Pages cannot run a Wisp server, so proxied pages depend on a relay. For the curated player that relay is the Cloudflare Worker below; for Search v3 it is FreeWisp or a custom self-hosted Wisp server. Game pages Scramjet cannot carry (EmulatorJS, Unity and live-service pages) are published with this site under `games/`, and only their bulk data comes from the pinned source hosts; Gorilla Tag's current boolonx build is the exception, because that host serves its complete Unity player directly. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
 
 ## Password gate
 
@@ -106,12 +106,14 @@ The large first-party builds, GTA 2 and Dispatch are published with this site
 under `games/<slug>/`. Each page is the game's own entry document plus one
 absolute `<base>` that points at the pinned directory carrying its build and
 data, so the multi-hundred-megabyte builds stay on their existing hosts and
-arrive with CORS. `npm run build:mirror-site` regenerates those committed
-pages; the catalogue frames them from the arcade's own origin, so no card asks
+arrive with CORS. Paper Mario's page also carries a local isolation worker,
+the one thing GitHub Pages cannot supply with a header. `npm run
+build:mirror-site` regenerates those committed pages; the catalogue frames them from the arcade's own origin, so no card asks
 `seuss-arcade-mirror.surge.sh` for a document.
 
 A second Surge site, `https://seuss-arcade-mirror.surge.sh/`, stays published
-as a browsable fallback. `npm run build:mirror` builds it into the gitignored
+as a browsable fallback; its Paper Mario page carries the same isolation
+worker. `npm run build:mirror` builds it into the gitignored
 `surge-mirror/` directory and publishes it with:
 
 ```bash
@@ -128,9 +130,9 @@ plays the five engine launchers and Toby from this site's own `games/` pages
 and Happy Wheels through the proxy, so no card frames the hub. Those local
 launchers run on the arcade's own origin, so their third-party engine code
 executes with the arcade's storage and DOM access rather than in a cross-origin
-frame, as this site's other locally hosted games already do. Paper Mario's
-page is a one-step redirect because its emulator keeps the publisher's COOP and
-COEP headers. `scripts/surge-mirrors.mjs` is the one map the generator, the
+frame, as this site's other locally hosted games already do. Paper Mario's page carries a local isolation worker, because GitHub Pages
+cannot send the COOP and COEP headers its emulator needs; its 330 MB disc
+still streams from the publisher named by its base. `scripts/surge-mirrors.mjs` is the one map the generator, the
 fallback publisher and the routing audit share.
 
 The curated player reaches a game through the path that works for each host:
@@ -164,11 +166,12 @@ Mask) and Toby Web are also published with this site, and their cards load
 those same-origin copies, so no game frame asks the hub for a document. The 11
 first-party GitHub Pages builds, GTA 2 and Dispatch are served from this site's
 own `games/<slug>/` pages, whose `<base>` points at the pinned GitHub Pages
-directories. Every one of these still plays in the player; the browser loads
-the same-site copy rather than `seuss-arcade-mirror.surge.sh` or the
-publisher's page. Paper Mario's launcher is served here too and opens in a full
-tab because its emulator needs cross-origin isolation for threads; the
-publisher's own COOP and COEP headers supply it after the redirect. Wacky Flip's
+directories. The same entry documents load from the same-site copy rather than
+`seuss-arcade-mirror.surge.sh` or the publisher's page; each engine's startup
+was checked, but the multi-hundred-megabyte builds were not downloaded and
+played end to end. Paper Mario's launcher is served here too and opens in a
+full tab, where a local isolation worker supplies the COOP and COEP headers its
+threads need; only its 330 MB disc streams from the publisher. Wacky Flip's
 Unity SDK will not run from the launcher, so its card is a link to the game's
 own page rather than an embedded frame. Gorilla Tag (Web) is a direct publisher
 frame too: its current boolonx host serves the complete Unity build, so the card

@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import path from "node:path";
 import { MIRROR_ORIGIN, HUB_ORIGIN, SURGE_MIRRORS, mirrorPageUrl, sitePagePath } from "./surge-mirrors.mjs";
 
 // Deployment check for the game mirror pages. `check-arcade-routing.mjs` is
@@ -18,17 +19,22 @@ for (const entry of SURGE_MIRRORS) {
     const file = sitePagePath(entry);
     try {
       const local = await fs.readFile(file, "utf8");
-      if (entry.kind === "redirect") {
-        if (!local.includes(`content="0;url=${entry.source}"`))
-          errors.push(entry.id + ": site redirect does not refresh to " + entry.source);
-      } else {
-        if (!local.includes(`<base href="${entry.source}">`))
-          errors.push(entry.id + ": site page does not point its base at " + entry.source);
-        if (ROOT_RELATIVE.test(local))
-          errors.push(entry.id + ": site page still has a root-relative URL");
-      }
+      if (!local.includes(`<base href="${entry.source}">`))
+        errors.push(entry.id + ": site page does not point its base at " + entry.source);
+      if (ROOT_RELATIVE.test(local))
+        errors.push(entry.id + ": site page still has a root-relative URL");
       if (local.includes(MIRROR_ORIGIN))
         errors.push(entry.id + ": site page still names the Surge mirror");
+      if (entry.coi) {
+        if (!local.includes("coi-serviceworker.js"))
+          errors.push(entry.id + ": site page does not load its isolation worker");
+        try {
+          if (!(await fs.stat(path.join("games", entry.slug, "coi-serviceworker.js"))).isFile())
+            throw 0;
+        } catch {
+          errors.push(entry.id + ": isolation worker is missing from games/" + entry.slug);
+        }
+      }
     } catch {
       errors.push(entry.id + ": missing site copy at " + file);
     }
@@ -50,15 +56,18 @@ for (const entry of SURGE_MIRRORS) {
   if (RETIRED.test(text)) errors.push(entry.id + ": page still names the retired Worker mirror");
   if (entry.host === "hub") { hubPages++; continue; }
   mirrorPages++;
-  if (entry.kind === "redirect") {
-    if (!text.includes(`content="0;url=${entry.source}"`))
-      errors.push(entry.id + ": redirect launcher does not refresh to " + entry.source);
-    continue;
-  }
   if (!text.includes(`<base href="${entry.source}">`))
     errors.push(entry.id + ": page does not point its base at " + entry.source);
   if (ROOT_RELATIVE.test(text))
     errors.push(entry.id + ": page still has a root-relative URL");
+  if (entry.coi) {
+    if (!text.includes("coi-serviceworker.js"))
+      errors.push(entry.id + ": fallback page does not load its isolation worker");
+    const worker = MIRROR_ORIGIN + "/" + entry.slug + "/coi-serviceworker.js";
+    const workerResponse = await fetch(worker, { headers: { "cache-control": "no-cache" } });
+    if (workerResponse.status !== 200)
+      errors.push(entry.id + ": fallback isolation worker returned HTTP " + workerResponse.status);
+  }
 }
 
 const home = await fetch(MIRROR_ORIGIN + "/index.html", { headers: { "cache-control": "no-cache" } });
@@ -70,5 +79,5 @@ if (errors.length) {
 } else {
   console.log(`Game mirrors verified: ${mirrorPages} same-site pages under games/<slug>/ and ` +
     `${mirrorPages} Surge fallback pages at ${MIRROR_ORIGIN}, plus ${hubPages} status-checked hub pages at ${HUB_ORIGIN}.`);
-  console.log("This checks the committed documents, bases and redirects plus the published fallback, not engine gameplay.");
+  console.log("This checks the committed documents, bases, isolation workers and the published fallback, not engine gameplay.");
 }
