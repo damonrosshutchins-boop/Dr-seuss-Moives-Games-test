@@ -247,6 +247,11 @@ try{
   const serviceWorker=await fs.readFile("sw.js","utf8");
   const builtWorker=await fs.readFile("dist/sw.js","utf8");
   const modLoader=await fs.readFile("dist/assets/cookie-clicker-mod-menu.js","utf8");
+  for(const [name,worker] of [["sw.js",serviceWorker],["dist/sw.js",builtWorker]])
+    if(!worker.includes("games/paper-mario-ttyd/")||
+       !worker.includes("Cross-Origin-Opener-Policy")||
+       !worker.includes("Cross-Origin-Embedder-Policy"))
+      errors.push(name+" does not isolate the Paper Mario page");
   if(!serviceWorker.includes("injectCookieClickerMod")||!serviceWorker.includes("plasma4.github.io"))
     errors.push("sw.js does not inject the Cookie Clicker mod loader");
   if(cookieEntry&&!serviceWorker.includes('COOKIE_MIRROR_HOST = "'+new URL(cookieEntry.url).hostname+'"'))

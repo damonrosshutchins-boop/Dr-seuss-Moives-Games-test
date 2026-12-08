@@ -146,7 +146,34 @@
       return response;
     }
   }
+  // Paper Mario runs a GameCube emulator that needs cross-origin isolation.
+  // GitHub Pages cannot send COOP/COEP, and this worker may already control
+  // the page when it is opened from the arcade, so add the headers here too.
+  // The page's own isolation worker covers direct visits (and older copies of
+  // this worker) where this one is not yet in control.
+  const COI_PREFIX = new URL("games/paper-mario-ttyd/", root).pathname;
+  async function isolatedResponse(request) {
+    const response = await fetch(request);
+    if (!response || response.status === 0) return response;
+    const headers = new Headers(response.headers);
+    // fetch() hands back a decoded body while preserving these upstream
+    // headers; keeping them would make the browser decode it twice.
+    headers.delete("content-encoding");
+    headers.delete("content-length");
+    headers.set("Cross-Origin-Opener-Policy", "same-origin");
+    headers.set("Cross-Origin-Embedder-Policy", "credentialless");
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers
+    });
+  }
   self.addEventListener("fetch", (event) => {
+    const requestUrl = new URL(event.request.url);
+    if (requestUrl.origin === self.location.origin && requestUrl.pathname.startsWith(COI_PREFIX)) {
+      event.respondWith(isolatedResponse(event.request));
+      return;
+    }
     if (!controllerLoaded) return;
     try {
       // The page probes a synthetic path under its frame prefix to prove the

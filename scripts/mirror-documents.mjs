@@ -29,7 +29,7 @@ export async function fetchDocument(url, userAgent = "SeussArcadeMirror/1.0") {
 
 // The isolation worker is a relative file next to the published page. Resolve
 // it from the document, not from <base>, so it always comes from this site.
-const COI_BOOT = `<script>window.coi={shouldRegister:function(){return!window.crossOriginIsolated}};(function(){var s=document.createElement("script");s.src=new URL("coi-serviceworker.js",location.href).href;document.head.appendChild(s);})()</script>`;
+const COI_BOOT = `<script>window.coi={shouldRegister:function(){return!window.crossOriginIsolated}};(function(){try{if(window.crossOriginIsolated){sessionStorage.removeItem("seussCoiReload");return;}}catch(e){}try{var c=navigator.serviceWorker&&navigator.serviceWorker.controller;if(c&&c.scriptURL.indexOf("coi-serviceworker.js")>=0&&!sessionStorage.getItem("seussCoiReload")){sessionStorage.setItem("seussCoiReload","1");location.reload();return;}}catch(e){}var s=document.createElement("script");s.src=new URL("coi-serviceworker.js",location.href).href;document.head.appendChild(s);})()</script>`;
 
 // The only rewrite a page needs. The site hosts the document; the pinned
 // directory hosts everything the document names relatively. Root-relative
