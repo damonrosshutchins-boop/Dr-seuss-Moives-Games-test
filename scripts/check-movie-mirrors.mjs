@@ -67,6 +67,11 @@ for (const movie of MOVIE_MIRRORS) {
     errors.push(movie.slug + ": Worker mirror route answered " + routeResponse.status);
     continue;
   }
+  const expectedOrigin = new URL(route).origin;
+  const routeRoot = new URL(route).pathname.replace(/\/$/, "");
+  const finalUrl = new URL(routeResponse.url);
+  if (finalUrl.origin !== expectedOrigin || !(finalUrl.pathname === routeRoot || finalUrl.pathname.startsWith(routeRoot + "/")))
+    errors.push(movie.slug + ": Worker route redirected to " + finalUrl.href);
   const type = (routeResponse.headers.get("content-type") || "").toLowerCase();
   if (!type.includes("text/html")) errors.push(movie.slug + ": Worker route is not HTML (" + type + ")");
   if (routeBody.length < 5000) errors.push(movie.slug + ": Worker route returned a stub page");

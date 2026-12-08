@@ -209,7 +209,7 @@ services are never the player's direct destination.
 
 `npm run check:movies` verifies the four published Surge pages and their
 Worker routes: each route must return the expected service document, not a
-stub or a challenge, and must stay frameable by its Surge page.
+stub or a challenge, and must stay frameable by its Surge page. The Pages workflow runs it before deploying.
 
 The Movies tab carries **ShuttleTV**, **Projection Studios**, **Movy** and
 **YouShows**. Each card frames its Surge mirror page, which embeds the
