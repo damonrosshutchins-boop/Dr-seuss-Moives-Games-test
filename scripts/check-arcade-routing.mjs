@@ -2,12 +2,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { libraryVersion } from "./stamp-library-version.mjs";
 import { MIRROR_ORIGIN, HUB_ORIGIN, SURGE_MIRRORS, mirrorPageUrl } from "./surge-mirrors.mjs";
+import { MOVIE_MIRROR_ORIGIN, RELAY_ORIGIN as MOVIE_RELAY_ORIGIN, MOVIE_MIRRORS } from "./movie-mirrors.mjs";
 
 // Build-time routing audit. Checks that catalogue links cannot accidentally
 // bypass the restricted proxy, that local launchers were actually built, and
 // that nothing still points at the retired Render service.
 // This is not a browser gameplay test or a remote-server availability test.
-const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, fallback, politeness, cloak, aresPage, blobModule, gate, surgeMirrors, mirrorBuilder, readme, callsJs, callsRoom, callsCss, devServer, wranglerConfig, monoCss, monoEffects, pagesWorkflow] = await Promise.all([
+const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, fallback, politeness, cloak, aresPage, blobModule, gate, surgeMirrors, mirrorBuilder, movieMirrors, movieBuilder, readme, callsJs, callsRoom, callsCss, devServer, wranglerConfig, monoCss, monoEffects, pagesWorkflow] = await Promise.all([
   fs.readFile("index.html","utf8"),
   fs.readFile("library.js","utf8"),
   fs.readFile("proxy-client.js","utf8"),
@@ -20,6 +21,8 @@ const [html, libraryJs, client, arcadeWorker, searchPage, searchClient, fallback
     fs.readFile("gate.js", "utf8"),
   fs.readFile("scripts/surge-mirrors.mjs", "utf8"),
   fs.readFile("scripts/build-surge-mirror.mjs", "utf8"),
+  fs.readFile("scripts/movie-mirrors.mjs", "utf8"),
+  fs.readFile("scripts/build-surge-movies.mjs", "utf8"),
   fs.readFile("README.md", "utf8"),
   fs.readFile("calls.js", "utf8"),
   fs.readFile("calls-room.js", "utf8"),
@@ -59,8 +62,11 @@ const approved=new Set(
 );
 // The Surge mirror serves the sites Scramjet cannot carry: Cloudflare refuses
 // the relay's sockets to its own addresses, and EmulatorJS or Unity workers are
-// not routed by the proxy. Those cards are embedded from a fixed Surge page,
-// so they need no Scramjet entry.
+// not routed by the proxy. Those mirror cards are embedded from a fixed Surge
+// page, so they need no Scramjet entry. The EmulatorJS/Unity launchers on the
+// arcade hub are also published with this site, so their cards use the
+// same-origin copy and the player never asks the hub for a document; Happy
+// Wheels is the one hub page the proxy can carry.
 const relayHost="seuss-arcade-relay.damonrosshutchins.workers.dev";
 // The Worker's /mirror/* page routes are gone. Every former mirror card now
 // names one fixed Surge page, and scripts/surge-mirrors.mjs is the single map
@@ -77,14 +83,20 @@ const entries=rows.map(line=>({
   isolated:line.includes("needsIsolation:true"),
   external:line.includes("external:true")
 }));
-// The Movies tab is exactly these three Worker-backed cards. Keeping the
-// assertion here catches a card disappearing or being pointed at a dead route
-// even when the generic catalogue checks still pass.
-for(const [id,route] of [["shuttle","/movies/shuttle/"],["projection","/movies/projection/"],["movy","/movies/movy/"]]){
-  const entry=entries.find(candidate=>candidate.id===id);
-  if(!entry)errors.push("Movie card is missing: "+id);
-  else if(entry.url!=="https://"+relayHost+route)errors.push(id+": movie card must use "+route);
-  else if(!entry.direct)errors.push(id+": movie card must be embedded in the player");
+// The Movies tab is the four Surge mirror pages. Each Surge document frames
+// the service's arcade Worker route, so the card is embedded directly: the
+// relay cannot reach these Cloudflare-held origins, and proxying the Surge
+// document would proxy its inner mirror frame too. Keeping the assertion here
+// catches a card disappearing, drifting back to the relay, or losing its
+// service fallback even when the generic catalogue checks still pass.
+for(const movie of MOVIE_MIRRORS){
+  const entry=entries.find(candidate=>candidate.id===movie.id);
+  if(!entry)errors.push("Movie card is missing: "+movie.id);
+  else if(entry.url!==MOVIE_MIRROR_ORIGIN+"/"+movie.slug+"/")
+    errors.push(movie.id+": movie card must use its Surge mirror page");
+  else if(!entry.direct)errors.push(movie.id+": movie card must be embedded in the player");
+  else if(entry.openInTab!==movie.origin)
+    errors.push(movie.id+": movie fallback tab must stay on the service's own page");
 }
 const gorilla=entries.find(entry=>entry.id==="gorilla-tag-web");
 if(!gorilla)errors.push("Gorilla Tag card is missing");
@@ -134,13 +146,27 @@ for(const mirror of SURGE_MIRRORS){
   const entry=entries.find(candidate=>candidate.id===mirror.id);
   const expected=mirrorPageUrl(mirror);
   if(!entry){errors.push("Surge game mirror card is missing: "+mirror.id);continue;}
-  if(entry.url!==expected)errors.push(mirror.id+": Surge mirror card must use "+expected);
+  // A hub page published with the arcade is served from this site, so no frame
+  // requests the Surge hub. The hub copy stays as a browsable fallback.
+  const localCopy="./games/"+mirror.slug+"/index.html";
+  const servedHere=mirror.host==="hub"&&mirror.kind==="page"&&entry.local&&entry.url===localCopy;
+  if(!servedHere&&entry.url!==expected)errors.push(mirror.id+": Surge mirror card must use "+expected+" or "+localCopy);
   if(mirror.kind==="redirect"){
     if(!entry.newTab)errors.push(mirror.id+": redirect launcher must open in a full tab");
-  }else if(!entry.direct){
+  }else if(!servedHere&&mirror.host==="hub"){
+    // A hub page the arcade does not publish must go through the restricted
+    // proxy instead of being framed straight from Surge; the hubDirect check
+    // below rejects a direct frame.
+    if(!entry.direct&&!approved.has(expected))errors.push(mirror.id+": Surge hub card is missing its approved proxy entry");
+  }else if(!servedHere&&!entry.direct){
     errors.push(mirror.id+": Surge mirror card must be embedded in the player");
   }
 }
+// The whole hub is either proxied or served from this site. A direct frame
+// would name surge.sh in the browser and defeat the proxy on a filtered network.
+const hubDirect=entries.filter(entry=>entry.url&&entry.url.startsWith(HUB_ORIGIN+"/")&&entry.direct);
+if(hubDirect.length)
+  errors.push("Surge hub cards must be proxied or served locally, not framed directly: "+hubDirect.map(entry=>entry.id).join(", "));
 // The retired Worker mirror must not creep back into the page or the catalogue.
 if(/\/mirror\//.test(libraryJs))errors.push("Catalogue still points at a retired Worker /mirror/ route");
 if(/PAGE_MIRRORS|pageMirrorFor|servePageMirror|safePageMirrorPath|pageMirrorHolds/.test(arcadeWorker))
@@ -298,6 +324,8 @@ for(const [label,source,required] of [
   ["Movy data API mirror",arcadeWorker,["https://db.wecollege.net","/movies/movy/vendor-db"]],
   ["Surge game mirror map",surgeMirrors,[MIRROR_ORIGIN,HUB_ORIGIN,"SURGE_MIRRORS","mirrorPageUrl","dropServiceWorker",...SURGE_MIRRORS.map(mirror=>mirror.slug)]],
   ["Surge game mirror builder",mirrorBuilder,[MIRROR_ORIGIN,"surge-mirror","mirrorDocument","<base href=","redirectDocument","location.replace","Surge mirror ready"]],
+  ["Movie mirror map",movieMirrors,[MOVIE_MIRROR_ORIGIN,MOVIE_RELAY_ORIGIN,"MOVIE_MIRRORS",...MOVIE_MIRRORS.map(movie=>movie.slug)]],
+  ["Movie Surge mirror builder",movieBuilder,[MOVIE_MIRROR_ORIGIN,"surge-movies","<iframe","movieRouteUrl","MOVIE_MIRRORS"]],
   ['Mirrored game gate and isolation',arcadeWorker,['serveGateAsset','pathname === "/gate.js"','GATE_TTL_MS','AbortSignal.timeout(5000)','if (html && site.isolation) {','out.set("cross-origin-opener-policy", "same-origin")','out.set("cross-origin-embedder-policy", "require-corp")','if (pathname === site.root) return Response.redirect','crossorigin="anonymous"']],
 ]){
   for(const snippet of required)if(!source.includes(snippet))errors.push(label+": missing "+snippet);
@@ -326,6 +354,8 @@ for(const name of await fs.readdir("games")){
   let source;
   try{source=await fs.readFile(file,"utf8");}catch{continue;}
   if(/onrender\.com/.test(source))errors.push(file+": still points at the retired Render service");
+  if(/<\s*iframe\b[^>]*seuss-arcade-hub\.surge\.sh/i.test(source))
+    errors.push(file+": frames the Surge arcade hub directly");
 }
 // No game may reach the retired relay. Launchers either keep their files on
 // the same site or name one of the pinned mirrors: jsDelivr, EmulatorJS, GitHub

@@ -77,10 +77,11 @@ export const SURGE_MIRRORS = Object.freeze([
     source: "https://m1stermo.github.io/gta2/"
   },
 
-  // The five EmulatorJS/Unity launchers were already published on the Surge
-  // hub. They stay there, and the catalogue names the hub page directly
-  // instead of a Worker mirror. Toby Web and Happy Wheels are live pages that
-  // keep their own documents on the hub and load code from their publishers.
+  // The five EmulatorJS/Unity launchers are also published with this site, so
+  // their cards load the same-origin games/<slug>/index.html copy and the
+  // player never asks the hub for a document. The hub page stays as the
+  // browsable fallback. Toby Web is served the same way, and Happy Wheels is
+  // proxied; its page keeps its own document and loads code from the publisher.
   {
     id: "plants-vs-zombies-ds", slug: "plants-vs-zombies-ds", host: "hub", kind: "page",
     source: HUB_ORIGIN + "/plants-vs-zombies-ds/"

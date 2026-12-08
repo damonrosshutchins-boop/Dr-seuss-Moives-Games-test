@@ -13,7 +13,7 @@ const GATE_HASH = (await readFile(join(root, "gate.js"), "utf8"))
   .match(/PASSWORD_HASH = "([0-9a-f]{64})"/)?.[1];
 assert.ok(GATE_HASH, "the launch browser test needs the gate digest");
 
-const TARGET = "https://seuss-arcade-hub.surge.sh/plants-vs-zombies-ds/index.html";
+const TARGET = "https://seuss-arcade-mirror.surge.sh/karlson/index.html";
 const GAME_PAGE = "<!doctype html><html><head><title>Test game</title></head><body>test game</body></html>";
 const TYPES = {
   ".css": "text/css; charset=utf-8",
@@ -124,7 +124,7 @@ try {
   page.on("pageerror", error => pageErrors.push(String(error.message || error)));
   await page.goto(`${base}/index.html#library`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector(".card", { timeout: 30000 });
-  const card = page.locator(".card", { hasText: "Plants vs. Zombies (DS)" }).first();
+  const card = page.locator(".card", { hasText: "Karlson (Web Port)" }).first();
   await card.scrollIntoViewIfNeeded();
 
   const state = () => page.evaluate(() => ({
@@ -248,6 +248,25 @@ try {
   snapshot = await state();
   assert.equal(snapshot.progress, "hidden");
   assert.match(snapshot.alert, /opened after a slow start/);
+  await close();
+
+  // The Surge hub's EmulatorJS and Unity launchers are published with this
+  // site, so their cards frame ./games/<id>/index.html and never request the
+  // hub. The launcher needs no network to prove the local launch path.
+  const hubRequests = [];
+  page.on("request", request => {
+    try {
+      if (new URL(request.url()).hostname === "seuss-arcade-hub.surge.sh") hubRequests.push(request.url());
+    } catch { /* data: and blob: URLs */ }
+  });
+  const zelda = page.locator(".card", { hasText: "The Legend of Zelda" }).first();
+  await zelda.scrollIntoViewIfNeeded();
+  await zelda.locator(".play").click();
+  await open();
+  await waitStatus(/^Game opened$/);
+  const localFrame = await page.evaluate(() => document.getElementById("frame").getAttribute("src"));
+  assert.match(localFrame, /\/games\/zelda-oot\/index\.html$/);
+  assert.deepEqual(hubRequests, []);
   await close();
   assert.deepEqual(pageErrors, []);
 

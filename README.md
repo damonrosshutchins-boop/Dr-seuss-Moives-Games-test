@@ -89,8 +89,10 @@ run. Some hosts and engines cannot go through the game Worker at all:
 Cloudflare-fronted sites (the Worker may not open sockets to Cloudflare's own
 addresses) and EmulatorJS or Unity pages, whose workers Scramjet does not route.
 Search v3 is not subject to that first limitation because its default relay uses
-a different egress path. Those cards are embedded
-from a fixed Surge page instead, so the player still frames the game itself.
+a different egress path. Those pages need a fixed document instead: the hub's
+EmulatorJS and Unity launchers are published with this site and framed from
+here, while the mirror's pages are embedded from Surge, so the player still
+frames the game itself.
 Pinned third-party runtimes and fonts (jsDelivr, EmulatorJS, Google Fonts)
 still load directly, because several engines will not run from anywhere else.
 A publisher page that refuses both proxying and a stable frame (Wacky Flip) is
@@ -114,9 +116,13 @@ npm run check:mirror
 Each page is the game's own entry document plus one absolute `<base>` that
 points at the pinned directory carrying its build and data; Surge caps a
 project at 450 MB, so the multi-hundred-megabyte builds stay on GitHub Pages
-and arrive with CORS. The five EmulatorJS/Unity launchers, Toby Web and Happy
-Wheels stay on the Surge arcade hub; they keep their own documents and load
-their game code from the publisher or jsDelivr. `npm run check:mirror` fetches
+and arrive with CORS. The EmulatorJS/Unity launchers, Toby Web and Happy
+Wheels also stay on the Surge arcade hub as browsable copies; the catalogue
+plays the five engine launchers and Toby from this site's own `games/` pages
+and Happy Wheels through the proxy, so no card frames the hub. Those local
+launchers run on the arcade's own origin, so their third-party engine code
+executes with the arcade's storage and DOM access rather than in a cross-origin
+frame, as this site's other locally hosted games already do. `npm run check:mirror` fetches
 every mirror page's base and redirect and every hub page's status, so a stale
 publish fails there rather than in the player. Paper Mario's page is
 a one-step redirect because its emulator keeps the publisher's COOP and COEP
@@ -147,11 +153,12 @@ The curated player reaches a game through the path that works for each host:
   player can change language in the game's Options. The mirror is an unofficial
   file host; Cookie Clicker is by Orteil and Playsaurus.
 
-Scramjet carries the Minecraft clients, UwU and every ordinary page in the
-catalogue. EmulatorJS (Plants vs. Zombies DS, Mario Kart 64, Zelda, Centipede),
-Unity (Tomb of the Mask), Toby Web and Happy Wheels are embedded from the
-Surge arcade hub instead. The 11 first-party GitHub Pages builds and GTA 2 are
-embedded from
+Scramjet carries the Minecraft clients, UwU, Happy Wheels and every ordinary
+page in the catalogue. The EmulatorJS and Unity launchers on the Surge arcade
+hub (Plants vs. Zombies DS, Mario Kart 64, Zelda, Centipede and Tomb of the
+Mask) and Toby Web are also published with this site, and their cards load
+those same-origin copies, so no game frame asks the hub for a document. The 11
+first-party GitHub Pages builds and GTA 2 are embedded from
 `seuss-arcade-mirror.surge.sh`, whose pages load their builds from the pinned
 GitHub Pages directories. Every one of these still plays in the player; the
 browser loads the Surge mirror document rather than the publisher's page.
@@ -170,30 +177,65 @@ video files; a cross-origin player frame would not expose that worker, so the
 card opens the page at its published origin instead. The first open is a large
 download.
 
-The Movies tab carries **ShuttleTV**, **Projection Studios** and **Movy**.
-Each card opens the service's own route on the arcade Worker, which fetches the
-page, its scripts, chunks and catalogue calls and rewrites them onto the arcade
-origin. The sites' players and streams remain their own; if a mirror does not
-answer, the card offers the service's own page in a new tab. The site keeps its
-longstanding **Seuss Cinema & Arcade** name; the retired first-party Cinema page
-is not part of this catalogue.
+## Movie hosting (Surge)
+
+The four Movies cards name `https://seuss-movies.surge.sh/`, a small Surge
+site built by `npm run build:movies` into the gitignored `surge-movies/`
+directory and published with:
+
+```bash
+cd surge-movies
+npx surge . seuss-movies.surge.sh
+cd ..
+npm run check:movies
+```
+
+Each page is a full-height frame around its service's route on the arcade
+Worker (`/movies/shuttle/`, `/movies/projection/`, `/movies/movy/` and
+`/movies/youshows/`). The Worker does the real mirroring: it fetches the
+service's page, scripts, styles and catalogue calls and rewrites them onto its
+own origin, and it carries Movy's signed streams and Projection's chat socket.
+The Surge page gives the card a fixed, public document to frame, so the movie
+services are never the player's direct destination.
+
+The Movies tab carries **ShuttleTV**, **Projection Studios**, **Movy** and
+**YouShows**. Each card frames its Surge mirror page, which embeds the
+service's Worker route. The sites' players and streams remain their own; if a
+mirror does not answer, the card offers the service's own page in a new tab.
+The site keeps its longstanding **Seuss Cinema & Arcade** name; the retired
+first-party Cinema page is not part of this catalogue.
+
+These cards are the one catalogue group embedded directly instead of through
+Scramjet. The relay's TCP tunnel cannot reach the Cloudflare-held origins
+behind Projection, the Worker itself, or Movy's front, so a proxied Surge
+document would proxy its inner Worker frame too and fail; Scramjet against the
+publisher page reached ShuttleTV's shell but its Cloudflare-hosted cineflix
+players failed. A direct frame keeps the Worker's rewritten page and its
+same-origin API calls working. `scripts/movie-mirrors.mjs` is the one map the
+builder, the catalogue audit and the published-page check share.
 
 Live services cannot be copied, because their accounts, matchmaking and streams need
 their own backend, so the arcade mirrors games instead: those cards frame a route on
 the arcade's Cloudflare Worker, which fetches the page, its scripts and its API
-calls and rewrites them onto that origin. No live-service card's primary route
-leaves the arcade for a Surge page or a new tab, and a service that sends
-`X-Frame-Options` cannot break out of the player.
+calls and rewrites them onto that origin. No live-service *game* card's primary
+route leaves the arcade for a Surge page or a new tab, and a service that sends
+`X-Frame-Options` cannot break out of the player. The movie cards are the one
+exception: they name the Surge mirror page because their Worker mirrors cannot
+be carried by the relay.
 
-- **Movie mirrors:** `/movies/shuttle/`, `/movies/projection/` and
-  `/movies/movy/` carry the three Movies cards. The Worker also keeps the
-  `/movies/youshows/` route available for direct links outside the library.
+- **Movie mirrors:** `/movies/shuttle/`, `/movies/projection/`,
+  `/movies/movy/` and `/movies/youshows/` are the Worker routes behind the four
+  Movies cards. Each card frames the matching page on
+  `https://seuss-movies.surge.sh/`, which embeds its route; the Surge site is
+  built by `npm run build:movies` and checked by `npm run check:movies`.
 
 - **Games and publishers:** the same Worker carries `/approved-games/2v2/`,
   `/approved-games/needle/`, `/approved-games/dispatch/` and the MCTM legacy
   root. Those pages either need a server rewrite to stay in a frame or load
-  files that refuse cross-origin reads from a Surge origin. Toby Web, Happy
-  Wheels and the EmulatorJS launchers are framed from the Surge arcade hub.
+  files that refuse cross-origin reads from a Surge origin. Happy Wheels plays
+  through the proxy, and Toby Web and the EmulatorJS launchers load this site's
+  own `games/` pages; the hub keeps a browsable copy but no card frames it
+  directly.
 
 - **Fallback:** when a mirror does not answer, the player says so and offers a
   link to the service's own page in a new tab.
@@ -206,8 +248,9 @@ in the player without a relay round trip. Haha Games is gone because
 Cloudflare addresses, so that wrapper could only ever show its own empty
 shell. The player header's fallback link opens the catalogue in its own tab.
 
-Surge hosts the game pages. The pages Scramjet can carry are proxied, and the
-ones it cannot are embedded from the Surge arcade hub or the Surge mirror.
+Surge hosts the game pages. The hub pages Scramjet can carry, including Happy
+Wheels, are proxied; the hub's EmulatorJS and Unity launchers are published
+with this site and loaded from here; the mirror's pages are embedded directly.
 None of the cards navigates the tab. The builder also emits four live-service
 launchers (Toby, 2v2, Find The Needle and MCTM) that the cards no longer use;
 their Worker routes are the live ones.

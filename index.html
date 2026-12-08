@@ -209,10 +209,10 @@ main>header{position:relative;z-index:3}
 const library=window.SEUSS_LIBRARY||[];
 const $=id=>document.getElementById(id);let filter='all',selected=null,launchBusy=false,settingsReturnFocus=null,settingsShellWasInert=false;
 const favorites=new Set(JSON.parse(localStorage.getItem('seussFavorites')||'[]'));
-// The fixed game pages live on the Surge mirror (and the EmulatorJS launchers
-// on the Surge arcade hub). The player frames them directly, so opening a card
-// is an in-player embed whose document is published by the mirror rather than
-// the publisher's own host.
+// The mirror's fixed game pages stay on Surge and the player frames them
+// directly. The hub's EmulatorJS and Unity launchers are published with this
+// site instead, and the rest of the hub is proxied, so no card frames the hub
+// itself.
 const SURGE_MIRROR_HOST='seuss-arcade-mirror.surge.sh',SURGE_HUB_HOST='seuss-arcade-hub.surge.sh',RELAY_HOST='seuss-arcade-relay.damonrosshutchins.workers.dev';
 // A direct page's probe only needs the host's answer. One that accepts the
 // request and never answers should end in the same alert and fallback as a host
@@ -271,7 +271,7 @@ function updatePlayerProgress(label,percent=null){
 window.addEventListener('message',event=>{
   if(event.origin!==location.origin||event.source!==$('frame').contentWindow)return;
   if(!$('viewer')||$('viewer').classList.contains('hidden'))return;
-  if(!selected?.local||!['zelda-oot','run-2','uwu-client','tomb-of-the-mask','snow-rider-3d','btd6','repo-halloween','garten-of-banban','eaglercraft-26-2','peak'].includes(selected.id))return;
+  if(!selected?.local||!['zelda-oot','centipede-arcade','run-2','uwu-client','tomb-of-the-mask','snow-rider-3d','btd6','repo-halloween','garten-of-banban','eaglercraft-26-2','peak'].includes(selected.id))return;
   const data=event.data;
   if(!data||data.type!=='seuss-arcade-progress'||typeof data.stage!=='string')return;
   $('frame').dataset.progressReceived='yes';
@@ -319,7 +319,7 @@ window.addEventListener('message',event=>{
  if(event.origin!==location.origin||event.source!==$('frame').contentWindow)return;
  const data=event.data;
  if(!data||data.type!=='seuss-arcade-direct-game')return;
- if(!selected?.local||selected.id!=='zelda-oot'||data.id!==selected.id)return;
+ if(!selected?.local||!['zelda-oot','centipede-arcade'].includes(selected.id)||data.id!==selected.id)return;
  const target=new URL(selected.url,location.href);
  if(target.origin!==location.origin)return;
  location.assign(target.href);
@@ -519,11 +519,12 @@ async function openItem(x){
       return;
     }
     if(x.direct){
-      // Direct cards bypass Scramjet: Surge game pages, the Worker's movie
-      // mirrors, and publisher builds like Gorilla Tag. The games' hosts sit
-      // behind Cloudflare (whose addresses the relay's TCP sockets may not
-      // reach) or their engines' workers are not routed (EmulatorJS, Unity);
-      // the movie mirrors must stay on the Worker that rewrites them.
+      // Direct cards bypass Scramjet: the Surge mirror's Unity pages, the
+      // Worker's movie mirrors, and publisher builds like Gorilla Tag. Those
+      // hosts sit behind Cloudflare (whose addresses the relay's TCP sockets
+      // may not reach) or load service-worker builds a cross-origin frame
+      // cannot expose; the movie mirrors must stay on the Worker that rewrites
+      // them.
       const target=new URL(x.url,location.href).href;
       // A frame fires load over the browser's own error page, so wait for the
       // probe as well before calling the direct page opened. Relay routes answer
