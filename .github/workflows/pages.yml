@@ -198,6 +198,15 @@ jobs:
           # The movie cards use the HTTP transport; a plain GET answers 405 when
           # the route exists. A 404 here means Pages would ship broken cards.
           check /http 405
+          # With no Origin the request can only be a script, not the player, so
+          # the route must refuse it. An open /http would proxy for anyone.
+          code=$(curl -sS -o /dev/null -m 20 -w '%{http_code}' -X POST "$BASE/http" \
+            -H 'x-seuss-target: https://www.movy.sx/' -H 'x-seuss-method: GET' -H 'x-seuss-headers: W10' || echo 000)
+          echo "/http without Origin -> $code (expected 403)"
+          if [ "$code" != "403" ]; then
+            echo "::error::/http answered $code without an Origin and would proxy for anyone. Deploy the current cloudflare/arcade."
+            exit 1
+          fi
           # The BeamNG card streams its boot index and pack ranges through this
           # route; a 404 or a full-body response means the live relay is stale
           # or the bounded range path is missing. Fail before Pages publishes.

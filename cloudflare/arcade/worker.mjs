@@ -2885,6 +2885,17 @@ export default {
     // fetched here instead. The origin gate is the same one every other browser
     // route uses, and every answer is CORS-enabled for that origin.
     if (pathname === HTTP_TRANSPORT_PATH) {
+      // The player is the only client, and a browser fetch or WebSocket always
+      // sends Origin. A POST or socket without one can only come from a script
+      // that found the URL, so refuse it: this route must never act as an open
+      // fetch proxy. A plain GET stays a 405 method probe for the live check.
+      if ((request.method === "POST" || request.headers.get("Upgrade")) &&
+          !request.headers.get("Origin")) {
+        return new Response("The HTTP transport needs an arcade origin\n", {
+          status: 403,
+          headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }
+        });
+      }
       const denied = denyOrigin(request, env);
       if (denied) return denied;
       if (request.method === "OPTIONS") return httpTransportPreflight(request);

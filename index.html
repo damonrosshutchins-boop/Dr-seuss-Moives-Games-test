@@ -485,6 +485,14 @@ async function openItem(x){
   }
   if(!(await portalTransition(x)))return;
   const session=++playerSession;
+  const showOpenError=message=>{
+    $('viewerStatus').textContent='Unable to load game';
+    updatePlayerProgress('Unable to load game');
+    const alert=$('viewerAlert');
+    alert.replaceChildren(message);
+    showFallbackLink(alert,x);
+    alert.classList.remove('hidden');
+  };
   selected=x;
   const isMovie=x.kind==='movie';
   const directLabel=isMovie?'Opening movie mirror…':'Loading publisher page…';
@@ -704,11 +712,7 @@ async function openItem(x){
             reportLoaded();
         }catch(error){
           if(session!==playerSession)return;
-          $('viewerStatus').textContent='Unable to load game';
-          const alert=$('viewerAlert');
-          alert.replaceChildren(error.message||String(error));
-          showFallbackLink(alert,x);
-          alert.classList.remove('hidden');
+          showOpenError(error.message||String(error));
         }
         return;
       }
@@ -724,12 +728,7 @@ async function openItem(x){
       $('viewerStatus').textContent='Still loading · this can take a minute';
   }catch(err){
     if(session!==playerSession)return;
-    $('viewerStatus').textContent='Unable to load game';
-    updatePlayerProgress('Unable to load game');
-    const alert=$('viewerAlert');
-    alert.replaceChildren(err.message||String(err));
-    showFallbackLink(alert,x);
-    alert.classList.remove('hidden');
+    showOpenError(err.message||String(err));
   }
 }
 $('closeViewer').onclick=closePlayer;
