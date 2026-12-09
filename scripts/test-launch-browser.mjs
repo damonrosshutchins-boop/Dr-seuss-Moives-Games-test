@@ -263,9 +263,24 @@ try {
   await zelda.scrollIntoViewIfNeeded();
   await zelda.locator(".play").click();
   await open();
-  await waitStatus(/^Game opened$/);
+  // The Zelda launcher starts the emulator on its own and reports progress, so
+  // the shell keeps its loading banner. The routing claim is the frame's src.
+  await page.waitForFunction(
+    () => /\/games\/zelda-oot\/index\.html$/.test(document.getElementById("frame").getAttribute("src") || ""),
+    null,
+    { timeout: 10000 }
+  );
   const localFrame = await page.evaluate(() => document.getElementById("frame").getAttribute("src"));
   assert.match(localFrame, /\/games\/zelda-oot\/index\.html$/);
+  // The launcher starts by itself and messages the shell. Every remote request
+  // is blocked here, so its first message is either a check or the failure.
+  await page.waitForFunction(
+    () => /^(Checking the emulator|Downloading the game file|Could not start the game|Game opened)/.test(
+      document.getElementById("viewerStatus").textContent
+    ),
+    null,
+    { timeout: 15000 }
+  );
   assert.deepEqual(hubRequests, []);
   await close();
   assert.deepEqual(pageErrors, []);

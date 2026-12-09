@@ -5,150 +5,286 @@
 :root{color-scheme:dark}*{box-sizing:border-box}
 html,body{margin:0;min-height:100%;background:#090f14;color:#f2fff9;font:15px system-ui,sans-serif}
 body{min-height:100dvh}
-#setup{max-width:660px;margin:clamp(15px,6vh,60px) auto;padding:24px;border-radius:13px;border:1px solid #567b69;background:#172b23}
-h1{font-size:clamp(22px,3vw,30px);margin:0 0 12px}p{line-height:1.5;color:#c7e3d0}
-label{display:block;margin-top:14px}select,button{font:inherit;color:white;border-radius:8px;border:1px solid #8cbea1;background:#295643;padding:10px 13px}
-button{cursor:pointer}button:disabled{opacity:.55;cursor:wait}
-#status{margin-top:13px;white-space:pre-wrap;color:#cfeddf}
-#playerView{display:none;position:fixed;inset:0;background:#000;overflow:hidden}
-#gameHolder{position:absolute;inset:0;display:block;width:100%;height:100%}
+#gameHolder{position:fixed;inset:0;background:#000}
 #game{width:100%;height:100%;display:block}
+#boot{position:fixed;inset:0;z-index:5;display:grid;place-items:center;padding:24px;
+  background:radial-gradient(80% 60% at 50% 0%,#1d3a2c,#090f14 70%)}
+#boot[hidden]{display:none}
+#boot .panel{width:min(560px,100%);padding:26px 24px;border-radius:13px;border:1px solid #567b69;background:#172b23}
+#boot h1{margin:0 0 10px;font-size:clamp(20px,3vw,27px);line-height:1.15}
+#boot p{margin:0;line-height:1.5;color:#c7e3d0}
+#status{margin-top:12px!important;color:#f2fff9!important;white-space:pre-wrap}
+.track{margin-top:12px;height:8px;border-radius:99px;background:#0e1e17;overflow:hidden}
+#bar{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#4cb07a,#8fe0b4);transition:width .2s}
+#bar.indeterminate{width:35%;animation:slide 1.2s ease-in-out infinite}
+@keyframes slide{0%{margin-left:-35%}100%{margin-left:100%}}
+.hint{margin-top:10px!important;font-size:13px;color:#96bfa9!important}
+#actions{display:none;flex-wrap:wrap;gap:8px;margin-top:16px}
+#actions.show{display:flex}
+button{font:inherit;color:#08130e;border-radius:8px;border:1px solid #8cbea1;background:#9fe0bd;padding:9px 13px;cursor:pointer}
+button.secondary{background:#295643;color:#f2fff9}
+button:disabled{opacity:.55;cursor:progress}
 #topControls{position:fixed;right:10px;top:9px;z-index:999999;display:none;align-items:center;gap:8px;max-width:95vw}
-#topControls button{font-size:12px;padding:7px 10px;background:#1d3445e8;border-color:#7b9cb0}
-#loadingNote{position:fixed;bottom:8px;left:8px;z-index:999998;max-width:min(650px,80vw);padding:7px 10px;border-radius:6px;background:#0e1c29dc;color:#f2fff9;font-size:12px;pointer-events:none}
-#loadingNote:empty{display:none}
+#topControls.show{display:flex}
+#topControls button{font-size:12px;padding:7px 10px;background:#1d3445e8;border-color:#7b9cb0;color:#f2fff9}
+#startingNote{position:fixed;left:50%;top:58px;transform:translateX(-50%);z-index:999998;width:max-content;max-width:min(560px,92vw);
+  padding:9px 14px;border-radius:10px;border:1px solid #3d6b55;background:#0b1a14e8;color:#dff5e8;
+  font-size:12.5px;line-height:1.45;text-align:center;opacity:0;transition:opacity .4s;pointer-events:none}
+#startingNote.show{opacity:1}
 </style></head><body>
-<section id="setup">
-<h1>The Legend of Zelda: Ocarina of Time</h1>
-<p>Runs inside Seuss Arcade using EmulatorJS. The game file and emulator are delivered from this Surge mirror and pinned jsDelivr files.</p>
-<label for="core">Emulator core</label>
-<select id="core"><option value="parallel_n64">Parallel N64 (compatibility)</option><option value="mupen64plus_next">Mupen64Plus Next</option></select>
-<label><input id="legacy" type="checkbox"> Use legacy WebGL 1 (try if video is black)</label>
-<p>If the game has sound but a black screen, try the alternate emulator or use <strong>Open directly in this tab</strong> to avoid the nested arcade frame.</p>
-<button id="start" type="button">Start Zelda</button>
-<button id="directSetup" type="button">Open directly in this tab</button>
-<div id="status" role="status" aria-live="polite">Ready.</div>
-</section>
-<div id="playerView"><main id="gameHolder"><div id="game"></div></main></div>
-<div id="topControls">
- <button id="directGame" type="button">Open directly</button>
- <button id="restart" type="button">Restart with other core</button>
+<div id="gameHolder"><div id="game"></div></div>
+<div id="boot">
+ <div class="panel">
+  <h1>The Legend of Zelda: Ocarina of Time</h1>
+  <p>Nintendo 64 emulation by EmulatorJS. The game starts on its own.</p>
+  <p id="status" role="status" aria-live="polite">Starting…</p>
+  <div class="track" role="progressbar" aria-label="Game loading" aria-valuemin="0" aria-valuemax="100"><div id="bar" class="indeterminate"></div></div>
+  <p class="hint" id="hint">The first launch downloads the 32 MB game file. Later launches use the saved copy.</p>
+  <div id="actions">
+   <button id="retry" type="button">Try again</button>
+   <button id="otherCore" type="button" class="secondary">Use the other emulator</button>
+   <button id="directSetup" type="button" class="secondary" hidden>Open directly in this tab</button>
+  </div>
+ </div>
 </div>
-<div id="loadingNote" role="status" aria-live="polite"></div>
+<div id="topControls">
+ <button id="directGame" type="button" hidden>Open directly</button>
+ <button id="restart" type="button">Change emulator</button>
+</div>
+<p id="startingNote" role="status" aria-live="polite">Starting the Nintendo 64… If the picture stays black, use Change emulator.</p>
 <script>
 "use strict";
+// Two pinned parts, because jsDelivr refuses a single file above 20 MB. GitHub
+// raw serves the same parts with ranges and CORS as the backup source.
 const ROOT="https://cdn.jsdelivr.net/gh/bubbls/ugss@ffa46738ce21236742f4a44db08d87160fed6c7d/ocarinaoftime/";
+const RAW="https://raw.githubusercontent.com/bubbls/ugss/ffa46738ce21236742f4a44db08d87160fed6c7d/ocarinaoftime/";
+const FILE="Legend%20of%20Zelda%2C%20The%20-%20Ocarina%20of%20Time%20(USA).n64.part";
 const RUNTIME="https://cdn.emulatorjs.org/4.2.3/data/";
-const GAME=ROOT+"Legend%20of%20Zelda%2C%20The%20-%20Ocarina%20of%20Time%20(USA).n64";
-const PARTS=ROOT+"Legend%20of%20Zelda%2C%20The%20-%20Ocarina%20of%20Time%20(USA).n64.part";
-const playerView=document.getElementById("playerView");
-const setup=document.getElementById("setup");
-const start=document.getElementById("start");
+// The third choice is the old page's "legacy WebGL 1" recovery for a black
+// picture. One button cycles them, so the player needs no settings screen.
+const CORES=[
+ {key:"parallel_n64",label:"Parallel N64",legacy:false},
+ {key:"mupen64plus_next",label:"Mupen64Plus Next",legacy:false},
+ {key:"parallel_n64",label:"Parallel N64 (legacy WebGL)",legacy:true}
+];
+// The cache name carries the pinned commit, so a new ROM commit cannot be
+// served stale bytes from an old entry. ROM_SIZE is the two parts together.
+const CACHE="seuss-zelda-rom-ffa46738";
+const ROM_SIZE=33554432;
+
+const boot=document.getElementById("boot");
 const statusNode=document.getElementById("status");
-const note=document.getElementById("loadingNote");
-let started=false;
+const bar=document.getElementById("bar");
+const hint=document.getElementById("hint");
+const actions=document.getElementById("actions");
+const topControls=document.getElementById("topControls");
+const directSetup=document.getElementById("directSetup");
+const directGame=document.getElementById("directGame");
+const note=document.getElementById("startingNote");
+const framed=window.parent!==window;
+const params=new URLSearchParams(location.search);
+let coreIndex=CORES.findIndex(item=>item.key===params.get("core")&&item.legacy===(params.get("legacy")==="1"));
+if(coreIndex<0)coreIndex=0;
+const core=CORES[coreIndex];
+let started=false,running=false,runTimer=0;
+
+directSetup.hidden=!framed;
+directGame.hidden=!framed;
+hint.textContent+=" Emulator: "+core.label+".";
+
 function report(stage,percent=null){
  statusNode.textContent=stage;
- note.textContent=stage;
- if(window.parent!==window){
+ const track=bar.parentElement;
+ if(typeof percent==="number"&&Number.isFinite(percent)){
+  const value=Math.max(0,Math.min(100,Math.round(percent)));
+  bar.classList.remove("indeterminate");
+  bar.style.width=value+"%";
+  track.setAttribute("aria-valuenow",String(value));
+ }else{
+  bar.classList.add("indeterminate");
+  bar.style.width="";
+  track.removeAttribute("aria-valuenow");
+ }
+ if(framed){
   try{window.parent.postMessage({type:"seuss-arcade-progress",stage,percent},location.origin);}catch(error){console.warn("Status event:",error);}
  }
 }
 function directLaunch(){
- if(window.parent!==window){
-  // Parent verifies same-origin source and selected game before navigating.
-  window.parent.postMessage({type:"seuss-arcade-direct-game",id:"zelda-oot"},location.origin);
- }else{
-  // Already top-level: stay at the game page and reset its rendering context.
-  location.reload();
- }
+ // Parent checks the source and the selected game before it navigates. Both
+ // buttons are hidden when this page is already the top-level document.
+ window.parent.postMessage({type:"seuss-arcade-direct-game",id:"zelda-oot"},location.origin);
 }
-document.getElementById("directSetup").addEventListener("click",directLaunch);
-document.getElementById("directGame").addEventListener("click",directLaunch);
-document.getElementById("restart").addEventListener("click",()=>location.reload());
+directSetup.addEventListener("click",directLaunch);
+directGame.addEventListener("click",directLaunch);
+// A reload is the clean retry: the game file is saved, so it costs no download,
+// and EmulatorJS is never initialised twice on one page.
+document.getElementById("retry").addEventListener("click",()=>location.reload());
+document.getElementById("otherCore").addEventListener("click",()=>switchCore());
+document.getElementById("restart").addEventListener("click",()=>switchCore());
+document.getElementById("restart").title="Current emulator: "+core.label+". Click to change it.";
+
+// A reload is the clean way to change core: EmulatorJS keeps one runtime per
+// page, and the query parameters make the next load start with the new choice.
+function switchCore(){
+ const next=CORES[(coreIndex+1)%CORES.length];
+ const url=new URL(location.href);
+ url.searchParams.set("core",next.key);
+ if(next.legacy)url.searchParams.set("legacy","1");
+ else url.searchParams.delete("legacy");
+ location.assign(url.href);
+}
+
 function failed(error){
- report("Launch failed: "+(error?.message||String(error)));
+ running=false;
+ clearTimeout(runTimer);
+ note.classList.remove("show");
+ topControls.classList.remove("show");
+ boot.hidden=false;
+ actions.classList.add("show");
+ hint.textContent="The game could not start. Try again, or use the other emulator.";
+ report("Could not start the game: "+(error?.message||String(error)));
  console.error("Zelda launch failed",error);
- setup.style.display="block";
- playerView.style.display="none";
- document.getElementById("topControls").style.display="none";
- start.disabled=false;
- started=false;
 }
-function request(url,method="HEAD",ms=45000){
- // no-store: a cached failed HEAD probe would otherwise block every retry until
- // the browser's cache expires, which reads as "Failed to fetch" on Start Zelda.
- return fetch(url,{method,mode:"cors",cache:"no-store",signal:AbortSignal.timeout(ms)});
+// The shell (index.html) treats a "running" stage as "Game ready", so the
+// 100% message waits until the core has had time to draw its first frames.
+function markRunning(){
+ if(running)return;
+ running=true;
+ boot.hidden=true;
+ topControls.classList.add("show");
+ note.classList.add("show");
+ report("Starting the Nintendo 64…",92);
+ // The core often shows a black screen for some seconds before the N64 logo.
+ // 12 s covers that window before the shell is told the game is ready, and the
+ // caption stays 8 s more so the recovery hint is still there if it stays black.
+ runTimer=setTimeout(()=>{
+  report("Zelda is running.",100);
+  runTimer=setTimeout(()=>note.classList.remove("show"),8000);
+ },12000);
 }
+// Any input means the player sees the game, so the hint can go early.
+for(const type of ["pointerdown","keydown"])window.addEventListener(type,()=>note.classList.remove("show"),{passive:true});
 window.addEventListener("error",event=>{
  if(started&&event.message)report("Emulator script error: "+event.message);
 });
 window.addEventListener("unhandledrejection",event=>{
  if(started)report("Emulator error: "+(event.reason?.message||String(event.reason)));
 });
-async function launch(){
- if(started)return;
- started=true;start.disabled=true;
- report("Checking the approved game file and EmulatorJS…");
+
+function romRequest(){return new Request(new URL("./rom.n64",location.href).href);}
+async function cachedRom(){
  try{
-  const runtime=RUNTIME;
-  const loader=await request(runtime+"loader.js");
-  if(!loader.ok)throw Error("EmulatorJS runtime unavailable (HTTP "+loader.status+")");
-  let gameUrl=GAME;
-  let gameCheck=await request(GAME);
-  if(!gameCheck.ok){
-   const pieces=[];
-   report("Loading two approved Ocarina of Time parts…",0);
-   for(let i=1;i<=2;i++){
-    const response=await request(PARTS+i,"GET",120000);
-    if(!response.ok)throw Error("Approved game part "+i+" unavailable (HTTP "+response.status+")");
-    pieces.push(await response.arrayBuffer());
-    report("Downloading Ocarina of Time: part "+i+" of 2",i*50);
-   }
-   gameUrl=new File(pieces,"ocarina-of-time.n64",{type:"application/octet-stream"});
-  }
-  const wantLegacy=document.getElementById("legacy").checked;
-  if(wantLegacy&&!document.createElement("canvas").getContext("webgl"))
-   throw Error("WebGL 1 is unavailable in this browser. Uncheck legacy graphics or enable hardware acceleration.");
-  if(!document.createElement("canvas").getContext("webgl")&&!document.createElement("canvas").getContext("webgl2"))
-   throw Error("WebGL is not available. Check your browser graphics settings.");
+  const cache=await caches.open(CACHE);
+  const hit=await cache.match(romRequest());
+  if(!hit)return null;
+  const buffer=await hit.arrayBuffer();
+  if(buffer.byteLength<ROM_SIZE)return null;
+  return new File([buffer],"ocarina-of-time.n64",{type:"application/octet-stream"});
+ }catch(error){return null;}
+}
+async function saveRom(file){
+ try{
+  const cache=await caches.open(CACHE);
+  await cache.put(romRequest(),new Response(file,{headers:{"Content-Type":"application/octet-stream"}}));
+ }catch(error){
+  // Private mode or a full disk: the game still runs from memory.
+  console.warn("Game file was not saved for the next launch.",error);
+ }
+}
+// One percentage across the whole game file, scaled into the download phase.
+// Only a source that fails mid-part restarts the count, which is honest.
+let lastPercent=-1;
+function reportDownload(bytesSoFar){
+ const percent=Math.min(80,Math.round(80*bytesSoFar/ROM_SIZE));
+ if(percent===lastPercent)return;
+ lastPercent=percent;
+ report("Downloading the game file: "+percent+"%",percent);
+}
+async function fetchPart(url,doneBefore){
+ const response=await fetch(url,{mode:"cors",cache:"default",signal:AbortSignal.timeout(240000)});
+ if(!response.ok)throw Error("HTTP "+response.status);
+ if(!response.body)return new Uint8Array(await response.arrayBuffer());
+ const reader=response.body.getReader();
+ const chunks=[];let received=0;
+ for(;;){
+  const {done,value}=await reader.read();
+  if(done)break;
+  chunks.push(value);received+=value.length;
+  reportDownload(doneBefore+received);
+ }
+ const bytes=new Uint8Array(received);
+ let at=0;
+ for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.length;}
+ return bytes;
+}
+async function downloadPart(index,doneBefore){
+ const name="part "+index+" of 2";
+ let lastError;
+ for(const base of [ROOT,RAW]){
+  try{return await fetchPart(base+FILE+index,doneBefore);}
+  catch(error){lastError=error;console.warn("Zelda "+name+" failed from "+base,error);}
+ }
+ throw Error("Game "+name+" could not be downloaded ("+(lastError?.message||"network error")+").");
+}
+async function gameFile(){
+ const saved=await cachedRom();
+ if(saved){report("Using the saved game file…",30);return saved;}
+ reportDownload(0);
+ const first=await downloadPart(1,0);
+ const second=await downloadPart(2,first.length);
+ const file=new File([first,second],"ocarina-of-time.n64",{type:"application/octet-stream"});
+ if(file.size<ROM_SIZE)throw Error("The game file is incomplete ("+file.size+" of "+ROM_SIZE+" bytes).");
+ await saveRom(file);
+ return file;
+}
+function checkGraphics(){
+ if(!document.createElement("canvas").getContext("webgl")&&!document.createElement("canvas").getContext("webgl2"))
+  throw Error("WebGL is not available. Check the browser's graphics settings or hardware acceleration.");
+}
+
+async function launch(){
+ if(started||running)return;
+ started=true;
+ try{
+  checkGraphics();
+  report("Checking the emulator…",5);
+  const loader=await fetch(RUNTIME+"loader.js",{method:"HEAD",cache:"no-store",signal:AbortSignal.timeout(30000)});
+  if(!loader.ok)throw Error("The emulator is unavailable (HTTP "+loader.status+").");
+  const file=await gameFile();
+  report("Starting the emulator…",85);
   window.EJS_player="#game";
-  window.EJS_core=document.getElementById("core").value;
+  window.EJS_core=core.key;
   window.EJS_gameName="The Legend of Zelda: Ocarina of Time";
-  window.EJS_gameUrl=gameUrl;
-  window.EJS_pathtodata=runtime;
+  window.EJS_gameUrl=file;
+  window.EJS_pathtodata=RUNTIME;
   window.EJS_startOnLoaded=true;
   window.EJS_threads=false;
-  window.EJS_forceLegacyCores=wantLegacy;
+  window.EJS_forceLegacyCores=core.legacy;
   window.EJS_disableLocalStorage=true;
   window.EJS_color="#4cb07a";
-  window.EJS_ready=()=>report("Emulator ready · downloading graphics core…");
+  window.EJS_ready=()=>report("Emulator ready · loading the Nintendo 64 core…",90);
   window.EJS_onGameStart=()=>{
-   report("Zelda core started. Checking video display…",100);
-   // Do not alter the framebuffer or override EmulatorJS's internal canvas.
-   setTimeout(()=>{
-    const canvas=document.querySelector("#game canvas.ejs_canvas");
-    if(!canvas){
-     report("The emulator started without a visible canvas. Try Open directly, or restart with the alternate core.");
-     return;
-    }
-    const bounds=canvas.getBoundingClientRect();
-    if(bounds.width<2||bounds.height<2){
-     report("Canvas is hidden ("+Math.round(bounds.width)+"×"+Math.round(bounds.height)+"). Try Open directly.");
-     return;
-    }
-    report("Zelda emulator is running. If the picture is black, restart with the alternate core.",100);
-   },6000);
+   clearTimeout(watchdog);
+   markRunning();
   };
-  setup.style.display="none";
-  playerView.style.display="block";
-  document.getElementById("topControls").style.display="flex";
-  report("Starting the emulator and game…");
+  // The core reports its start through EmulatorJS. If a broken core never calls
+  // back, the panel must say so instead of showing "Starting…" forever.
+  const watchdog=setTimeout(()=>{
+   if(running)return;
+   // Some builds draw the canvas without calling the start callback. A visible
+   // canvas means the game is up, so uncover it instead of reporting a failure.
+   if(document.querySelector("#game canvas")){markRunning();return;}
+   failed(Error("The emulator did not start in time. Use the other emulator."));
+  },90000);
   const script=document.createElement("script");
-  script.src=runtime+"loader.js";
-  script.onerror=()=>failed(Error("EmulatorJS loader could not be executed."));
+  script.src=RUNTIME+"loader.js";
+  script.onerror=()=>{clearTimeout(watchdog);failed(Error("The emulator script could not be loaded."));};
   document.body.appendChild(script);
  }catch(error){failed(error);}
 }
-start.addEventListener("click",launch);
+
+// The arcade's password gate hides the page until it is accepted, so the
+// download waits for the unlock instead of running behind the lock screen.
+const whenUnlocked=window.SeussGate?.whenUnlocked||(callback=>callback());
+whenUnlocked(()=>{void launch();});
 </script></body></html>
