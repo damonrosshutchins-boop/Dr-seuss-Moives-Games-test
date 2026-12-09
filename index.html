@@ -682,14 +682,36 @@ async function openItem(x){
       );
       return;
     }
-    const {openProxied,frameIsLoaded}=await import('./proxy-client.js?v=__PROXY_CLIENT_VERSION__');
+    const {openProxied,frameIsLoaded,frameState}=await import('./proxy-client.js?v=__PROXY_CLIENT_VERSION__');
     if(session!==playerSession)return;
     const reportLoaded=()=>finishPlayerLoading(session,x.loadedStatus||'Game opened');
+    let leftRetry=false;
     frame.addEventListener('load',async()=>{
       if(session!==playerSession)return;
       // Ignore the initial empty iframe, if the proxy worker fires a load
       // before navigation. A real loaded page can dismiss the shell banner.
       if(!frame.getAttribute('src')||frame.getAttribute('src')==='about:blank')return;
+      // A game can send itself to its own address (a room link) from inside the
+      // frame. That leaves the proxy and the browser shows its error page. Put
+      // the game back through the proxy once instead of keeping a dead frame.
+      if(await frameState(frame)==='left'){
+        if(leftRetry)return;
+        leftRetry=true;
+        $('viewerStatus').textContent='Reopening through the proxy…';
+        updatePlayerProgress('Reopening through the proxy…');
+        try{
+          if(await openProxied(frame,x.url,stage=>{if(session===playerSession)$('viewerStatus').textContent=stage},x.relay,x.http))
+            reportLoaded();
+        }catch(error){
+          if(session!==playerSession)return;
+          $('viewerStatus').textContent='Unable to load game';
+          const alert=$('viewerAlert');
+          alert.replaceChildren(error.message||String(error));
+          showFallbackLink(alert,x);
+          alert.classList.remove('hidden');
+        }
+        return;
+      }
       // A load event only means a document answered. Check that the document is
       // the destination before the player calls the item opened.
       if(await frameIsLoaded(frame))reportLoaded();

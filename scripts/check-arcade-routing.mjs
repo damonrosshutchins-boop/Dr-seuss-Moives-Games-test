@@ -79,25 +79,27 @@ const entries=rows.map(line=>({
   section:line.match(/section:'([^']+)'/)?.[1],
   local:line.includes("local:true"),
   direct:line.includes("direct:true"),
+  http:line.includes("http:true"),
   newTab:line.includes("newTab:true"),
   isolated:line.includes("needsIsolation:true"),
   external:line.includes("external:true")
 }));
-// The Movies tab is the four Surge mirror pages. Each Surge document frames
-// the service's arcade Worker route, so the card is embedded directly: the
-// relay cannot reach these Cloudflare-held origins, and proxying the Surge
-// document would proxy its inner mirror frame too. Keeping the assertion here
-// catches a card disappearing, drifting back to the relay, or losing its
-// service fallback even when the generic catalogue checks still pass.
+// The Movies tab loads each publisher page through Scramjet on the Worker's
+// HTTP transport. The Wisp TCP tunnel cannot reach these Cloudflare-held hosts,
+// so that route is what makes the card work; the Surge copy remains a
+// standalone mirror and must never come back as the card's destination.
 for(const movie of MOVIE_MIRRORS){
   const entry=entries.find(candidate=>candidate.id===movie.id);
   if(!entry)errors.push("Movie card is missing: "+movie.id);
-  else if(entry.url!==MOVIE_MIRROR_ORIGIN+"/"+movie.slug+"/")
-    errors.push(movie.id+": movie card must use its Surge mirror page");
-  else if(!entry.direct)errors.push(movie.id+": movie card must be embedded in the player");
+  else if(entry.url!==movie.origin)
+    errors.push(movie.id+": movie card must load its own page through the Worker HTTP transport");
+  else if(entry.direct)errors.push(movie.id+": movie card must not frame the Surge mirror");
+  else if(!entry.http)errors.push(movie.id+": movie card must name the Worker HTTP transport");
   else if(entry.openInTab!==movie.origin)
     errors.push(movie.id+": movie fallback tab must stay on the service's own page");
 }
+if(libraryJs.includes(MOVIE_MIRROR_ORIGIN))
+  errors.push("Catalogue still frames the Surge movie mirror");
 const gorilla=entries.find(entry=>entry.id==="gorilla-tag-web");
 if(!gorilla)errors.push("Gorilla Tag card is missing");
 else{
@@ -312,6 +314,11 @@ for(const [label,source,required] of [
   ["Tab disguise on the search page",searchPage,["src=\"./cloak.js\"","src=\"./blob-cloak.js\"","id=\"blobPillFrame\""]],
   ["Scramjet restricted Wisp client",client,["controller.createFrame(iframe)","frame.go(target.href)","wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/","Only approved games and movie destinations","browserLikeTransport","proxy-headers.js","politeTransport","proxy-politeness.js"]],
   ["Cloudflare relay policy",arcadeWorker,["isPrivateHost","connect({ hostname: host, port })","function denyOrigin","ALLOW_PRIVATE_IPS","const SELF_ORIGIN"]],
+  // The movie cards depend on this route: it is the only path from the player
+  // to a Cloudflare-held movie host, and its cookies and framing are what make
+  // the proxied page work.
+  ["Worker HTTP transport",arcadeWorker,["HTTP_TRANSPORT_PATH = \"/http\"","pathname === HTTP_TRANSPORT_PATH","handleHttpTransport","handleHttpTransportSocket","x-seuss-target","x-seuss-set-cookie","x-seuss-redirect","transportReferer","HTTP_TRANSPORT_TIMEOUT_MS"]],
+  ["Worker HTTP transport client",client,["const HTTP_RELAY","class WorkerHttpTransport","x-seuss-target","x-seuss-headers","x-seuss-set-cookie","x-seuss-redirect","HTTP_RELAY.replace(/^http/, \"ws\")","politeTransport(WorkerHttpTransport)"]],
   // The search client navigates through a frame handle it owns, and a lost route
   // must be probed and repaired before the reader sees a static-host 404.
   ["Seuss Search v3 client",searchClient,["wss://wisp.freewisp.org/","DualTransport",".go(target.href)","html.duckduckgo.com/html/?q=","mojeek.com/search","Only http and https pages","browserLikeTransport","politeTransport","proxy-fallback.js?v=5","probeRouting","setupMessagePort","recoverFrame","normalizedRelay","SCRAMJET_PARAMS","frameDestination","destinationFromRoute","frameReadiness","isTransientFailure","watch?v=","readEngine","transportStatus"]],
@@ -640,7 +647,7 @@ if(errors.length){
   for(const error of errors)console.error("ROUTING CHECK FAILED:",error);
   process.exitCode=1;
 }else{
-  console.log("Routing audit passed: "+entries.length+" entries ("+localCount+" local, "+remoteCount+" proxied (CORS-enabled hosts direct, others via Wisp), "+directCount+" direct framed pages, "+newTabCount+" full-tab pages, "+externalCount+" links out; "+isolatedCount+" of these open top-level for isolation).");
+  console.log("Routing audit passed: "+entries.length+" entries ("+localCount+" local, "+remoteCount+" proxied (CORS-enabled hosts direct, games via Wisp, movies via the Worker HTTP transport), "+directCount+" direct framed pages, "+newTabCount+" full-tab pages, "+externalCount+" links out; "+isolatedCount+" of these open top-level for isolation).");
   console.log(`Remote pages use Scramjet; CORS-enabled hosts such as pinned CDNs and the Surge hub are fetched directly, with the relay as fallback, and the fixed EmulatorJS or Unity pages are served from this site under games/. Gorilla Tag frames its publisher's complete build. No Render host remains.`);
   if(directCount)console.log(directCount+" entries are embedded directly; the catalogue labels any remaining publisher frame.");
   if(newTabCount)console.log(newTabCount+" entries open in a full tab, where isolation and engine requirements can work outside the player sandbox.");

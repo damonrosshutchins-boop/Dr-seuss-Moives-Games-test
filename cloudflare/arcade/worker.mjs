@@ -1,9 +1,11 @@
 // Seuss Arcade relay for Cloudflare Workers.
 //
 // Serves the pinned, path-restricted game asset routes that used to run on
-// Render, and speaks Wisp v1 on /wisp/ for the Scramjet/libcurl player. Every
-// game file is fetched from one fixed upstream (or an ordered list of fixed
-// mirrors); a visitor can never choose a host, URL or redirect target.
+// Render, speaks Wisp v1 on /wisp/ for the Scramjet/libcurl player, and carries
+// Scramjet's HTTP transport on /http for destinations that a Wisp TCP tunnel
+// cannot reach. Every game file is fetched from one fixed upstream (or an
+// ordered list of fixed mirrors); a visitor can never choose a host, URL or
+// redirect target.
 //
 // Deploy:  npx wrangler deploy      (from this folder)
 import { connect } from "cloudflare:sockets";
@@ -2585,6 +2587,269 @@ async function serveGateAsset(request) {
   });
 }
 
+/* ------------------------------------------------------ HTTP transport --- */
+
+// Scramjet normally reaches a destination through a Wisp TCP tunnel. Cloudflare
+// will not open those sockets to Cloudflare-held sites, which includes all four
+// movie services, so the player cannot load them that way. This route carries
+// the same request and response over ordinary fetch(): the player posts the
+// destination URL, the method and the destination's own headers here, and the
+// Worker streams the answer back. Browsers hide Cookie and Set-Cookie on
+// fetch(), so both travel in encoded side headers; Scramjet's cookie jar adds
+// the request cookie and stores the answer's cookies itself.
+const HTTP_TRANSPORT_PATH = "/http";
+// A progressive video response can stay open for a whole film; a short timeout
+// would cut it in the middle. Metadata requests still fail on their own long
+// before this. HLS segments are short and never approach the ceiling.
+const HTTP_TRANSPORT_TIMEOUT_MS = 3600000;
+const HTTP_TRANSPORT_REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const HTTP_TRANSPORT_HEADERS = new Set([
+  "host", "connection", "content-length", "accept-encoding", "upgrade",
+  "keep-alive", "te", "trailer", "transfer-encoding", "proxy-connection",
+  "cf-connecting-ip", "cf-ipcountry", "cf-ray", "cdn-loop",
+  "x-forwarded-for", "x-forwarded-proto", "x-real-ip"
+]);
+// Body metadata only. content-length and content-encoding are left out because
+// the runtime decompresses the upstream body before it reaches us.
+const HTTP_TRANSPORT_COPY = [
+  "content-type", "etag", "last-modified", "cache-control", "content-range",
+  "accept-ranges", "content-disposition", "content-language", "expires"
+];
+
+function decodeTransportJson(value) {
+  if (!value) return null;
+  try {
+    const standard = value.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = standard + "===".slice(0, (4 - standard.length % 4) % 4);
+    return JSON.parse(atob(padded));
+  } catch {
+    return null;
+  }
+}
+
+function encodeTransportJson(value) {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function normalizedHostname(hostname) {
+  const lower = String(hostname || "").toLowerCase().replace(/\.$/, "");
+  return lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
+}
+
+// Hosts whose only purpose is to point a public name at loopback or a LAN
+// address. A Worker fetch resolves the name, so the IP checks above cannot see
+// what it resolves to; refusing the known aliases closes that gap.
+const TRANSPORT_ALIAS_HOSTS = [
+  "localhost.localdomain", "localtest.me", "lvh.me", "vcap.me", "traefik.me",
+  "lcl.host", "local.gd", "nip.io", "sslip.io", "xip.io"
+];
+
+// Only public https destinations. Bare IPs stay refused here even when
+// ALLOW_DIRECT_IP is set for the Wisp relay: an HTTP proxy on a Worker must never
+// become a probe for loopback, LAN or Cloudflare-internal addresses.
+function transportTarget(value) {
+  let target;
+  try {
+    target = new URL(value);
+  } catch {
+    return null;
+  }
+  if (target.protocol !== "https:") return null;
+  const host = normalizedHostname(target.hostname);
+  if (!host || !host.includes(".")) return null;
+  if (isIpLiteral(host) || isPrivateHost(host)) return null;
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      TRANSPORT_ALIAS_HOSTS.some(alias => host === alias || host.endsWith("." + alias)))
+    return null;
+  return target;
+}
+
+function socketTarget(value) {
+  try {
+    const target = new URL(value);
+    if (target.protocol === "wss:") target.protocol = "https:";
+    return transportTarget(target.href);
+  } catch {
+    return null;
+  }
+}
+
+// Scramjet rewrites a referer to the page that made the request, which may be a
+// different host from the API or player it is calling. Keep that address; only
+// an absent referer, or one that names this arcade or Worker, is replaced.
+const TRANSPORT_OWN_HOSTS = new Set([
+  normalizedHostname(new URL(PAGES_ORIGIN).hostname),
+  normalizedHostname(new URL(SELF_ORIGIN).hostname)
+]);
+function transportReferer(value, target) {
+  const referer = String(value || "").trim();
+  if (referer) {
+    try {
+      const parsed = new URL(referer);
+      if (parsed.protocol === "https:" &&
+          !TRANSPORT_OWN_HOSTS.has(normalizedHostname(parsed.hostname))) return referer;
+    } catch {}
+  }
+  return target.origin + "/";
+}
+
+function transportHeaders(source, target) {
+  const headers = new Headers();
+  for (const entry of Array.isArray(source) ? source : []) {
+    if (!Array.isArray(entry) || entry.length < 2) continue;
+    const name = String(entry[0]).toLowerCase();
+    if (!name || HTTP_TRANSPORT_HEADERS.has(name) || name.startsWith("sec-") ||
+        name.startsWith("proxy-") || name.startsWith("cf-")) continue;
+    try { headers.append(name, String(entry[1])); } catch {}
+  }
+  headers.set("user-agent", SITE_MIRROR_UA);
+  headers.set("accept-encoding", "identity");
+  headers.set("referer", transportReferer(headers.get("referer"), target));
+  return headers;
+}
+
+function transportResponse(request, upstream, target) {
+  const out = new Headers();
+  for (const name of HTTP_TRANSPORT_COPY) {
+    const value = upstream.headers.get(name);
+    if (value) out.set(name, value);
+  }
+  const location = upstream.headers.get("location");
+  if (location) {
+    try { out.set("location", new URL(location, target).href); }
+    catch { out.set("location", location); }
+  }
+  const cookies = typeof upstream.headers.getSetCookie === "function"
+    ? upstream.headers.getSetCookie()
+    : (upstream.headers.get("set-cookie") ? [upstream.headers.get("set-cookie")] : []);
+  if (cookies.length) out.set("x-seuss-set-cookie", encodeTransportJson(cookies));
+  if (!out.has("cache-control")) out.set("cache-control", "no-store");
+  out.set("x-content-type-options", "nosniff");
+  const origin = request.headers.get("Origin");
+  if (origin) {
+    out.set("access-control-allow-origin", origin);
+    out.set("vary", "Origin");
+  }
+  out.set("access-control-expose-headers",
+    "x-seuss-set-cookie, x-seuss-redirect, x-seuss-redirect-status, location, content-range, accept-ranges, content-type, etag, last-modified, cache-control, content-disposition");
+  return out;
+}
+
+function httpTransportPreflight(request) {
+  const headers = corsHeaders(request, {
+    "access-control-allow-methods": "POST, OPTIONS",
+    "access-control-allow-headers": request.headers.get("access-control-request-headers") ||
+      "x-seuss-target, x-seuss-method, x-seuss-headers, content-type",
+    "access-control-max-age": "600",
+    "cache-control": "no-store"
+  });
+  return new Response(null, { status: 204, headers });
+}
+
+async function handleHttpTransport(request, url) {
+  if ((request.headers.get("Upgrade") || "").toLowerCase() === "websocket") {
+    return handleHttpTransportSocket(request, url);
+  }
+  if (request.method !== "POST") {
+    return withCors(request, textError(405, "Use POST for a transport request"));
+  }
+  const target = transportTarget(request.headers.get("x-seuss-target") || "");
+  if (!target) return withCors(request, textError(400, "The transport destination is not an allowed https address"));
+  if (normalizedHostname(target.hostname) === normalizedHostname(url.hostname))
+    return withCors(request, textError(400, "The transport cannot fetch this origin"));
+  const method = (request.headers.get("x-seuss-method") || "GET").toUpperCase();
+  if (!["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].includes(method)) {
+    return withCors(request, textError(405, "That method is not carried by the transport"));
+  }
+  const source = decodeTransportJson(request.headers.get("x-seuss-headers"));
+  if (source === null) return withCors(request, textError(400, "The transport headers are malformed"));
+
+  const init = {
+    method,
+    headers: transportHeaders(source, target),
+    redirect: "manual",
+    signal: AbortSignal.timeout(HTTP_TRANSPORT_TIMEOUT_MS)
+  };
+  if (method !== "GET" && method !== "HEAD" && request.body) init.body = request.body;
+
+  let upstream;
+  try {
+    upstream = await fetch(target.href, init);
+  } catch (error) {
+    console.warn("http transport failed", target.hostname, target.pathname, String(error));
+    return withCors(request, textError(502, "The transport could not reach " + target.hostname));
+  }
+  // A cross-origin fetch() with redirect:"manual" answers with an opaque
+  // redirect: status 0 and no headers. Send a redirect through a 200 side
+  // channel instead, and let the player's transport turn it back into a real
+  // 3xx for Scramjet. Cookies set on the redirect stay attached to this answer.
+  if (HTTP_TRANSPORT_REDIRECTS.has(upstream.status)) {
+    const location = upstream.headers.get("location");
+    if (location) {
+      const out = transportResponse(request, upstream, target);
+      try { out.set("x-seuss-redirect", new URL(location, target).href); }
+      catch { out.set("x-seuss-redirect", location); }
+      out.delete("location");
+      out.set("x-seuss-redirect-status", String(upstream.status));
+      try { await upstream.body?.cancel(); } catch {}
+      return new Response(null, { status: 200, headers: out });
+    }
+  }
+  const out = transportResponse(request, upstream, target);
+  if (method === "HEAD" || upstream.status === 204 || upstream.status === 304) {
+    try { await upstream.body?.cancel(); } catch {}
+    return new Response(null, { status: upstream.status, headers: out });
+  }
+  return new Response(upstream.body, { status: upstream.status, headers: out });
+}
+
+// A proxied page's WebSocket goes through the same route. The browser WebSocket
+// API cannot set a target or a Cookie header, so both arrive in the query and
+// this side opens the destination socket with fetch()'s WebSocket upgrade.
+async function handleHttpTransportSocket(request, url) {
+  const target = socketTarget(url.searchParams.get("u") || "");
+  if (!target) return textError(400, "The transport socket destination is not an allowed https address");
+  const headers = transportHeaders(decodeTransportJson(url.searchParams.get("h")), target);
+  headers.set("upgrade", "websocket");
+  headers.set("connection", "Upgrade");
+  const protocols = decodeTransportJson(url.searchParams.get("p"));
+  if (Array.isArray(protocols) && protocols.length) {
+    headers.set("sec-websocket-protocol", protocols.map(String).join(", "));
+  }
+
+  let upstream;
+  try {
+    upstream = await fetch(target.href, { headers, redirect: "manual" });
+  } catch (error) {
+    console.warn("http transport socket failed", target.hostname, String(error));
+    return textError(502, "The transport could not open " + target.hostname);
+  }
+  const peer = upstream.webSocket;
+  if (!peer) {
+    try { await upstream.body?.cancel(); } catch {}
+    return textError(502, "The destination refused the socket (" + upstream.status + ")");
+  }
+  const pair = new WebSocketPair();
+  const client = pair[0], server = pair[1];
+  server.accept();
+  peer.accept();
+  const shutdown = () => {
+    try { server.close(); } catch {}
+    try { peer.close(); } catch {}
+  };
+  server.addEventListener("message", event => { try { peer.send(event.data); } catch { shutdown(); } });
+  peer.addEventListener("message", event => { try { server.send(event.data); } catch { shutdown(); } });
+  server.addEventListener("close", shutdown);
+  peer.addEventListener("close", shutdown);
+  server.addEventListener("error", shutdown);
+  peer.addEventListener("error", shutdown);
+  return new Response(null, { status: 101, webSocket: client });
+}
+
 /* ------------------------------------------------------------- entrypoint --- */
 
 export default {
@@ -2602,7 +2867,8 @@ export default {
         relayOriginPolicy: "any-public-host",
         privateRanges: env.ALLOW_PRIVATE_IPS === "1" ? "allowed" : "blocked",
         search: true,
-        games: "cloudflare"
+        games: "cloudflare",
+        httpTransport: HTTP_TRANSPORT_PATH
       });
     }
     if (pathname === "/speedtest") {
@@ -2614,6 +2880,20 @@ export default {
           "access-control-allow-origin": "*"
         }
       });
+    }
+    // Scramjet's HTTP transport: a destination the Wisp tunnel cannot reach is
+    // fetched here instead. The origin gate is the same one every other browser
+    // route uses, and every answer is CORS-enabled for that origin.
+    if (pathname === HTTP_TRANSPORT_PATH) {
+      const denied = denyOrigin(request, env);
+      if (denied) return denied;
+      if (request.method === "OPTIONS") return httpTransportPreflight(request);
+      try {
+        return await handleHttpTransport(request, url);
+      } catch (error) {
+        console.error("http transport route failed", String(error));
+        return withCors(request, textError(502, "The HTTP transport route failed"));
+      }
     }
     // A built game page loads the front door with a relative path. Served
     // through a mirror route, that path resolves to this origin's root, so the

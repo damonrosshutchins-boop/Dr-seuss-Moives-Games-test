@@ -1,14 +1,11 @@
-// The movie services the arcade mirrors. Each card names one page on the Surge
-// movie site, and each Surge page frames that service's route on the arcade
-// Worker. The Worker is the part that fetches the service and rewrites its
-// page, scripts and catalogue calls; the Surge page is the stable document the
-// player can embed without touching the publisher's own host.
+// The movie services the arcade carries. The cards now load each service's own
+// page through Scramjet on the Worker's HTTP transport, which reaches the
+// Cloudflare-held hosts that a Wisp TCP tunnel cannot.
 //
-// The cards stay direct frames rather than Scramjet pages: the relay's TCP
-// tunnel cannot reach Cloudflare (Projection, the Worker itself) or the
-// Movy/Shuttle fronts, so proxying the Surge document would proxy its inner
-// mirror frame too and fail. The Surge page and the Worker route are what make
-// the service playable; the player embeds that pair directly.
+// The Surge movie site stays as a standalone copy: each page frames that
+// service's route on the arcade Worker, and the Worker fetches the service and
+// rewrites its page, scripts and catalogue calls. No card frames it now, but
+// the builder and the published-page check still keep it working.
 //
 // This map is shared by the builder, the catalogue audit and the published
 // page check, so a new movie service is added in one place.

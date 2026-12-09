@@ -186,11 +186,33 @@ video files; a cross-origin player frame would not expose that worker, so the
 card opens the page at its published origin instead. The first open is a large
 download.
 
-## Movie hosting (Surge)
+## Movie hosting
 
-The four Movies cards name `https://seuss-movies.surge.sh/`, a small Surge
-site built by `npm run build:movies` into the gitignored `surge-movies/`
-directory and published with:
+The four Movies cards play each service's own page through Scramjet, like the
+other remote cards. They use the arcade Worker's HTTP transport instead of the
+Wisp relay, because Cloudflare will not open a Wisp TCP socket to a
+Cloudflare-held site, and all four movie services sit behind Cloudflare. The
+route is `/http` on the arcade Worker:
+
+- The player posts the destination URL, method and original request headers to
+  the Worker. The Worker fetches the destination and streams its answer back.
+- `Cookie` and `Set-Cookie` travel in encoded side headers because the browser
+  hides them on `fetch()`; Scramjet's own cookie jar supplies the next request's
+  cookies.
+- The route carries each page's WebSocket too, by opening the destination socket
+  with a fetch upgrade and bridging it to the player. Redirects keep their status
+  and an absolute `Location`, so Scramjet can follow them.
+- Only public `https` destinations are accepted. Private, loopback, link-local
+  and bare IP addresses are refused, and the same origin allowlist as the Wisp
+  route applies.
+
+Each movie card names its service's own page and sets `http:true`, which starts
+a Scramjet controller with the HTTP transport. The services' catalogues,
+players, art and streams still come from their own hosts.
+
+`https://seuss-movies.surge.sh/` remains a standalone Surge copy, built by
+`npm run build:movies` into the gitignored `surge-movies/` directory and
+published with:
 
 ```bash
 cd surge-movies
@@ -199,17 +221,16 @@ cd ..
 npm run check:movies
 ```
 
-Each page is a full-height frame around its service's route on the arcade
+Each Surge page is a full-height frame around its service's route on the arcade
 Worker (`/movies/shuttle/`, `/movies/projection/`, `/movies/movy/` and
-`/movies/youshows/`). The Worker does the real mirroring: it fetches the
-service's page, scripts, styles and catalogue calls and rewrites them onto its
-own origin, and it carries Movy's signed streams and Projection's chat socket.
-The Surge page gives the card a fixed, public document to frame, so the movie
-services are never the player's direct destination. Each mirrored document
-answers with `frame-ancestors` naming both the Surge page and the GitHub Pages
-arcade, because browsers check every ancestor in the chain, plus loopback hosts
-for local previews. A top-level visit to a mirror route is never restricted by
-the directive.
+`/movies/youshows/`). The Worker fetches the service's page, scripts, styles and
+catalogue calls and rewrites them onto its own origin, and it carries Movy's
+signed streams and Projection's chat socket. Each mirrored document answers with
+`frame-ancestors` naming both the Surge page and the GitHub Pages arcade,
+because browsers check every ancestor in the chain, plus loopback hosts for
+local previews. A top-level visit to a mirror route is never restricted by the
+directive. No card frames this copy now; it is kept as a browsable fallback and
+as a check on the Worker's rewrite path.
 
 `npm run check:movies` verifies the four published Surge pages and their
 Worker routes: each route must return the expected service document, not a
@@ -222,41 +243,60 @@ Worker change. It is deliberately separate from the Pages deploy: these are
 other people's sites, so their outage must not freeze an unrelated release.
 
 The Movies tab carries **ShuttleTV**, **Projection Studios**, **Movy** and
-**YouShows**. Each card frames its Surge mirror page, which embeds the
-service's Worker route. The sites' players and streams remain their own; if a
-mirror does not answer, the card offers the service's own page in a new tab.
-The site keeps its longstanding **Seuss Cinema & Arcade** name; the retired
-first-party Cinema page is not part of this catalogue.
+**YouShows**. Each card loads the service through the player; if the page does
+not answer, the card offers the service's own page in a new tab. The site keeps
+its longstanding **Seuss Cinema & Arcade** name; the retired first-party Cinema
+page is not part of this catalogue. `scripts/movie-mirrors.mjs` is the one map
+the builder, the catalogue audit and the published-page check share.
 
-These cards are the one catalogue group embedded directly instead of through
-Scramjet. The relay's TCP tunnel cannot reach the Cloudflare-held origins
-behind Projection, the Worker itself, or Movy's front, so a proxied Surge
-document would proxy its inner Worker frame too and fail; Scramjet against the
-publisher page reached ShuttleTV's shell but its Cloudflare-hosted cineflix
-players failed. A direct frame keeps the Worker's rewritten page and its
-same-origin API calls working. `scripts/movie-mirrors.mjs` is the one map the
-builder, the catalogue audit and the published-page check share.
+### Why the movie cards use the Worker HTTP transport
+
+Tested on 2026-12-09: with a Wisp relay, the movie cards could not load.
+FreeWisp, `wss://wisp.mercurywork.shop/` and
+`wss://us-east.wisp.q13x.com/` failed at the TLS handshake (libcurl error 35,
+Epoxy `tls handshake eof`) and the player showed "Unable to load game"; the
+q13x relay was tested on Projection and YouShows only. With the arcade's own
+Worker Wisp, Movy loaded its catalogue and ShuttleTV loaded its page frame but
+not its cineflix player, while Projection and YouShows failed. The reason is
+that Cloudflare refuses a TCP tunnel from one Cloudflare Worker to another
+Cloudflare-held host, and the public relays' TLS is refused by these hosts.
+
+The Worker's own `fetch()` can reach all four, so the HTTP transport route was
+added and the cards moved onto it. Proxying the Surge document instead would
+proxy its inner Worker frame too and fail; that page now stays a standalone
+fallback.
+
+Verified on 2026-12-09 against a local `wrangler dev` Worker and a local build of
+the player. Each card reached its service through Scramjet and reported "Movie
+site opened", with page titles ShuttleTV, Projection Studios, Movy and YouShows.
+ShuttleTV and Movy also reached their watch pages. A redirecting address,
+`https://movy.sx/`, arrived at `https://www.movy.sx/` and rendered there. A
+public `Referer` from a watch page reached the destination unchanged; a referer
+from the arcade itself falls back to the destination root. The route carried
+cookies, answered a test WebSocket echo, refused an unapproved origin, refused a
+loopback destination and answered a plain GET with 405. The live Worker needs
+`npx wrangler deploy` (or the Pages workflow) before the deployed site can use
+the route.
 
 Live services cannot be copied, because their accounts, matchmaking and streams need
 their own backend, so the arcade mirrors games instead: those cards frame a route on
 the arcade's Cloudflare Worker, which fetches the page, its scripts and its API
 calls and rewrites them onto that origin. No live-service *game* card's primary
 route leaves the arcade for a Surge page or a new tab, and a service that sends
-`X-Frame-Options` cannot break out of the player. The movie cards are the one
-exception: they name the Surge mirror page because their Worker mirrors cannot
-be carried by the relay. The 2v2 card plays its publisher page through Scramjet
-on the public FreeWisp relay, so its frame stays on this site instead of
-embedding the Worker's `.dev` page.
+`X-Frame-Options` cannot break out of the player. The movie cards load their
+publisher pages through Scramjet on the Worker HTTP transport, so they do not
+depend on a Surge frame either; direct frames remain for publishers that refuse a
+cross-origin frame, such as Gorilla Tag.
 
 - **Games and publishers:** the Worker still carries `/approved-games/2v2/`,
   `/approved-games/needle/`, `/approved-games/dispatch/` and the MCTM legacy
   root. The 2v2 card now plays `https://2v2.io/` through Scramjet on the FreeWisp
   relay, so the player frame stays on this site instead of embedding the Worker's
-  `.dev` page; the Worker route remains for the live mirror check. Those other
-  pages either need a server rewrite to stay in a frame or load files that refuse
-  cross-origin reads from a Surge origin. Happy Wheels plays through the proxy,
-  and Toby Web and the EmulatorJS launchers load this site's own `games/` pages;
-  the hub keeps a browsable copy but no card frames it directly.
+  `.dev` page; the Worker route remains for the live mirror check. Those other pages either need
+  a server rewrite to stay in a frame or load files that refuse cross-origin
+  reads from a Surge origin. Happy Wheels plays through the proxy, and Toby Web
+  and the EmulatorJS launchers load this site's own `games/` pages; the hub
+  keeps a browsable copy but no card frames it directly.
 
 - **Fallback:** when a mirror does not answer, the player says so and offers a
   link to the service's own page in a new tab.
@@ -272,10 +312,9 @@ shell. The player header's fallback link opens the catalogue in its own tab.
 Surge hosts the fallback game pages. The hub pages Scramjet can carry,
 including Happy Wheels, are proxied; the hub's EmulatorJS and Unity launchers
 and the former mirror pages are published with this site and loaded from here.
-None of the cards navigates the tab. The builder also emits three live-service
-launchers (Toby, Find The Needle and MCTM) that the cards no longer use; the
-2v2 card plays its publisher page through Scramjet on FreeWisp instead. Their
-Worker routes remain for the live mirror checks.
+None of the cards navigates the tab. The builder also emits four live-service
+launchers (Toby, Find The Needle and MCTM) that the cards no longer use;
+their Worker routes are the live ones.
 
 GitHub Pages cannot stream game files, so the pinned upstream and Surge hosts
 above carry the content. Existing origin checks and destination restrictions are

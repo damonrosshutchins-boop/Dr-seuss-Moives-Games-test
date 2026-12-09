@@ -135,8 +135,11 @@ function checkWorker(worker) {
 // the worker alive; probeRouting() below verifies it before a frame navigates.
 function pingWorker() {
   try {
-    const worker = navigator.serviceWorker.controller || registration?.active;
-    worker?.postMessage({type: "seuss-sw-keepalive"});
+    // A restarted worker forgets every frame prefix. Re-sending the controller
+    // handshake restores them, so an in-game navigation still lands on the
+    // proxy instead of the destination's own (often blocked) address.
+    if (typeof controller?.setupMessagePort === "function") controller.setupMessagePort();
+    else (navigator.serviceWorker.controller || registration?.active)?.postMessage({type: "seuss-sw-keepalive"});
   } catch (error) {
     console.warn("[Seuss player] Service-worker ping failed:", error);
   }
@@ -180,7 +183,7 @@ function failedFrameMessage(iframe) {
     ? "This destination could not be loaded through the proxy: " + detail
     : "This destination could not be loaded through the proxy. Try Reload or another item.";
 }
-async function frameState(iframe) {
+export async function frameState(iframe) {
   try {
     const doc = iframe.contentDocument;
     if (!doc) return "loading";
@@ -190,7 +193,10 @@ async function frameState(iframe) {
     if (doc.readyState === "complete" && (doc.title || "").trim()) return "loaded";
     return "loading";
   } catch {
-    return "loading";
+    // A proxied page is served from this origin, so reading it cannot throw. An
+    // unreadable document is the browser's error page for a destination the
+    // frame left the proxy for; report that so the player can recover.
+    return iframe.contentWindow ? "left" : "loading";
   }
 }
 // The one test for "this frame is showing the destination". openProxied uses it
@@ -200,6 +206,7 @@ async function frameState(iframe) {
 export async function frameIsLoaded(iframe) {
   return (await frameState(iframe)) === "loaded";
 }
+
 // Epoxy's Rust/WASM TLS stack reaches hosts that libcurl's older TLS cannot
 // handshake with. Surge is one: every player request for a Surge page failed
 // with SSL error 35 or "could not connect" on libcurl, while Epoxy loads the

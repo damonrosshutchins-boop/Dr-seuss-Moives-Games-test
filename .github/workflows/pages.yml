@@ -195,6 +195,9 @@ jobs:
           # Both websocket routes answer 426 to a plain GET when they exist.
           check /calls/ws 426
           check /wisp/ 426
+          # The movie cards use the HTTP transport; a plain GET answers 405 when
+          # the route exists. A 404 here means Pages would ship broken cards.
+          check /http 405
           # The BeamNG card streams its boot index and pack ranges through this
           # route; a 404 or a full-body response means the live relay is stale
           # or the bounded range path is missing. Fail before Pages publishes.

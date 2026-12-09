@@ -69,8 +69,19 @@ function clientHints(headers) {
   add(headers, "sec-ch-ua-mobile", data.mobile ? "?1" : "?0");
   add(headers, "sec-ch-ua-platform", '"' + data.platform + '"');
 }
+// A cached 2v2 bundle was a 304 with the original Content-Length. libcurl read
+// that as a short body (error 18) and the relay could not build a Response for
+// it, so the request became a 500 and a Unity scene stayed at "Loading Blue
+// Map". Ask 2v2 hosts for the full file instead: Unity keeps its own copy.
+function isTwoVTwo(host) {
+  return host === "2v2.io" || host.endsWith(".2v2.io");
+}
 function requestHeaders(headers, remote, method) {
   const out = normalize(headers);
+  if (remote && isTwoVTwo(String(remote.hostname || "").toLowerCase()) && /^(GET|HEAD)$/i.test(String(method || ""))) {
+    drop(out, "if-none-match");
+    drop(out, "if-modified-since");
+  }
   add(out, "accept-language", acceptLanguage());
   clientHints(out);
   // Scramjet rebuilds Origin from whichever frame started the request, so a plain
