@@ -275,7 +275,7 @@ try {
   // The launcher starts by itself and messages the shell. Every remote request
   // is blocked here, so its first message is either a check or the failure.
   await page.waitForFunction(
-    () => /^(Checking the emulator|Downloading the game file|Could not start the game|Game opened)/.test(
+    () => /^(Checking the emulator|Downloading the game file|Could not start the game)/.test(
       document.getElementById("viewerStatus").textContent
     ),
     null,

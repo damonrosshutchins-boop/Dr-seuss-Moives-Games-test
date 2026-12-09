@@ -283,8 +283,7 @@ async function launch(){
  }catch(error){failed(error);}
 }
 
-// The arcade's password gate hides the page until it is accepted, so the
-// download waits for the unlock instead of running behind the lock screen.
-const whenUnlocked=window.SeussGate?.whenUnlocked||(callback=>callback());
-whenUnlocked(()=>{void launch();});
+// The arcade only creates this frame after the password gate opens, so the
+// launcher starts as soon as the page loads. A direct tab is not gated.
+void launch();
 </script></body></html>

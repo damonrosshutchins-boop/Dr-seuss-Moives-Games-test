@@ -40,8 +40,8 @@ GitHub Actions builds the browser assets into `dist/` and deploys them to GitHub
 2. Check **Actions → Deploy Cinema Arcade to GitHub Pages** to see build/deploy results.
 3. Visit https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test/
 
-The static site serves the Scramjet worker under the GitHub Pages repository path. The curated player's tunneled requests use the separately hosted Cloudflare Wisp endpoint:
-`wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/`. Seuss Search v3 is independent of that Worker: it defaults to the public FreeWisp relay and explicitly refuses `workers.dev` and `onrender.com` endpoints. The player fetches CORS-enabled hosts, including the Surge hub and several pinned CDNs, directly; only requests those hosts cannot serve go through the relay. A direct fetch puts the game host in the browser's network log; the relay is what keeps it out.
+The static site serves the Scramjet worker under the GitHub Pages repository path. The curated player's tunneled requests use the separately hosted Cloudflare Wisp endpoint
+`wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/` by default. The 2v2 card instead names the public FreeWisp relay `wss://wisp.freewisp.org/`, the same relay Seuss Search v3 uses, because the Worker's TCP tunnel cannot reach Cloudflare-fronted 2v2.io. Search v3 is independent of that Worker: it defaults to FreeWisp and explicitly refuses `workers.dev` and `onrender.com` endpoints. The player fetches CORS-enabled hosts, including the Surge hub and several pinned CDNs, directly; only requests those hosts cannot serve go through the relay. A direct fetch puts the game host in the browser's network log; the relay is what keeps it out.
 
 GitHub Pages cannot run a Wisp server, so pages a browser cannot fetch with CORS depend on a relay. For the curated player that relay is the Cloudflare Worker below; for Search v3 it is FreeWisp or a custom self-hosted Wisp server. The Surge hub publishes a project-wide CORS policy, so its proxied pages are fetched directly and the relay is only their fallback. Game pages Scramjet cannot carry (EmulatorJS, Unity and live-service pages) are published with this site under `games/`, and only their bulk data comes from the pinned source hosts; Gorilla Tag's current boolonx build is the exception, because that host serves its complete Unity player directly. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
 
@@ -244,15 +244,19 @@ calls and rewrites them onto that origin. No live-service *game* card's primary
 route leaves the arcade for a Surge page or a new tab, and a service that sends
 `X-Frame-Options` cannot break out of the player. The movie cards are the one
 exception: they name the Surge mirror page because their Worker mirrors cannot
-be carried by the relay.
+be carried by the relay. The 2v2 card plays its publisher page through Scramjet
+on the public FreeWisp relay, so its frame stays on this site instead of
+embedding the Worker's `.dev` page.
 
-- **Games and publishers:** the same Worker carries `/approved-games/2v2/`,
+- **Games and publishers:** the Worker still carries `/approved-games/2v2/`,
   `/approved-games/needle/`, `/approved-games/dispatch/` and the MCTM legacy
-  root. Those pages either need a server rewrite to stay in a frame or load
-  files that refuse cross-origin reads from a Surge origin. Happy Wheels plays
-  through the proxy, and Toby Web and the EmulatorJS launchers load this site's
-  own `games/` pages; the hub keeps a browsable copy but no card frames it
-  directly.
+  root. The 2v2 card now plays `https://2v2.io/` through Scramjet on the FreeWisp
+  relay, so the player frame stays on this site instead of embedding the Worker's
+  `.dev` page; the Worker route remains for the live mirror check. Those other
+  pages either need a server rewrite to stay in a frame or load files that refuse
+  cross-origin reads from a Surge origin. Happy Wheels plays through the proxy,
+  and Toby Web and the EmulatorJS launchers load this site's own `games/` pages;
+  the hub keeps a browsable copy but no card frames it directly.
 
 - **Fallback:** when a mirror does not answer, the player says so and offers a
   link to the service's own page in a new tab.
@@ -268,9 +272,10 @@ shell. The player header's fallback link opens the catalogue in its own tab.
 Surge hosts the fallback game pages. The hub pages Scramjet can carry,
 including Happy Wheels, are proxied; the hub's EmulatorJS and Unity launchers
 and the former mirror pages are published with this site and loaded from here.
-None of the cards navigates the tab. The builder also emits four live-service
-launchers (Toby, 2v2, Find The Needle and MCTM) that the cards no longer use;
-their Worker routes are the live ones.
+None of the cards navigates the tab. The builder also emits three live-service
+launchers (Toby, Find The Needle and MCTM) that the cards no longer use; the
+2v2 card plays its publisher page through Scramjet on FreeWisp instead. Their
+Worker routes remain for the live mirror checks.
 
 GitHub Pages cannot stream game files, so the pinned upstream and Surge hosts
 above carry the content. Existing origin checks and destination restrictions are
