@@ -494,9 +494,9 @@ async function openItem(x){
   // Production has no COEP, so the attribute stays off and embeds keep cookies.
   frame.toggleAttribute('credentialless',Boolean(window.crossOriginIsolated&&x.direct&&isCrossOrigin(x.url)));
   $('viewerTitle').textContent=x.name;
-  $('viewerStatus').textContent=x.local?'Preparing local game…':x.direct?directLabel:'Starting Scramjet over Wisp…';
+  $('viewerStatus').textContent=x.local?'Preparing local game…':x.direct?directLabel:x.http?'Starting Scramjet over the Worker…':'Starting Scramjet over Wisp…';
   $('playerProgress').classList.remove('hidden');
-  updatePlayerProgress(x.local?'Opening game page…':x.direct?directLabel:'Connecting through Cloudflare…');
+  updatePlayerProgress(x.local?'Opening game page…':x.direct?directLabel:x.http?'Connecting through the Worker…':'Connecting through Cloudflare…');
   $('viewerAlert').classList.add('hidden');
   if(x.notice){$('viewerAlert').textContent=x.notice;$('viewerAlert').classList.remove('hidden');}
   $('viewer').classList.remove('hidden');
@@ -550,11 +550,10 @@ async function openItem(x){
       return;
     }
     if(x.direct){
-      // Direct cards bypass Scramjet: the Worker's movie mirrors and publisher
-      // builds like Gorilla Tag. Those hosts sit behind Cloudflare (whose
-      // addresses the relay's TCP sockets may not reach) or load service-worker
-      // builds a cross-origin frame cannot expose; the movie mirrors must stay
-      // on the Worker that rewrites them.
+      // Direct cards bypass Scramjet: publisher builds like Gorilla Tag and
+      // Worker mirror routes such as Find The Needle. Those hosts sit behind
+      // Cloudflare (whose addresses the relay's TCP sockets may not reach) or
+      // load service-worker builds a cross-origin frame cannot expose.
       const target=new URL(x.url,location.href).href;
       // A frame fires load over the browser's own error page, so wait for the
       // probe as well before calling the direct page opened. Relay routes answer
@@ -695,7 +694,7 @@ async function openItem(x){
       // the destination before the player calls the item opened.
       if(await frameIsLoaded(frame))reportLoaded();
     });
-    const opened=await openProxied(frame,x.url,stage=>{if(session===playerSession)$('viewerStatus').textContent=stage});
+    const opened=await openProxied(frame,x.url,stage=>{if(session===playerSession)$('viewerStatus').textContent=stage},x.relay,x.http);
     if(opened)reportLoaded();
     // The deadline passed with the frame still loading. Say so instead of
     // claiming a page that has not arrived; large builds can need a minute.

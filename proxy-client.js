@@ -1,8 +1,13 @@
 // Curated game/movie player. Static assets run on GitHub Pages.
-// Its configured transport connects to the separately hosted Cloudflare Wisp service.
+// Its default transport uses the separately hosted Cloudflare Wisp service; the
+// 2v2 card uses the public FreeWisp relay that Seuss Search uses. The movie
+// cards use the Worker's HTTP transport, because a Wisp tunnel cannot open a TCP
+// socket to a Cloudflare-held movie host.
 import { browserLikeTransport } from "./proxy-headers.js";
 import { politeTransport } from "./proxy-politeness.js";
 let controller;
+let controllerRelay = null;
+let controllerHttp = false;
 let initialization;
 let currentStage = "Not started";
 const progressListeners = new Set();
@@ -69,8 +74,13 @@ function promoteWaitingWorker(reg) {
 // rather than being allowed through Scramjet.
 const allowed = new Set(["plasma4.github.io", "orteil.dashnet.org", "games-site.github.io", "cdn.jsdelivr.net", "game.azgame.io", "wasm.rip", "shuttletv.pk", "youshows.org", "www.movy.sx", "raw.githack.com", "ripjaw1219.github.io", "c00lkiddtech.github.io", "mollomm1.github.io", "sagaofowlz.github.io", "stg420.github.io", "projection-studios.dogeeats531.workers.dev", "2v2.io", "toby.booksforschool.online", "ftn.zaddy.space", "mclegacy.pages.dev", "seuss-arcade-games.surge.sh", "seuss-arcade-hub.surge.sh", "seuss-movies.surge.sh", "seuss-centipede.surge.sh", "seuss-games-a1.surge.sh", "seuss-games-a2.surge.sh", "seuss-games-a3.surge.sh", "seuss-games-a5.surge.sh", "seuss-bergentruck.surge.sh", "seuss-games-a6.surge.sh", "damonrosshutchins-boop.github.io", "seuss-arcade-relay.damonrosshutchins.workers.dev", "seuss-pvz-fusion.surge.sh", "seuss-pvz-data-b.surge.sh", "seuss-pvz-data-a.surge.sh", "seuss-vice-city.surge.sh", "teaserlua.github.io", "m1stermo.github.io"]);
 // Exact entry points on shared hosting domains prevent arbitrary navigation.
-const gameEntries = new Set(["https://plasma4.github.io/cookieclicker/","https://games-site.github.io/","https://seuss-arcade-hub.surge.sh/1v1-lol/index.html","https://seuss-arcade-hub.surge.sh/centipede-arcade/index.html","https://seuss-arcade-hub.surge.sh/happywheels/index.html","https://seuss-arcade-hub.surge.sh/mario-kart-64/index.html","https://seuss-arcade-hub.surge.sh/minecraft-18-mods/index.html","https://seuss-arcade-hub.surge.sh/minecraft-18-wrust/index.html","https://seuss-arcade-hub.surge.sh/plants-vs-zombies-ds/index.html","https://seuss-arcade-hub.surge.sh/uwu-client/index.html","https://seuss-arcade-hub.surge.sh/zelda-oot/index.html","https://seuss-arcade-hub.surge.sh/balatro/index.html","https://seuss-arcade-hub.surge.sh/btd6/index.html","https://seuss-arcade-hub.surge.sh/buckshot/index.html","https://seuss-arcade-hub.surge.sh/fnae/index.html","https://seuss-arcade-hub.surge.sh/garten-of-banban/index.html","https://seuss-arcade-hub.surge.sh/lobcorp/index.html","https://seuss-arcade-hub.surge.sh/peak/index.html","https://seuss-arcade-hub.surge.sh/plague-inc/index.html","https://seuss-arcade-hub.surge.sh/pvz-portable/index.html","https://seuss-arcade-hub.surge.sh/repo-halloween/index.html","https://seuss-arcade-hub.surge.sh/run-2/index.html","https://seuss-arcade-hub.surge.sh/slimeranch/index.html","https://seuss-arcade-hub.surge.sh/snow-rider-3d/index.html","https://seuss-arcade-hub.surge.sh/tabs/index.html","https://seuss-arcade-hub.surge.sh/tomb-of-the-mask/index.html","https://seuss-arcade-hub.surge.sh/toby/index.html","https://seuss-arcade-hub.surge.sh/projection/index.html","https://seuss-arcade-hub.surge.sh/movy/index.html","https://seuss-arcade-hub.surge.sh/youshows/index.html","https://seuss-arcade-hub.surge.sh/shuttle/index.html","https://seuss-arcade-hub.surge.sh/old-minecraft/index.html","https://seuss-games-a1.surge.sh/milkman-karlson/index.html","https://seuss-games-a1.surge.sh/minesweeperplus/index.html","https://seuss-games-a2.surge.sh/baldi-remaster/index.html","https://seuss-games-a3.surge.sh/speed-stars/index.html","https://seuss-games-a5.surge.sh/the-man-in-the-window/index.html","https://seuss-bergentruck.surge.sh/index.html","https://cdn.jsdelivr.net/gh/3cfl/balatro-webport@7255b72aaae4b572d171a8ff24ace071aa02f3f7/balatro.html", "https://game.azgame.io/wacky-flip/", "https://ripjaw1219.github.io/super-mario-64-javascript/start.html","https://c00lkiddtech.github.io/md-/","https://mollomm1.github.io/test/","https://sagaofowlz.github.io/hmm/","https://stg420.github.io/ultrakill/","https://raw.githack.com/web-ports/fish/main/index.html", "https://seuss-pvz-fusion.surge.sh/", "https://seuss-vice-city.surge.sh/", "https://teaserlua.github.io/GangBeast-WebPort/index.html","https://m1stermo.github.io/gta2/",      "https://seuss-arcade-games.surge.sh/cheese/index.html", "https://seuss-arcade-games.surge.sh/run2/index.html", "https://seuss-arcade-games.surge.sh/balatro/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/centipede/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/karlson/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/happy-sheepies/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/sonic-exe/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/slender/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/tattletail/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/jelly-drift/index.html", "https://damonrosshutchins-boop.github.io/deltatraveler-mirror/index.html", "https://damonrosshutchins-boop.github.io/undertale-yellow-mirror/index.html", "https://damonrosshutchins-boop.github.io/thats-not-my-neighbor-mirror/index.html", "https://damonrosshutchins-boop.github.io/donottakethiscathome-mirror/index.html", "https://damonrosshutchins-boop.github.io/dead-plate-mirror/index.html", "https://seuss-arcade-games.surge.sh/centipede/index.html","https://seuss-centipede.surge.sh/index.html","https://seuss-centipede.surge.sh/index.html?autostart=1", "https://damonrosshutchins-boop.github.io/Geometry-Dash-webport/"]);
+const gameEntries = new Set(["https://plasma4.github.io/cookieclicker/","https://games-site.github.io/","https://2v2.io/","https://shuttletv.pk/","https://projection-studios.dogeeats531.workers.dev/","https://www.movy.sx/","https://youshows.org/","https://seuss-arcade-hub.surge.sh/1v1-lol/index.html","https://seuss-arcade-hub.surge.sh/centipede-arcade/index.html","https://seuss-arcade-hub.surge.sh/happywheels/index.html","https://seuss-arcade-hub.surge.sh/mario-kart-64/index.html","https://seuss-arcade-hub.surge.sh/minecraft-18-mods/index.html","https://seuss-arcade-hub.surge.sh/minecraft-18-wrust/index.html","https://seuss-arcade-hub.surge.sh/plants-vs-zombies-ds/index.html","https://seuss-arcade-hub.surge.sh/uwu-client/index.html","https://seuss-arcade-hub.surge.sh/zelda-oot/index.html","https://seuss-arcade-hub.surge.sh/balatro/index.html","https://seuss-arcade-hub.surge.sh/btd6/index.html","https://seuss-arcade-hub.surge.sh/buckshot/index.html","https://seuss-arcade-hub.surge.sh/fnae/index.html","https://seuss-arcade-hub.surge.sh/garten-of-banban/index.html","https://seuss-arcade-hub.surge.sh/lobcorp/index.html","https://seuss-arcade-hub.surge.sh/peak/index.html","https://seuss-arcade-hub.surge.sh/plague-inc/index.html","https://seuss-arcade-hub.surge.sh/pvz-portable/index.html","https://seuss-arcade-hub.surge.sh/repo-halloween/index.html","https://seuss-arcade-hub.surge.sh/run-2/index.html","https://seuss-arcade-hub.surge.sh/slimeranch/index.html","https://seuss-arcade-hub.surge.sh/snow-rider-3d/index.html","https://seuss-arcade-hub.surge.sh/tabs/index.html","https://seuss-arcade-hub.surge.sh/tomb-of-the-mask/index.html","https://seuss-arcade-hub.surge.sh/toby/index.html","https://seuss-arcade-hub.surge.sh/projection/index.html","https://seuss-arcade-hub.surge.sh/movy/index.html","https://seuss-arcade-hub.surge.sh/youshows/index.html","https://seuss-arcade-hub.surge.sh/shuttle/index.html","https://seuss-arcade-hub.surge.sh/old-minecraft/index.html","https://seuss-games-a1.surge.sh/milkman-karlson/index.html","https://seuss-games-a1.surge.sh/minesweeperplus/index.html","https://seuss-games-a2.surge.sh/baldi-remaster/index.html","https://seuss-games-a3.surge.sh/speed-stars/index.html","https://seuss-games-a5.surge.sh/the-man-in-the-window/index.html","https://seuss-bergentruck.surge.sh/index.html","https://cdn.jsdelivr.net/gh/3cfl/balatro-webport@7255b72aaae4b572d171a8ff24ace071aa02f3f7/balatro.html", "https://game.azgame.io/wacky-flip/", "https://ripjaw1219.github.io/super-mario-64-javascript/start.html","https://c00lkiddtech.github.io/md-/","https://mollomm1.github.io/test/","https://sagaofowlz.github.io/hmm/","https://stg420.github.io/ultrakill/","https://raw.githack.com/web-ports/fish/main/index.html", "https://seuss-pvz-fusion.surge.sh/", "https://seuss-vice-city.surge.sh/", "https://teaserlua.github.io/GangBeast-WebPort/index.html","https://m1stermo.github.io/gta2/",      "https://seuss-arcade-games.surge.sh/cheese/index.html", "https://seuss-arcade-games.surge.sh/run2/index.html", "https://seuss-arcade-games.surge.sh/balatro/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/centipede/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/karlson/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/happy-sheepies/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/sonic-exe/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/slender/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/tattletail/index.html", "https://damonrosshutchins-boop.github.io/centipede-mirror/games/jelly-drift/index.html", "https://damonrosshutchins-boop.github.io/deltatraveler-mirror/index.html", "https://damonrosshutchins-boop.github.io/undertale-yellow-mirror/index.html", "https://damonrosshutchins-boop.github.io/thats-not-my-neighbor-mirror/index.html", "https://damonrosshutchins-boop.github.io/donottakethiscathome-mirror/index.html", "https://damonrosshutchins-boop.github.io/dead-plate-mirror/index.html", "https://seuss-arcade-games.surge.sh/centipede/index.html","https://seuss-centipede.surge.sh/index.html","https://seuss-centipede.surge.sh/index.html?autostart=1", "https://damonrosshutchins-boop.github.io/Geometry-Dash-webport/"]);
 const endpoint = "wss://seuss-arcade-relay.damonrosshutchins.workers.dev/wisp/";
+// The Worker's HTTP transport route. Local previews run the Worker with
+// `npx wrangler dev` on its documented port, so the player uses loopback there
+// and the deployed route everywhere else.
+const localPreview = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+const HTTP_RELAY = (localPreview ? "http://127.0.0.1:8789" : "https://seuss-arcade-relay.damonrosshutchins.workers.dev") + "/http";
 const MAX_STARTUP_MS = 15000;
 const KEEPALIVE_MS = 15000;
 let registration;
@@ -194,19 +204,19 @@ export async function frameIsLoaded(iframe) {
 // handshake with. Surge is one: every player request for a Surge page failed
 // with SSL error 35 or "could not connect" on libcurl, while Epoxy loads the
 // same page. The hybrid transport below selects Epoxy per request for Surge.
-async function makeEpoxy() {
+async function makeEpoxy(relay = endpoint) {
   const module = await timeout(import(asset("epoxy/index.mjs")), "Loading Epoxy transport module");
   const EpoxyClient = module.default;
   if (typeof EpoxyClient !== "function") throw new Error("Epoxy transport module did not export a client.");
-  const transport = new (politeTransport(browserLikeTransport(EpoxyClient)))({ wisp: endpoint });
+  const transport = new (politeTransport(browserLikeTransport(EpoxyClient)))({ wisp: relay });
   await timeout(transport.init(), "Starting Epoxy transport", 20000);
   return transport;
 }
-async function makeLibcurl() {
+async function makeLibcurl(relay = endpoint) {
   const module = await timeout(import(asset("libcurl/index.mjs")), "Loading libcurl transport module");
   const LibcurlClient = module.default;
   if (typeof LibcurlClient !== "function") throw new Error("Libcurl transport module did not export a client.");
-  return new (politeTransport(browserLikeTransport(LibcurlClient)))({ wisp: endpoint, connections: [64, 48, 8] });
+  return new (politeTransport(browserLikeTransport(LibcurlClient)))({ wisp: relay, connections: [64, 48, 8] });
 }
 // A game mixes hosts with different network paths. A CORS-enabled host such as
 // jsDelivr, GitHub Pages or the Surge hub is fetched directly by the browser;
@@ -310,16 +320,144 @@ class HybridTransport {
   connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
     let hostname = "";
     try { hostname = new URL(url).hostname.toLowerCase(); } catch {}
+    // Scramjet expects the socket controls synchronously, before the Wisp
+    // transport finishes starting. Returning nothing made every WebSocket
+    // destructure to undefined and fail, which broke matchmaking in games such
+    // as 2v2. Forward through a stable pair and drop early sends until the
+    // client has answered.
+    let controls = null;
+    let closed = false;
+    const start = client => {
+      if (closed) return;
+      controls = client.connect(
+        url,
+        Array.isArray(protocols) ? protocols : (protocols ? [protocols] : []),
+        Array.isArray(requestHeaders) ? requestHeaders : [],
+        onopen, onmessage, onclose, onerror
+      );
+    };
     if (this.isSurge(hostname))
-      return void this.epoxyClient().then(epoxy =>
-        epoxy.connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror)
-      ).catch(onerror);
-    void this.libcurlClient().then(active =>
-      active.connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror)
-    ).catch(onerror);
+      void this.epoxyClient().then(start).catch(onerror);
+    else
+      void this.libcurlClient().then(start).catch(onerror);
+    return [
+      data => { try { controls?.[0]?.(data); } catch { /* closing */ } },
+      (code, reason) => {
+        closed = true;
+        try { controls?.[1]?.(code, reason); } catch { /* already closed */ }
+      }
+    ];
   }
 }
-async function createController(onProgress) {
+// Scramjet's request/response interface over the Worker's HTTP transport. The
+// browser cannot set Cookie on fetch(), so the destination's headers travel in
+// an encoded side header; the Worker's answer carries Set-Cookie the same way.
+// Returning those cookies as ordinary set-cookie headers lets Scramjet's own
+// cookie jar store them, so the next request sends its Cookie header here.
+function transportBase64(text) {
+  const bytes = new TextEncoder().encode(String(text));
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function transportBase64Decode(value) {
+  const standard = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = standard + "===".slice(0, (4 - standard.length % 4) % 4);
+  return new TextDecoder().decode(Uint8Array.from(atob(padded), character => character.charCodeAt(0)));
+}
+const TRANSPORT_REDIRECT_TEXT = {
+  301: "Moved Permanently", 302: "Found", 303: "See Other", 307: "Temporary Redirect", 308: "Permanent Redirect"
+};
+class WorkerHttpTransport {
+  constructor() { this.ready = true; }
+  get transport() { return "Worker HTTP"; }
+  async init() {}
+  async request(remote, method, body, headers, signal) {
+    const target = new URL(remote.href ?? String(remote));
+    if (target.protocol !== "https:")
+      throw new Error("The Worker HTTP transport only carries https addresses.");
+    const encoded = [];
+    for (const [key, value] of headers || []) encoded.push([String(key), String(value)]);
+    const init = {
+      method: "POST",
+      headers: {
+        "x-seuss-target": target.href,
+        "x-seuss-method": String(method || "GET").toUpperCase(),
+        "x-seuss-headers": transportBase64(JSON.stringify(encoded))
+      },
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "manual",
+      signal
+    };
+    if (body != null && !/^(GET|HEAD)$/i.test(String(method))) {
+      init.body = body;
+      if (typeof body?.getReader === "function") init.duplex = "half";
+    }
+    const response = await fetch(HTTP_RELAY, init);
+    const rawHeaders = [];
+    for (const [key, value] of response.headers) {
+      const name = key.toLowerCase();
+      if (name.startsWith("x-seuss-") || name.startsWith("access-control-")) continue;
+      rawHeaders.push([key, value]);
+    }
+    const cookies = response.headers.get("x-seuss-set-cookie");
+    if (cookies) {
+      try {
+        for (const cookie of JSON.parse(transportBase64Decode(cookies)))
+          rawHeaders.push(["set-cookie", String(cookie)]);
+      } catch (error) {
+        console.warn("[Seuss player] Transport cookie header could not be read:", error);
+      }
+    }
+    // The Worker cannot hand a cross-origin 3xx back through fetch()'s manual
+    // redirect mode, because the browser returns an opaque response for it.
+    // It sends the destination and status in side headers instead; turn them
+    // back into the real redirect so Scramjet resolves and follows it.
+    const redirect = response.headers.get("x-seuss-redirect");
+    if (redirect) {
+      const status = Number(response.headers.get("x-seuss-redirect-status")) || 302;
+      rawHeaders.push(["location", redirect]);
+      // Scramjet's own redirect interceptor answers with an empty string body
+      // and a status text; match that shape so the service worker can build a
+      // real redirect for the frame instead of stalling on a bodyless answer.
+      return { body: "", headers: rawHeaders, status, statusText: TRANSPORT_REDIRECT_TEXT[status] || "Redirect" };
+    }
+    return {
+      body: response.body,
+      headers: rawHeaders,
+      status: response.status,
+      statusText: response.statusText
+    };
+  }
+  connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
+    let socket;
+    try {
+      const encoded = [];
+      for (const [key, value] of requestHeaders || []) encoded.push([String(key), String(value)]);
+      const params = new URLSearchParams({
+        u: String(url),
+        h: transportBase64(JSON.stringify(encoded)),
+        p: transportBase64(JSON.stringify(Array.isArray(protocols) ? protocols : (protocols ? [protocols] : [])))
+      });
+      socket = new WebSocket(HTTP_RELAY.replace(/^http/, "ws") + "?" + params.toString());
+    } catch (error) {
+      onerror(String(error?.message || error));
+      return [() => {}, () => {}];
+    }
+    socket.binaryType = "arraybuffer";
+    socket.onopen = () => onopen("", "");
+    socket.onmessage = event => onmessage(event.data);
+    socket.onclose = event => onclose(event.code, event.reason);
+    socket.onerror = () => onerror("The Worker HTTP socket route failed");
+    return [
+      data => { try { socket.send(data); } catch { /* closing */ } },
+      (code, reason) => { try { socket.close(code, reason); } catch { /* closed */ } }
+    ];
+  }
+}
+async function createController(onProgress, relay = endpoint, http = false) {
   report("Registering service worker…", onProgress);
   registration = await timeout(
     navigator.serviceWorker.register(asset("sw.js"), {scope: base, updateViaCache: "none"}),
@@ -351,8 +489,13 @@ async function createController(onProgress) {
   // and a 429/503 that asks for a pause is honoured instead of retried at once.
   // CORS-capable hosts, including the Surge hub, are fetched directly; Epoxy
   // and libcurl are built only when a request actually needs the relay.
-  const transport = new HybridTransport(makeEpoxy, makeLibcurl);
-  console.info("[Seuss player] Transport: direct CORS when allowed, Epoxy over Wisp otherwise, libcurl fallback");
+  // The HTTP route gets the same 429/503 politeness as the tunnel transports.
+  const transport = http
+    ? new (politeTransport(WorkerHttpTransport))()
+    : new HybridTransport(() => makeEpoxy(relay), () => makeLibcurl(relay));
+  console.info("[Seuss player] Transport:", http
+    ? "Worker HTTP route"
+    : "direct CORS when allowed, Epoxy over Wisp otherwise, libcurl fallback");
   const instance = new window.$scramjetController.Controller({
     serviceworker: worker,
     transport,
@@ -375,8 +518,10 @@ async function createController(onProgress) {
 // Begin initializing when the dashboard loads, rather than on first Play.
 export function warmupPlayer() {
   if (!navigator.serviceWorker || controller || initialization) return;
-  initialization = createController().then(value => {
+  initialization = createController(undefined, endpoint, false).then(value => {
     controller = value;
+    controllerRelay = endpoint;
+    controllerHttp = false;
     return value;
   }).finally(() => { initialization = undefined; });
   // Observe background failures without swallowing them for an active Play request.
@@ -399,7 +544,7 @@ function frameHandleFor(controller, iframe) {
   return frameHandle;
 }
 
-export async function openProxied(iframe, url, onProgress) {
+export async function openProxied(iframe, url, onProgress, relay = endpoint, http = false) {
   const target = new URL(url);
   if (target.protocol !== "https:" ||
     ![...allowed].some(host => target.hostname === host || target.hostname.endsWith("." + host))) {
@@ -411,9 +556,22 @@ export async function openProxied(iframe, url, onProgress) {
   if (!navigator.serviceWorker)
     throw new Error("This browser does not support service workers.");
 
-  if (!controller) {
-    if (!initialization) initialization = createController(onProgress).then(value => {
+  // A card can name its own Wisp relay. The 2v2 card uses FreeWisp because the
+  // Worker's TCP tunnel cannot reach Cloudflare-fronted 2v2.io; other cards keep
+  // the Worker relay. The movie cards instead use the Worker's HTTP transport,
+  // which Cloudflare's own egress can reach. A relay or transport change needs a
+  // fresh controller because the transport is bound at startup.
+  if (!http) {
+    let relayUrl;
+    try { relayUrl = new URL(relay); } catch { throw new Error("The player relay URL is not valid."); }
+    if (relayUrl.protocol !== "wss:") throw new Error("The player relay must use wss://.");
+  }
+  if (initialization) { try { await initialization; } catch { /* retried below */ } }
+  if (!controller || controllerRelay !== relay || controllerHttp !== http) {
+    initialization = createController(onProgress, relay, http).then(value => {
       controller = value;
+      controllerRelay = relay;
+      controllerHttp = http;
       return value;
     }).finally(() => { initialization = undefined; });
     if (typeof onProgress === "function") {
