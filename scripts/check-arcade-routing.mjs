@@ -329,7 +329,7 @@ for(const [label,source,required] of [
   // without allow-same-origin, which is where a Blob URL comes out opaque.
   ["Blob:null cloak tab",cloak,["blobLauncher","SeussBlob.mount"]],
   ["Blob:null launcher module",blobModule,["shellDocument","launcherDocument","mount","URL.createObjectURL","blob:null","referrerpolicy=\"no-referrer\""]],
-  ["Seuss Search v3 page",searchPage,["<title>Seuss Search v3</title>","data-surface=\"search\"","<span class=\"pill\">V3</span>","id=\"monoParticles\"","id=\"searchForm\"","id=\"relayOpts\"","id=\"engineOpts\"","id=\"transportPill\"","id=\"diagRows\"","id=\"toLibrary\"","id=\"bootError\"","__seussMarkReady","mono.css","mono-effects.js","search-client.js?v=31"]],
+  ["Seuss Search v3 page",searchPage,["<title>Seuss Search v3</title>","data-surface=\"search\"","<span class=\"pill\">V3</span>","id=\"monoParticles\"","id=\"searchForm\"","id=\"relayOpts\"","id=\"engineOpts\"","id=\"transportPill\"","id=\"diagRows\"","id=\"toLibrary\"","id=\"bootError\"","id=\"fullscreenToggle\"","__seussMarkReady","mono.css","mono-effects.js","search-client.js?v=31"]],
   ["Monochrome library launch portal",html,["id=\"letterPortalToggle\"","role=\"switch\"","mono.css","mono-effects.js","SeussMono.portal"]],
   ["Letter portal effect",monoEffects,["function playPortal","letter-portal","prefers-reduced-motion","SeussMono","portal"]],
   ["Search particle field",monoEffects,["function startParticles","drawConnections","pointermove","prefers-reduced-motion","monoParticles"]],

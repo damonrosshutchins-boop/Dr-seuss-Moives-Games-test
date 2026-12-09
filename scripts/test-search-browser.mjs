@@ -148,6 +148,21 @@ try {
   assert.equal(await bootPage.locator("#bootReload").isVisible(), true);
   await bootPage.close();
 
+  // 1b. The fullscreen control is a state toggle: the click enters fullscreen
+  //     and aria-pressed follows. Esc is the browser's own exit, not scripted.
+  const fullPage = await (await contextFor("stub")).newPage();
+  await fullPage.goto(`${base}/seuss-search.html?fullscreen=1`, { waitUntil: "domcontentloaded" });
+  await fullPage.waitForFunction(() => window.__seussReady === true, null, { timeout: 30000 });
+  const fullToggle = fullPage.locator("#fullscreenToggle");
+  assert.equal(await fullToggle.getAttribute("aria-pressed"), "false");
+  await fullToggle.click();
+  await fullPage.waitForFunction(() => Boolean(document.fullscreenElement), null, { timeout: 5000 });
+  assert.equal(await fullToggle.getAttribute("aria-pressed"), "true");
+  await fullPage.evaluate(() => document.exitFullscreen());
+  await fullPage.waitForFunction(() => !document.fullscreenElement, null, { timeout: 5000 });
+  assert.equal(await fullToggle.getAttribute("aria-pressed"), "false");
+  await fullPage.close();
+
   // 2. A text/plain error document left by the static host is a failed relay
   //    load, not a successfully loaded page.
   const probePage = await (await contextFor("none")).newPage();
@@ -274,7 +289,7 @@ try {
   assert.equal(await shortsPage.locator("#bootError").isHidden(), true);
   await shortsPage.close();
 
-  console.log("Search browser checks passed: boot watchdog, text/plain relay failure, unreachable host, Shorts→watch, Josefin Sans, particles and landing dispersion.");
+  console.log("Search browser checks passed: boot watchdog, fullscreen toggle, text/plain relay failure, unreachable host, Shorts→watch, Josefin Sans, particles and landing dispersion.");
 } finally {
   await Promise.all(contexts.map(context => context.close().catch(() => {})));
   await browser?.close().catch(() => {});

@@ -63,6 +63,10 @@
     font-size:14px;color:var(--a-soft);text-decoration:none;transition:background .18s,transform .18s,border-color .18s}
   .actions button:hover,.actions a:hover{background:var(--a-wash);border-color:var(--a-blue);color:var(--a-blue-deep);transform:translateY(-1px)}
   .actions a{font-weight:700;font-size:13px}
+  /* The fullscreen button stays in the row as a state toggle: a blue fill says
+     the app already fills the screen. hidden must win over the row's display. */
+  .actions button[aria-pressed="true"]{background:var(--a-blue);border-color:var(--a-blue-deep);color:var(--a-white)}
+  .actions button[hidden]{display:none}
 
   /* ---------- landing: the new-tab card layout ---------- */
   .landing{width:min(860px,calc(100% - 24px));margin:12px auto;display:flex;flex-direction:column;gap:12px}
@@ -165,6 +169,15 @@
   .viewbar b{color:var(--a-ink);font-weight:700;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #frame{flex:1;width:100%;border:1px solid var(--a-line);border-radius:16px;background:var(--a-white);
     box-shadow:0 24px 60px -40px rgba(23,52,84,.9)}
+  /* Fullscreen a page on its own: the toolbar steps aside, the frame loses its
+     border and the viewbar stays as the small label for what is on screen. */
+  #view:fullscreen{padding:0;background:var(--a-card-solid)}
+  #view:fullscreen .viewbar{padding:6px 12px;margin:0;background:var(--a-card);border-bottom:1px solid var(--a-line)}
+  /* The toolbar is out of sight in page fullscreen, so the viewbar names the
+     way out instead of leaving only the browser's own hint. */
+  #view:fullscreen .viewbar::after{content:"Esc leaves fullscreen";font-size:9px;letter-spacing:.12em;
+    text-transform:uppercase;color:var(--a-mut);white-space:nowrap}
+  #view:fullscreen #frame{border:0;border-radius:0;box-shadow:none}
   .err{margin:10px 6px 0;padding:12px 15px;border-radius:13px;font-size:13px;line-height:1.55;
     color:var(--a-warn-ink);border:1px solid var(--a-warn-line);background:var(--a-warn-bg);display:none}
   .err.on{display:block}
@@ -296,7 +309,7 @@
   @media (max-width:560px){.boot-error{align-items:stretch;flex-wrap:wrap}.boot-error a,.boot-error button{flex:1 1 auto;text-align:center}}
   @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<link rel="stylesheet" href="./mono.css?v=7">
+<link rel="stylesheet" href="./mono.css?v=8">
 </head>
 <body>
 <noscript><div style="position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;padding:24px;background:#05070b;color:#eef4fb;font:600 15px/1.55 "Josefin Sans",system-ui,sans-serif;text-align:center;visibility:visible">This arcade needs JavaScript to unlock. Enable JavaScript, then reload.</div></noscript>
@@ -319,6 +332,7 @@
       <button type="button" id="forward" title="Forward" aria-label="Forward">→</button>
       <button type="button" id="reload" title="Reload page" aria-label="Reload">↻</button>
       <button type="button" id="home" title="New search" aria-label="New search">⌂</button>
+      <button type="button" id="fullscreenToggle" title="Fullscreen (F)" aria-label="Fullscreen" aria-pressed="false">⛶</button>
       <button type="button" id="cloakNow" title="Open a blank tab and apply the tab disguise" aria-label="Open cloaked">👻</button>
       <button type="button" id="settingsOpen" title="Settings" aria-label="Settings">⚙</button>
     </div>
@@ -1105,13 +1119,54 @@ $("reload").addEventListener("click", () => {
 });
 $("back").addEventListener("click", () => { try { frame.contentWindow.history.back(); } catch {} });
 $("forward").addEventListener("click", () => { try { frame.contentWindow.history.forward(); } catch {} });
+// Fullscreen: a page on screen fills the screen, and the landing fills the
+// whole app. The button is a state toggle (aria-pressed keeps the state), Esc
+// always leaves, and a page inside the viewport keeps its own fullscreen grant.
+// iPhones have no Fullscreen API, so the button hides instead of failing.
+const fullscreenButton = $("fullscreenToggle");
+const canFullscreen = typeof document.documentElement.requestFullscreen === "function";
+if (!canFullscreen) fullscreenButton.hidden = true;
+function paintFullscreen() {
+  const active = Boolean(document.fullscreenElement);
+  // Keep the name "Fullscreen" and let aria-pressed carry the state: a toggle
+  // that renames itself makes assistive technology say "Exit fullscreen,
+  // pressed", which reads as a contradiction.
+  fullscreenButton.setAttribute("aria-pressed", String(active));
+  fullscreenButton.title = active ? "Exit fullscreen (F or Esc)" : "Fullscreen (F)";
+}
+function fullscreenTarget() {
+  // A page on screen is what the reader wants to fill the screen; the landing
+  // has no page, so there the whole app fills it.
+  return view.classList.contains("on") ? view : document.documentElement;
+}
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (canFullscreen) await fullscreenTarget().requestFullscreen();
+  } catch (error) {
+    // A browser can refuse the request (not a user gesture, or a policy). The
+    // button then keeps its state; Esc and the next click still work.
+    console.warn("[Seuss search] Fullscreen was refused:", error);
+  } finally { paintFullscreen(); }
+}
+fullscreenButton.addEventListener("click", () => { void toggleFullscreen(); });
+document.addEventListener("fullscreenchange", paintFullscreen);
 
 addEventListener("keydown", event => {
   if (event.key === "/" && document.activeElement !== q && document.activeElement !== addr) {
     event.preventDefault();
     (view.classList.contains("on") ? addr : q).focus();
   }
+  if ((event.key === "f" || event.key === "F") && !event.ctrlKey && !event.metaKey &&
+      !event.altKey && !event.repeat) {
+    const active = document.activeElement;
+    if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable)) return;
+    event.preventDefault();
+    void toggleFullscreen();
+  }
   if (event.key === "Escape") {
+    // Esc leaves fullscreen first; the same key must not also go home.
+    if (document.fullscreenElement) return;
     if (!$("settings").hidden) { closeSettings(); return; }
     if (view.classList.contains("on")) $("home").click();
     else document.activeElement?.blur();
