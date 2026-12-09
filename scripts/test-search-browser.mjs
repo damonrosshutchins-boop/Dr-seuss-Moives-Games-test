@@ -156,10 +156,14 @@ try {
   const fullToggle = fullPage.locator("#fullscreenToggle");
   assert.equal(await fullToggle.getAttribute("aria-pressed"), "false");
   await fullToggle.click();
-  await fullPage.waitForFunction(() => Boolean(document.fullscreenElement), null, { timeout: 5000 });
+  // The paint follows the browser's fullscreenchange event, so wait for the
+  // attribute itself instead of reading it the moment the element appears.
+  await fullPage.waitForFunction(() => Boolean(document.fullscreenElement) &&
+    document.getElementById("fullscreenToggle").getAttribute("aria-pressed") === "true", null, { timeout: 5000 });
   assert.equal(await fullToggle.getAttribute("aria-pressed"), "true");
   await fullPage.evaluate(() => document.exitFullscreen());
-  await fullPage.waitForFunction(() => !document.fullscreenElement, null, { timeout: 5000 });
+  await fullPage.waitForFunction(() => !document.fullscreenElement &&
+    document.getElementById("fullscreenToggle").getAttribute("aria-pressed") === "false", null, { timeout: 5000 });
   assert.equal(await fullToggle.getAttribute("aria-pressed"), "false");
   await fullPage.close();
 
