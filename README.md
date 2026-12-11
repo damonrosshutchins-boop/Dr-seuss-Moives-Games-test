@@ -70,11 +70,15 @@ use that Worker and runs here.
 frames each one from this site. It exists for the address format
 `https://script.google.com/macros/s/<ID>/exec?id=<game>`.
 
-- `Code.gs` holds the game table and the `?id=` route; `index.html` holds the
-  picker and the frame. Apps Script cannot serve the game files or the proxy
-  worker, so every game still loads from `https://seuss-search-app.web.app`.
-- Update it with `cd appsscript && clasp push -f && clasp update-deployment
-  <deploymentId> --description "<note>"`. `.clasp.json` names the script.
+- `games.js` is the game table, generated from `library.js` by
+  `scripts/build-appsscript-games.mjs`. `npm run build:pages` rebuilds it, and
+  the routing audit fails when it is stale, so a new local game joins the Google
+  page without a hand copy. `Code.gs` holds the `?id=` route, and `index.html`
+  holds the picker and the frame. Apps Script cannot serve the game files or the
+  proxy worker, so every game still loads from `https://seuss-search-app.web.app`.
+- Update it with `npm run build:appsscript-games && cd appsscript && clasp push
+  -f && clasp update-deployment <deploymentId> --description "<note>"`.
+  `.clasp.json` names the script.
 - The account needs the Apps Script API turned on at
   `script.google.com/home/usersettings`, and the manifest publishes the page to
   anyone without a sign-in. A game marked `full tab` needs its own tab, and

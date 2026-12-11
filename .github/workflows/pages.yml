@@ -27,8 +27,14 @@ jobs:
           node --check scripts/build-site-mirrors.mjs
           node --check scripts/mirror-documents.mjs
           node --check scripts/gate-page.mjs
+          node --check scripts/appsscript-games.mjs
+          node --check scripts/build-appsscript-games.mjs
       - name: Test the Seuss Calls room protocol
         run: npm run test:calls
+      # Before the build regenerates the table: a catalogue change that was not
+      # committed with its generated table must fail here, not pass silently.
+      - name: Check the Apps Script game table matches library.js
+        run: node scripts/build-appsscript-games.mjs --check
       - run: npm run build:pages
       - name: Import provided Eaglercraft 26.2 HTML if publicly downloadable
         shell: bash

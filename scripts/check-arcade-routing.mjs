@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { libraryVersion } from "./stamp-library-version.mjs";
+import { expectedGamesFile } from "./appsscript-games.mjs";
 import { MIRROR_ORIGIN, HUB_ORIGIN, SURGE_MIRRORS, SITE_MIRRORS, mirrorPageUrl, sitePagePath, sitePageUrl } from "./surge-mirrors.mjs";
 import { MOVIE_MIRROR_ORIGIN, RELAY_ORIGIN as MOVIE_RELAY_ORIGIN, ARCADE_ORIGIN, MOVIE_MEDIA_FEATURES, MOVIE_MIRRORS } from "./movie-mirrors.mjs";
 
@@ -643,6 +644,13 @@ if(!devServer.includes("did not honor the byte range"))
   errors.push("Local BeamNG proxy accepts an upstream response that ignored Range");
 try{await fs.access(path.join("dist","games","beamng","index.html"));}
 catch{errors.push("BeamNG page is missing from the Pages build");}
+try{
+  const expectedGames=await expectedGamesFile();
+  const shippedGames=(await fs.readFile("appsscript/games.js","utf8")).replace(/\r\n/g,"\n");
+  if(shippedGames!==expectedGames)errors.push("appsscript/games.js is stale; run npm run build:appsscript-games so the Google page lists every local game");
+}catch(error){
+  errors.push("appsscript game list check failed: "+(error&&error.message?error.message:error));
+}
 if(errors.length){
   for(const error of errors)console.error("ROUTING CHECK FAILED:",error);
   process.exitCode=1;
