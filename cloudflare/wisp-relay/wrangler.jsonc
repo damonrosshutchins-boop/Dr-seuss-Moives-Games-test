@@ -9,7 +9,7 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WispRelay"] }],
   "vars": {
-    "ALLOWED_ORIGINS": "https://damonrosshutchins-boop.github.io,http://localhost:10000,http://127.0.0.1:10000",
+    "ALLOWED_ORIGINS": "https://damonrosshutchins-boop.github.io,https://seuss-search-app.web.app,http://localhost:10000,http://127.0.0.1:10000",
     "ALLOW_PRIVATE_IPS": "0",
     "ALLOW_DIRECT_IP": "1"
   }

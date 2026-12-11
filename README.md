@@ -45,6 +45,41 @@ The static site serves the Scramjet worker under the GitHub Pages repository pat
 
 GitHub Pages cannot run a Wisp server, so pages a browser cannot fetch with CORS depend on a relay. For the curated player that relay is the Cloudflare Worker below; for Search v3 it is FreeWisp or a custom self-hosted Wisp server. The Surge hub publishes a project-wide CORS policy, so its proxied pages are fetched directly and the relay is only their fallback. Game pages Scramjet cannot carry (EmulatorJS, Unity and live-service pages) are published with this site under `games/`, and only their bulk data comes from the pinned source hosts; Gorilla Tag's current boolonx build is the exception, because that host serves its complete Unity player directly. Local pages such as Horizon and Rocket League stay in this repository because they need same-origin isolation.
 
+## Firebase Hosting deployment
+
+The same build can publish to Firebase Hosting at
+`https://seuss-search-app.web.app` when a Google address is wanted instead of
+GitHub Pages:
+
+```bash
+npm run build:pages
+npx firebase-tools deploy --only hosting --project seuss-search-app
+```
+
+`firebase.json` publishes `dist/` and sends `sw.js` and every HTML page with
+`Cache-Control: no-cache`, so a returning visitor picks up a new worker version
+and a hashed asset name always exists in the release it asks for. `.firebaserc`
+names the project. The root of this host is the same arcade as Pages, but cards
+that call the Cloudflare Worker still allow only the GitHub Pages origin, so
+those cards can refuse `https://seuss-search-app.web.app`. Seuss Search does not
+use that Worker and runs here.
+
+## Seuss Games on Google Apps Script
+
+`appsscript/` holds a small Apps Script web app that lists the local games and
+frames each one from this site. It exists for the address format
+`https://script.google.com/macros/s/<ID>/exec?id=<game>`.
+
+- `Code.gs` holds the game table and the `?id=` route; `index.html` holds the
+  picker and the frame. Apps Script cannot serve the game files or the proxy
+  worker, so every game still loads from `https://seuss-search-app.web.app`.
+- Update it with `cd appsscript && clasp push -f && clasp update-deployment
+  <deploymentId> --description "<note>"`. `.clasp.json` names the script.
+- The account needs the Apps Script API turned on at
+  `script.google.com/home/usersettings`, and the manifest publishes the page to
+  anyone without a sign-in. A game marked `full tab` needs its own tab, and
+  fullscreen is best from the “Open in a full tab” link.
+
 ## Password gate
 
 Every entry page (`index.html`, `seuss-search.html` and `ares.html`) starts locked
@@ -362,6 +397,14 @@ normal popped-out window (and the in-page window). Chrome's Document PiP allows
 one programmatic resize per user gesture, so its grip offers Compact, Medium and
 Large sizes, while the PiP window border can still be dragged freely. The
 floating window's size is remembered for the next PiP or popup session.
+
+The voice stage carries a camera and a screen at the same time. When someone
+shares a screen with the camera on, every viewer sees the screen as a large
+window and the camera as a small window in its corner. The ⛶ button on the
+screen tile shows the same pair in fullscreen. Stopping the screen keeps the
+camera on, and stopping the camera keeps the screen. An older client that sends
+one video track still works: its lone stream shows as a screen when that client
+reports a screen share.
 
 ### Accounts
 

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; --bg:#0b0b0b; --panel:#151515; --edge:#2c2c2c; --text:#f2f0ea; --muted:#a0a0a0; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font-family:"Josefin Sans","Segoe UI",system-ui,Arial,sans-serif; }
+  body { display:flex; flex-direction:column; height:100dvh; }
+  header { flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:10px 14px; border-bottom:1px solid var(--edge); background:#080808; }
+  header .name { font-size:16px; letter-spacing:.4px; }
+  header .name b { font-weight:800; }
+  header .tools { display:flex; gap:8px; align-items:center; }
+  header a { color:var(--text); text-decoration:none; font:inherit; font-size:13px;
+    padding:7px 11px; border:1px solid var(--edge); border-radius:6px; background:#181818; }
+  header a:hover { background:#262626; }
+  main { flex:1 1 auto; min-height:0; }
+  #player { display:flex; flex-direction:column; height:100%; }
+  #player iframe { flex:1 1 auto; width:100%; border:0; background:#000; }
+  #tabs { flex:none; padding:8px 14px; font-size:12px; color:var(--muted);
+    border-bottom:1px solid var(--edge); background:var(--panel); }
+  #list { height:100%; overflow:auto; padding:18px 16px 40px; }
+  #list h1 { font-size:20px; margin:4px 0 4px; }
+  #list p { margin:0 0 18px; color:var(--muted); font-size:13px; max-width:60ch; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:10px; }
+  .game { display:flex; flex-direction:column; gap:4px; padding:12px 13px; border:1px solid var(--edge);
+    border-radius:8px; background:#121212; color:var(--text); text-decoration:none; }
+  .game:hover { background:#1e1e1e; border-color:#4a4a4a; }
+  .game span { font-size:14px; }
+  .game small { color:var(--muted); font-size:11px; letter-spacing:.3px; }
+</style>
+  <title><?= selected ? selected.name : "Seuss Games" ?></title>
+</head>
+<body>
+<header>
+  <div class="name"><b>Seuss Games</b></div>
+  <div class="tools">
+    <? if (selected) { ?>
+      <a href="<?= selected.url ?>" target="_blank" rel="noopener">Open in a full tab ↗</a>
+      <a href="<?= base ?>">Game list</a>
+    <? } else { ?>
+      <a href="<?= site ?>/seuss-search.html" target="_blank" rel="noopener">Seuss Search ↗</a>
+    <? } ?>
+  </div>
+</header>
+
+<? if (selected) { ?>
+<main id="player">
+  <div id="tabs">
+    <?= selected.name ?><? if (selected.fullTab) { ?> · this game needs its own tab: use “Open in a full tab”.<? } else { ?> · the full screen is best in its own tab: use “Open in a full tab”.<? } ?>
+  </div>
+  <iframe src="<?= selected.url ?>" title="<?= selected.name ?>"
+    allow="fullscreen; autoplay; gamepad; microphone; camera; clipboard-write; screen-wake-lock"
+    allowfullscreen referrerpolicy="no-referrer"></iframe>
+</main>
+<? } else { ?>
+<main id="list">
+  <h1>Pick a game</h1>
+  <p><?= games.length ?> local games. Each one opens in this page and loads from the site.
+    The page asks for the site password once. The full screen is best in its own tab,
+    so use “Open in a full tab” when you want it. A game marked “full tab” needs its
+    own tab to start.</p>
+  <div class="grid">
+    <? for (var i = 0; i < games.length; i++) { ?>
+      <a class="game" href="<?= base ?>?id=<?= games[i].id ?>">
+        <span><?= games[i].name ?></span>
+        <? if (games[i].fullTab) { ?><small>FULL TAB</small><? } ?>
+      </a>
+    <? } ?>
+  </div>
+</main>
+<? } ?>
+</body>
+</html>

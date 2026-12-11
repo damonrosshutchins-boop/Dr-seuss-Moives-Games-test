@@ -9,6 +9,7 @@ cloudflare/wisp-relay/.wrangler/
 surge-games/
 surge-mirror/
 surge-movies/
+.firebase/
 
 # Local secrets and Supabase CLI state
 .env

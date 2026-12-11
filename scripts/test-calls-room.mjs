@@ -898,6 +898,13 @@ async function act(context, id, type, extra = {}) {
 
   await act(context, "camera-user", "camera", { on: true, screen: true });
   assert.equal(context.room.users().find(user => user.id === "camera-user").screen, true, "screen sharing is broadcast as a video presence");
+  await act(context, "camera-user", "camera", { on: true, screen: true, cam: true });
+  const sharedBoth = context.room.users().find(user => user.id === "camera-user");
+  assert.equal(sharedBoth.screen, true, "a screen share and a camera are announced together");
+  assert.equal(sharedBoth.camera, true, "the camera stays on beside a screen share");
+  await act(context, "camera-user", "camera", { on: true, screen: false, cam: true });
+  assert.equal(context.room.members.get("camera-user").screen, false, "turning the screen off keeps the camera");
+  assert.equal(context.room.members.get("camera-user").camera, true, "the camera flag survives stopping the screen");
   await act(context, "camera-user", "camera", { on: false });
   assert.equal(context.room.users().find(user => user.id === "camera-user").screen, false, "stopping a screen share clears the screen flag");
   await act(context, "camera-user", "camera", { on: true });

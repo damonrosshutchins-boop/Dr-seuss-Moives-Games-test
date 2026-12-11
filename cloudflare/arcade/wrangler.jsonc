@@ -18,7 +18,7 @@
     { "tag": "v4", "new_sqlite_classes": ["CallsRoomServer"] }
   ],
   "vars": {
-    "ALLOWED_ORIGINS": "https://damonrosshutchins-boop.github.io,http://localhost:8080,http://127.0.0.1:8080",
+    "ALLOWED_ORIGINS": "https://damonrosshutchins-boop.github.io,https://seuss-search-app.web.app,http://localhost:8080,http://127.0.0.1:8080",
     "ALLOW_PRIVATE_IPS": "0",
     "ALLOW_DIRECT_IP": "1"
   }

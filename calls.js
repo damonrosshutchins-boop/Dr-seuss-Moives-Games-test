@@ -281,6 +281,7 @@
       queues: new Map(),
       audio: new Map(),
       videoStreams: new Map(),
+      screenStreams: new Map(),
       videos: new Map(),
       retried: new Set()
     }
@@ -1190,8 +1191,7 @@
           // Re-assert a local self-mute after a reconnect; the fresh server
           // member starts unmuted even though the mic track is still disabled.
           if (state.voice.muted) send({ t: "mute", muted: true });
-          if (state.voice.screenOn) send({ t: "camera", on: true, screen: true });
-          else if (state.voice.cameraOn) send({ t: "camera", on: true, screen: false });
+          if (state.voice.screenOn || state.voice.cameraOn) sendMediaState();
           if (state.voice.stream) applyLocalTrack();
           if (state.voice.cameraStream) applyLocalVideoTrack();
         }
@@ -3344,26 +3344,84 @@
     state.voice.videos.delete(id);
   }
 
+  const stageFullscreenDocs = new WeakSet();
+
+  function bindStageFullscreen() {
+    const doc = (els.stage && els.stage.ownerDocument) || document;
+    if (!doc || !doc.addEventListener || stageFullscreenDocs.has(doc)) return;
+    stageFullscreenDocs.add(doc);
+    doc.addEventListener("fullscreenchange", () => renderVoiceStage());
+  }
+
+  function toggleScreenFullscreen(tile, button) {
+    const doc = tile.ownerDocument || document;
+    if (doc.fullscreenElement) {
+      if (doc.exitFullscreen) Promise.resolve(doc.exitFullscreen()).catch(() => {});
+      return;
+    }
+    const request = tile.requestFullscreen || tile.webkitRequestFullscreen;
+    if (request) {
+      Promise.resolve(request.call(tile)).then(() => {
+        if (!button) return;
+        button.title = "Exit fullscreen";
+        button.setAttribute("aria-label", "Exit fullscreen");
+      }).catch(() => {
+        notify("The shared screen could not go fullscreen.", true);
+      });
+      return;
+    }
+    const screenVideo = tile.querySelector("video.calls-tile-screen-video");
+    if (screenVideo && screenVideo.webkitEnterFullscreen) {
+      screenVideo.webkitEnterFullscreen();
+      return;
+    }
+    notify("This browser cannot fullscreen the shared screen.", true);
+  }
+
   function renderVoiceStage() {
+    const doc = (els.stage && els.stage.ownerDocument) || document;
+    // Rebuilding the stage would drop a screen that someone is watching in
+    // fullscreen. Keep it while that share is live; leave fullscreen when the
+    // share ends, then paint the latest stage.
+    if (doc.fullscreenElement && els.stage.contains(doc.fullscreenElement)) {
+      const sharedId = doc.fullscreenElement.dataset.userId;
+      const owner = state.users.find(item => item.id === sharedId);
+      const self = Boolean(state.me && sharedId === state.me.id);
+      const stillShared = self ? state.voice.screenOn : Boolean(owner && owner.voice && owner.screen);
+      if (stillShared) return;
+      Promise.resolve(doc.exitFullscreen()).catch(() => {});
+    }
+    bindStageFullscreen();
     const inVoice = state.users.filter(user => user.voice);
     els.voiceCta.hidden = state.voice.on;
     els.stage.replaceChildren();
     const seenVideos = new Set();
     for (const user of inVoice) {
       const self = Boolean(state.me && user.id === state.me.id);
-      const stream = self
-        ? (state.voice.screenOn ? state.voice.screenStream : state.voice.cameraOn ? state.voice.cameraStream : null)
+      // A peer from before this change sends only one video track and no camera
+      // flag beside its screen flag, so that lone stream is treated as a screen.
+      const legacyScreen = !user.camera && !self ? state.voice.videoStreams.get(user.id) : null;
+      const liveScreen = self
+        ? (state.voice.screenOn ? state.voice.screenStream : null)
+        : (user.screen ? state.voice.screenStreams.get(user.id) || legacyScreen : null);
+      const liveCamera = self
+        ? (state.voice.cameraOn ? state.voice.cameraStream : null)
         : (user.camera ? state.voice.videoStreams.get(user.id) : null);
-      const hasVideo = Boolean(stream && stream.getVideoTracks().some(track => track.readyState === "live"));
+      const hasScreen = Boolean(liveScreen && liveScreen.getVideoTracks().some(track => track.readyState === "live"));
+      const hasCamera = Boolean(liveCamera && liveCamera.getVideoTracks().some(track => track.readyState === "live"));
       const tile = document.createElement("div");
-      tile.className = "calls-tile" + (self ? " calls-tile-self" : "") + (hasVideo ? " calls-tile-has-video" : "");
+      tile.className = "calls-tile" + (self ? " calls-tile-self" : "")
+        + (hasScreen ? " calls-tile-screen" : hasCamera ? " calls-tile-has-video" : "");
       tile.dataset.userId = user.id;
       const meta = document.createElement("small");
       if (!state.connected) meta.textContent = "Offline";
       else if (user.muted) meta.textContent = "Muted";
-      else if (self) meta.textContent = state.voice.screenOn ? "Sharing your screen" : state.voice.cameraOn ? "Camera on" : state.voice.stream ? "Microphone live" : "Listening";
-      else if (user.screen && hasVideo) meta.textContent = "Screen sharing";
-      else if (hasVideo) meta.textContent = "Camera on";
+      else if (self) meta.textContent = state.voice.screenOn
+        ? (state.voice.cameraOn ? "Sharing your screen + camera" : "Sharing your screen")
+        : state.voice.cameraOn ? "Camera on" : state.voice.stream ? "Microphone live" : "Listening";
+      else if (user.screen && hasScreen) meta.textContent = user.camera ? "Screen + camera" : "Screen sharing";
+      else if (hasScreen) meta.textContent = "Screen sharing";
+      else if (hasCamera) meta.textContent = "Camera on";
       else if (user.screen) meta.textContent = "Screen connecting…";
       else if (user.camera) meta.textContent = "Camera connecting…";
       else if (state.voice.peers.has(user.id)) {
@@ -3372,10 +3430,41 @@
       } else {
         meta.textContent = state.voice.on ? "Ringing…" : "In voice";
       }
-      if (hasVideo) {
-        const video = videoForTile(user.id, stream);
-        video.setAttribute("aria-label", user.name + (user.screen ? (self ? " (your screen)" : "'s screen") : (self ? " (your camera)" : "'s camera")));
-        seenVideos.add(user.id);
+      if (hasScreen) {
+        const screenVideo = videoForTile(user.id + ":screen", liveScreen);
+        screenVideo.className = "calls-tile-screen-video";
+        screenVideo.setAttribute("aria-label", displayNameFor(user) + (self ? "'s screen (you)" : "'s screen"));
+        seenVideos.add(user.id + ":screen");
+        tile.append(screenVideo);
+        if (hasCamera) {
+          // The second window: the camera stays visible in the corner, also in
+          // fullscreen, so everyone sees the screen and the person at once.
+          const pip = videoForTile(user.id + ":camera", liveCamera);
+          pip.className = "calls-tile-pip";
+          pip.setAttribute("aria-label", displayNameFor(user) + (self ? "'s camera (you)" : "'s camera"));
+          seenVideos.add(user.id + ":camera");
+          tile.append(pip);
+        }
+        const full = document.createElement("button");
+        full.type = "button";
+        full.className = "calls-tile-fullscreen";
+        full.title = "Fullscreen this screen";
+        full.setAttribute("aria-label", "Fullscreen this screen");
+        full.textContent = "⛶";
+        full.addEventListener("click", () => toggleScreenFullscreen(tile, full));
+        tile.append(full);
+        const caption = document.createElement("span");
+        caption.className = "calls-tile-caption";
+        const name = document.createElement("b");
+        name.textContent = displayNameFor(user) + (self ? " (you)" : "");
+        caption.append(name, meta);
+        tile.append(caption);
+      } else if (hasCamera) {
+        const video = videoForTile(user.id + ":camera", liveCamera);
+        // This element may be the PiP reused after the screen stopped.
+        video.className = "";
+        video.setAttribute("aria-label", displayNameFor(user) + (self ? "'s camera (you)" : "'s camera"));
+        seenVideos.add(user.id + ":camera");
         const caption = document.createElement("span");
         caption.className = "calls-tile-caption";
         const name = document.createElement("b");
@@ -3393,8 +3482,8 @@
       }
       els.stage.append(tile);
     }
-    for (const id of [...state.voice.videos.keys()]) {
-      if (!seenVideos.has(id)) clearTileVideo(id);
+    for (const key of [...state.voice.videos.keys()]) {
+      if (!seenVideos.has(key)) clearTileVideo(key);
     }
     if (!inVoice.length) {
       const empty = document.createElement("p");
@@ -4087,7 +4176,7 @@
       parts.push(state.retry >= 3 ? "Offline" : "Reconnecting…");
     } else if (state.voice.on) {
       parts.push(inVoice === 1 ? "1 in voice" : inVoice + " in voice");
-      if (state.voice.screenOn) parts.push("sharing screen");
+      if (state.voice.screenOn) parts.push(state.voice.cameraOn ? "screen + camera" : "sharing screen");
       else if (state.voice.cameraOn) parts.push("camera on");
       else parts.push(state.voice.stream ? "mic live" : "listening");
       if (state.voice.muted) parts.push("muted");
@@ -4252,7 +4341,7 @@
     };
     pc.ontrack = event => {
       const stream = event.streams[0] || new MediaStream([event.track]);
-      if (event.track.kind === "video") attachRemoteVideo(id, stream);
+      if (event.track.kind === "video") attachRemoteVideo(id, stream, videoSlot(pc, event.transceiver));
       else attachRemote(id, stream);
     };
     pc.onconnectionstatechange = () => {
@@ -4281,14 +4370,21 @@
     // transceivers made in advance: the latter stay unassociated (mid: null)
     // and the video never reaches the other peer.
     const audioTransceiver = pc.addTransceiver("audio", { direction: "sendrecv" });
-    const videoTransceiver = pc.addTransceiver("video", { direction: "sendrecv" });
+    // Two video m-lines, always in the same order: camera first, screen second.
+    // Both exist before the first offer, so turning either on later only swaps a
+    // track and never renegotiates.
+    const cameraTransceiver = pc.addTransceiver("video", { direction: "sendrecv" });
+    const screenTransceiver = pc.addTransceiver("video", { direction: "sendrecv" });
     const track = state.voice.stream && state.voice.stream.getAudioTracks()[0];
     if (track) audioTransceiver.sender.replaceTrack(track).catch(() => {});
-    const videoTrack = localVideoTrack();
-    if (videoTrack) videoTransceiver.sender.replaceTrack(videoTrack).catch(() => {});
+    const cameraTrack = localCameraTrack();
+    if (cameraTrack) cameraTransceiver.sender.replaceTrack(cameraTrack).catch(() => {});
+    const screenTrack = localScreenTrack();
+    if (screenTrack) screenTransceiver.sender.replaceTrack(screenTrack).catch(() => {});
   }
 
   function addAnswerMedia(pc) {
+    let videoIndex = 0;
     for (const transceiver of pc.getTransceivers()) {
       const kind = transceiver.receiver && transceiver.receiver.track
         ? transceiver.receiver.track.kind
@@ -4297,9 +4393,9 @@
       // setRemoteDescription creates these as recvonly. Opt into sending before
       // createAnswer so the answer is sendrecv in both directions.
       transceiver.direction = "sendrecv";
-      const track = kind === "audio"
-        ? state.voice.stream && state.voice.stream.getAudioTracks()[0]
-        : localVideoTrack();
+      let track = null;
+      if (kind === "audio") track = state.voice.stream && state.voice.stream.getAudioTracks()[0];
+      else track = videoIndex++ === 0 ? localCameraTrack() : localScreenTrack();
       transceiver.sender.replaceTrack(track || null).catch(() => {});
     }
   }
@@ -4365,9 +4461,15 @@
     audio.play().catch(() => {});
   }
 
-  function attachRemoteVideo(id, stream) {
+  function videoSlot(pc, transceiver) {
+    const videos = pc.getTransceivers().filter(item => item.receiver && item.receiver.track && item.receiver.track.kind === "video");
+    return videos.indexOf(transceiver) === 1 ? "screen" : "camera";
+  }
+
+  function attachRemoteVideo(id, stream, kind) {
     if (!stream || !stream.getVideoTracks().length) return;
-    state.voice.videoStreams.set(id, stream);
+    if (kind === "screen") state.voice.screenStreams.set(id, stream);
+    else state.voice.videoStreams.set(id, stream);
     renderVoiceStage();
   }
 
@@ -4383,18 +4485,16 @@
     state.voice.peers.delete(id);
     state.voice.queues.delete(id);
     state.voice.videoStreams.delete(id);
+    state.voice.screenStreams.delete(id);
+    for (const key of [...state.voice.videos.keys()]) {
+      if (key === id || key.startsWith(id + ":")) clearTileVideo(key);
+    }
 
     const audio = state.voice.audio.get(id);
     if (audio) {
       audio.srcObject = null;
       audio.remove();
       state.voice.audio.delete(id);
-    }
-    const video = state.voice.videos.get(id);
-    if (video) {
-      video.srcObject = null;
-      video.remove();
-      state.voice.videos.delete(id);
     }
   }
 
@@ -4569,7 +4669,7 @@
       state.voice.cameraOn = false;
       state.voice.cameraSwitching = false;
       applyLocalVideoTrack();
-      if (state.voice.on) send({ t: "camera", on: false });
+      sendMediaState();
       renderVoiceCard();
       renderVoiceStage();
       updateMini();
@@ -4611,19 +4711,36 @@
     }
   }
 
-  function localVideoTrack() {
-    if (state.voice.screenOn && state.voice.screenStream) {
-      return state.voice.screenStream.getVideoTracks()[0] || null;
-    }
-    return state.voice.cameraStream && state.voice.cameraStream.getVideoTracks()[0] || null;
+  function localCameraTrack() {
+    return state.voice.cameraStream ? state.voice.cameraStream.getVideoTracks()[0] || null : null;
   }
 
+  function localScreenTrack() {
+    return state.voice.screenStream ? state.voice.screenStream.getVideoTracks()[0] || null : null;
+  }
+
+
   function applyLocalVideoTrack() {
-    const track = localVideoTrack();
     for (const pc of state.voice.peers.values()) {
-      const transceiver = pc.getTransceivers().find(item => item.receiver && item.receiver.track && item.receiver.track.kind === "video");
-      if (transceiver) transceiver.sender.replaceTrack(track).catch(() => {});
+      const videos = pc.getTransceivers().filter(item => {
+        const kind = item.receiver && item.receiver.track
+          ? item.receiver.track.kind
+          : item.sender && item.sender.track ? item.sender.track.kind : "";
+        return kind === "video";
+      });
+      if (videos[0]) videos[0].sender.replaceTrack(localCameraTrack()).catch(() => {});
+      if (videos[1]) videos[1].sender.replaceTrack(localScreenTrack()).catch(() => {});
     }
+  }
+
+  function sendMediaState() {
+    if (!state.voice.on) return;
+    send({
+      t: "camera",
+      on: state.voice.cameraOn || state.voice.screenOn,
+      screen: state.voice.screenOn,
+      cam: state.voice.cameraOn
+    });
   }
 
   function stopCamera(announce) {
@@ -4635,7 +4752,7 @@
     state.voice.cameraOn = false;
     if (stream) for (const track of stream.getTracks()) track.stop();
     applyLocalVideoTrack();
-    if (announce !== false && state.voice.on) send({ t: "camera", on: false });
+    if (announce !== false) sendMediaState();
     renderVoiceCard();
     renderVoiceStage();
     updateMini();
@@ -4661,7 +4778,7 @@
       state.voice.screenPending = false;
       state.voice.screenRequest += 1;
       applyLocalVideoTrack();
-      if (state.voice.on) send({ t: "camera", on: false });
+      sendMediaState();
       renderVoiceCard();
       renderVoiceStage();
       updateMini();
@@ -4676,7 +4793,7 @@
     state.voice.screenOn = false;
     if (stream) for (const track of stream.getTracks()) track.stop();
     applyLocalVideoTrack();
-    if (announce !== false && state.voice.on) send({ t: "camera", on: false });
+    if (announce !== false) sendMediaState();
     renderVoiceCard();
     renderVoiceStage();
     updateMini();
@@ -4692,12 +4809,6 @@
       return;
     }
     if (state.voice.screenPending) return;
-    // A camera request that is still waiting on permission must not finish
-    // after the screen picker and replace the shared screen with the camera.
-    if (state.voice.cameraPending) {
-      state.voice.cameraRequest += 1;
-      state.voice.cameraPending = false;
-    }
     const media = screenMedia();
     if (!media || !media.getDisplayMedia) {
       notify("Screen sharing is not available in this browser. Use Chrome, Edge or Firefox on a desktop.", true);
@@ -4731,14 +4842,13 @@
       updateMini();
       return;
     }
-    // One video m-line carries either the camera or the screen. Stopping the
-    // camera keeps both peers on the same transceiver and needs no renegotiation.
-    if (state.voice.cameraStream) stopCamera(false);
+    // The screen owns the second video m-line, so the camera can stay on. Both
+    // tracks reach every peer at once and neither needs a renegotiation.
     state.voice.screenStream = stream;
     state.voice.screenOn = true;
     track.addEventListener("ended", screenEnded(stream));
     applyLocalVideoTrack();
-    send({ t: "camera", on: true, screen: true });
+    sendMediaState();
     renderVoiceCard();
     renderVoiceStage();
     updateMini();
@@ -4754,14 +4864,13 @@
       return;
     }
     if (state.voice.cameraPending) return;
-    if (state.voice.screenOn) stopScreenShare(true);
     const live = await enableCamera();
     if (!state.voice.on) return;
     if (!live) {
       notify("Camera unavailable — allow camera access in the browser, then try again.", true);
       return;
     }
-    send({ t: "camera", on: true, screen: false });
+    sendMediaState();
     renderVoiceCard();
     renderVoiceStage();
     updateMini();
@@ -4889,6 +4998,7 @@
     }
     state.voice.videos.clear();
     state.voice.videoStreams.clear();
+    state.voice.screenStreams.clear();
     dropPeers();
     state.voice.retried.clear();
     if (announce !== false && wasOn) {

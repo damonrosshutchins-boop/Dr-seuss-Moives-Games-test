@@ -2346,7 +2346,7 @@ export class CallsRoom {
       case "dmOpen": return this.dmOpen(member, data);
       case "voice": return this.voice(member, data.on === true);
       case "mute": return this.mute(member, data.muted === true);
-      case "camera": return this.camera(member, data.on === true, data.screen === true);
+      case "camera": return this.camera(member, data.on === true, data.screen === true, typeof data.cam === "boolean" ? data.cam : undefined);
       case "signal": return this.signal(member, data);
       case "moderate": return this.moderate(member, data);
       case "setServerRank": return this.setServerRank(member, data);
@@ -2831,11 +2831,15 @@ export class CallsRoom {
     this.announceUsers(member.serverId);
   }
 
-  camera(member, on, screen = false) {
+  camera(member, on, screen = false, cam) {
     if (!member.voice) return;
-    if (member.camera === on && member.screen === (on && screen)) return;
-    member.camera = on;
-    member.screen = on && screen;
+    // `on` still means "some video is live". Old clients send no `cam`, so a
+    // screen share without it keeps its historical meaning: screen only.
+    const wantScreen = on === true && screen === true;
+    const wantCamera = on === true && (typeof cam === "boolean" ? cam : !wantScreen);
+    if (member.camera === wantCamera && member.screen === wantScreen) return;
+    member.camera = wantCamera;
+    member.screen = wantScreen;
     this.announceUsers(member.serverId);
   }
 
