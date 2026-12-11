@@ -1172,7 +1172,7 @@
         state.dmThreads = Array.isArray(data.dmThreads) ? data.dmThreads : [];
         state.servers = Array.isArray(data.servers) ? data.servers : [];
         state.histories = data.histories && typeof data.histories === "object" ? data.histories : {};
-        if (data.server && Array.isArray(data.server.channels) && !data.server.channels.some(channel => channel.id === state.view)) {
+        if (data.server && Array.isArray(data.server.channels) && state.view !== "friends" && !data.server.channels.some(channel => channel.id === state.view)) {
           const text = data.server.channels.find(channel => channel.kind === "text");
           state.view = text ? text.id : "global";
         }
@@ -1431,7 +1431,7 @@
         state.servers = state.servers.map(server => server.id === data.server.id ? data.server : server);
         const rolesChanged = rolesBefore !== JSON.stringify(Array.isArray(state.server.roles) ? state.server.roles : []);
         let channelChanged = false;
-        if (!state.server.channels.some(channel => channel.id === state.view)) {
+        if (state.view !== "friends" && !state.server.channels.some(channel => channel.id === state.view)) {
           const text = state.server.channels.find(channel => channel.kind === "text");
           state.view = text ? text.id : "global";
           channelChanged = true;
@@ -2428,6 +2428,8 @@
     closeModMenu();
     closeProfile();
     closeSocialSurfaces();
+    // The next sign-in also opens on the conversations, not on a channel.
+    state.pendingFriendsView = true;
     showGate("");
     renderAll();
     renderAnnouncements();
@@ -3003,6 +3005,14 @@
       tab.addEventListener("click", () => {
         state.friendsTab = tab.dataset.friendsTab || "friends";
         renderFriends();
+      });
+      tab.addEventListener("keydown", event => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const step = event.key === "ArrowRight" ? 1 : -1;
+        const next = els.friendsTabs[(els.friendsTabs.indexOf(tab) + step + els.friendsTabs.length) % els.friendsTabs.length];
+        next.focus();
+        next.click();
       });
     }
   }

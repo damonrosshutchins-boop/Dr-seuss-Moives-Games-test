@@ -81,14 +81,14 @@ main>header{position:relative;z-index:3}
    <section class="calls-friends" id="callsFriendsView" aria-label="Friends and direct messages" hidden>
     <div class="calls-friends-bar">
      <div class="calls-friends-tabs" role="tablist" aria-label="Friends">
-      <button type="button" class="calls-friends-tab active" role="tab" data-friends-tab="friends" aria-selected="true">Friends</button>
-      <button type="button" class="calls-friends-tab" role="tab" data-friends-tab="online" aria-selected="false">Online</button>
-      <button type="button" class="calls-friends-tab" role="tab" data-friends-tab="all" aria-selected="false">All</button>
+      <button type="button" class="calls-friends-tab active" role="tab" data-friends-tab="friends" aria-selected="true" aria-controls="callsFriendsBody">Friends</button>
+      <button type="button" class="calls-friends-tab" role="tab" data-friends-tab="online" aria-selected="false" aria-controls="callsFriendsBody">Online</button>
+      <button type="button" class="calls-friends-tab" role="tab" data-friends-tab="all" aria-selected="false" aria-controls="callsFriendsBody">All</button>
       <button type="button" class="calls-friends-add" id="callsFriendsAdd">Add friend</button>
      </div>
      <label class="calls-friends-search"><span aria-hidden="true">⌕</span><input id="callsFriendsSearch" type="search" placeholder="Search people" aria-label="Search people"></label>
     </div>
-    <div class="calls-friends-body" id="callsFriendsBody"></div>
+    <div class="calls-friends-body" id="callsFriendsBody" role="tabpanel" aria-label="Friends"></div>
    </section>
    <section class="calls-chat" id="callsChatView" aria-label="Global chat">
     <div class="calls-messages" id="callsMessages" aria-live="polite"></div>

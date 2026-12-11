@@ -3811,5 +3811,15 @@ body.calls-no-select {
   #callsOverlay .calls-friends-bar { padding: 10px 12px; }
   #callsOverlay .calls-friends-search { flex: 1 1 100%; max-width: none; margin-left: 0; }
   #callsOverlay .calls-friends-body { padding: 12px; }
-  #callsOverlay .calls-dm-block { max-height: 26%; }
+
+  /* The phone sidebar is a short strip, so the inbox runs sideways: one row
+     of conversation chips instead of a clipped vertical list. */
+  #callsOverlay .calls-dm-block { flex: 1 1 100%; order: 2; max-height: none; padding-bottom: 2px; }
+  #callsOverlay .calls-dm-block .calls-group { display: block; margin: 0 8px 2px; }
+  #callsOverlay .calls-me { order: 3; }
+  #callsOverlay .calls-channels { order: 4; }
+  #callsOverlay .calls-voice-card { order: 5; }
+  #callsOverlay .calls-dm-list { flex-direction: row; gap: 6px; overflow-x: auto; overflow-y: hidden; }
+  #callsOverlay .calls-dm-item { flex: 0 0 auto; width: auto; max-width: 190px; }
+  #callsOverlay .calls-dm-item small { display: none; }
 }
