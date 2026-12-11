@@ -1506,6 +1506,15 @@ async function act(context, id, type, extra = {}) {
     return history.messages.map(message => message.text);
   })(), ["Secret\nhello"], "the conversation loads from either side");
   assert.equal((await act(context, "bo", "dmOpen", { key: "cy" })).messages.length, 0, "a fresh pair starts empty");
+  const inbox = context.room.dmThreadsFor(context.room.accounts.ada);
+  const boThread = inbox.find(entry => entry.key === "bo");
+  assert.equal(boThread && boThread.person.name, "Bo", "the DM inbox names the other person");
+  assert.equal(boThread && boThread.last.text, "Secret\nhello", "the DM inbox carries the last message");
+  assert.equal(boThread && boThread.last.mine, true, "the DM inbox marks the latest message as sent");
+  assert.equal(context.room.dmThreadsFor(context.room.accounts.cy).length, 0, "a stranger has no inbox until a message is sent");
+  const boWelcomeAgain = await join(context, "bo-inbox", { name: "Bo", clientId: "client-bo-inbox" });
+  assert.equal(boWelcomeAgain.t, "welcome");
+  assert.deepEqual(boWelcomeAgain.dmThreads.map(entry => entry.key), ["ada"], "the welcome carries the DM inbox");
 
   // A DM cannot target yourself, and retyped account keys still resolve.
   assert.equal(await act(context, "ada", "dm", { to: "ada", text: "loop" }), undefined);

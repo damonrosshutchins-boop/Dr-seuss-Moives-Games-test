@@ -964,6 +964,43 @@ export class CallsRoom {
     });
   }
 
+  dmInbox(member) {
+    const account = this.accounts[member.key];
+    if (!account) return;
+    this.send(member.id, { t: "dmThreads", threads: this.dmThreadsFor(account) });
+  }
+
+  // The DM inbox for one account: every conversation it takes part in, newest
+  // first, with the other person's public profile and a short last line. The
+  // welcome carries it so the page can open on the conversations instead of a
+  // channel. A conversation that was emptied still counts as a thread.
+  dmThreadsFor(account) {
+    if (!account) return [];
+    const rows = [];
+    for (const [pair, thread] of Object.entries(this.threads)) {
+      const parts = pair.split("|").map(part => {
+        try { return decodeURIComponent(part); } catch { return ""; }
+      });
+      if (parts.length !== 2 || !parts.includes(account.key)) continue;
+      const otherKey = parts[0] === account.key ? parts[1] : parts[0];
+      if (!otherKey) continue;
+      const person = this.person(otherKey);
+      if (!person) continue;
+      const last = Array.isArray(thread.messages) && thread.messages.length
+        ? thread.messages[thread.messages.length - 1]
+        : null;
+      rows.push({
+        key: otherKey,
+        person,
+        at: Number(thread.updatedAt) || 0,
+        last: last
+          ? { text: cleanText(last.text).slice(0, 80), at: Number(last.ts) || 0, mine: last.from === account.key }
+          : null
+      });
+    }
+    return rows.sort((left, right) => right.at - left.at).slice(0, CALLS_LIMITS.dmThreadsMax);
+  }
+
   snapshot() {
     return {
       version: 5,
@@ -2281,6 +2318,8 @@ export class CallsRoom {
       // Friends and pending requests are per account, so they travel with the
       // welcome instead of the room-wide user list.
       social: this.socialFor(account),
+      // The DM inbox travels with the welcome, so the client can open on it.
+      dmThreads: this.dmThreadsFor(account),
       // The PNG background travels in the serverUpdated frame immediately
       // after this welcome. Keeping it out of the welcome leaves room for the
       // histories and the online user list in the opening frame.
@@ -2344,6 +2383,7 @@ export class CallsRoom {
       case "friendRemove": return this.friendRemove(member, data);
       case "dm": return this.dm(member, data);
       case "dmOpen": return this.dmOpen(member, data);
+      case "dmInbox": return this.dmInbox(member);
       case "voice": return this.voice(member, data.on === true);
       case "mute": return this.mute(member, data.muted === true);
       case "camera": return this.camera(member, data.on === true, data.screen === true, typeof data.cam === "boolean" ? data.cam : undefined);

@@ -402,6 +402,15 @@ one programmatic resize per user gesture, so its grip offers Compact, Medium and
 Large sizes, while the PiP window border can still be dragged freely. The
 floating window's size is remembered for the next PiP or popup session.
 
+### Direct messages home
+
+Seuss Calls opens on a Friends page, built from the Discord friends screen: a
+**Friends** button and a **Direct messages** list in the sidebar, tabs for
+Friends, Online and All, a search box, and **Add friend**. Clicking a
+conversation or a person opens the private chat. The room sends the inbox with
+the welcome, so a new message moves its conversation to the top without a
+reload.
+
 The voice stage carries a camera and a screen at the same time. When someone
 shares a screen with the camera on, every viewer sees the screen as a large
 window and the camera as a small window in its corner. The ⛶ button on the

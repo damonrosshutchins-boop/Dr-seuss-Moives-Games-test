@@ -65,6 +65,13 @@
     guildStatus: $("callsGuildStatus"),
     channels: [],
     channelList: $("callsChannelList"),
+    friendsLink: $("callsFriendsLink"),
+    dmList: $("callsDmList"),
+    friendsView: $("callsFriendsView"),
+    friendsBody: $("callsFriendsBody"),
+    friendsSearch: $("callsFriendsSearch"),
+    friendsAdd: $("callsFriendsAdd"),
+    friendsTabs: [...overlay.querySelectorAll("[data-friends-tab]")],
     serverList: $("callsServerList"),
     createServer: $("callsCreateServer"),
     discoverServers: $("callsDiscoverServers"),
@@ -253,6 +260,10 @@
     userCard: null,
     friendDialogOpen: false,
     dm: { peer: null, messages: [], loading: false, error: "", timer: 0, pendingText: "", sending: false },
+    dmThreads: [],
+    friendsTab: "friends",
+    friendsQuery: "",
+    pendingFriendsView: false,
     pendingImage: "",
     images: new Map(),
     imageRequests: new Set(),
@@ -1158,6 +1169,7 @@
           state.previousServerId = data.server.id;
         }
         state.announceSeen = storedSeen();
+        state.dmThreads = Array.isArray(data.dmThreads) ? data.dmThreads : [];
         state.servers = Array.isArray(data.servers) ? data.servers : [];
         state.histories = data.histories && typeof data.histories === "object" ? data.histories : {};
         if (data.server && Array.isArray(data.server.channels) && !data.server.channels.some(channel => channel.id === state.view)) {
@@ -1165,6 +1177,10 @@
           state.view = text ? text.id : "global";
         }
         if (!state.histories[state.view] && Array.isArray(data.history)) state.histories[state.view] = data.history;
+        if (state.pendingFriendsView) {
+          state.pendingFriendsView = false;
+          state.view = "friends";
+        }
         state.bans = Array.isArray(data.bans) ? data.bans : [];
         state.announcements = Array.isArray(data.announcements) ? data.announcements : [];
         state.users = Array.isArray(data.users) ? data.users : [];
@@ -1370,6 +1386,13 @@
       }
       case "dmHistory": {
         receiveDmHistory(data);
+        break;
+      }
+      case "dmThreads": {
+        // The inbox after a reopen: the panel wipes it on close and asks again.
+        state.dmThreads = Array.isArray(data.threads) ? data.threads : [];
+        renderDmList();
+        if (state.view === "friends") renderFriends();
         break;
       }
       case "announcement": {
@@ -1587,6 +1610,9 @@
     els.mini.classList.add("hidden");
     state.unread = 0;
     updateMini();
+    // Seuss Calls opens on the conversations and friends, as the DM home. Set
+    // this before the gate: a first visit signs in after this returns.
+    state.pendingFriendsView = true;
     if (!state.name && !state.token) {
       showGate("");
       return;
@@ -1594,6 +1620,11 @@
     connect();
     renderAll();
     requestAnimationFrame(positionCallsWindow);
+    if (state.connected && state.me) {
+      state.pendingFriendsView = false;
+      setView("friends");
+      send({ t: "dmInbox" });
+    }
     if (state.view === "global") setTimeout(() => els.input.focus(), 30);
   }
 
@@ -2537,7 +2568,7 @@
 
   function renderChannels() {
     const channels = state.server && Array.isArray(state.server.channels) && state.server.channels.length ? state.server.channels : LOBBY_CHANNELS;
-    if (!channels.some(channel => channel.id === state.view)) {
+    if (state.view !== "friends" && !channels.some(channel => channel.id === state.view)) {
       const first = channels.find(channel => channel.kind === "text");
       state.view = first ? first.id : "global";
     }
@@ -2585,27 +2616,42 @@
   }
 
   function renderChannel() {
-    const channel = currentChannel() || LOBBY_CHANNELS.find(item => item.id === state.view) || LOBBY_CHANNELS[0];
-    const kind = channel ? channel.kind : "text";
+    const friends = state.view === "friends";
+    const channel = friends
+      ? null
+      : currentChannel() || LOBBY_CHANNELS.find(item => item.id === state.view) || LOBBY_CHANNELS[0];
+    const kind = friends ? "friends" : channel ? channel.kind : "text";
     for (const button of els.channels) {
-      const active = button.dataset.callsView === channel.id;
+      const active = !friends && button.dataset.callsView === channel.id;
       button.classList.toggle("active", active);
       if (active) button.setAttribute("aria-current", "true");
       else button.removeAttribute("aria-current");
     }
+    if (els.friendsLink) {
+      els.friendsLink.classList.toggle("active", friends);
+      if (friends) els.friendsLink.setAttribute("aria-current", "page");
+      else els.friendsLink.removeAttribute("aria-current");
+    }
     els.chatView.hidden = kind !== "text";
     els.announceView.hidden = kind !== "announcements";
     els.voiceView.hidden = kind !== "voice";
-    els.viewIcon.textContent = kind === "voice" ? "🔊" : kind === "announcements" ? "📢" : "#";
+    if (els.friendsView) els.friendsView.hidden = kind !== "friends";
+    els.viewIcon.textContent = friends ? "👥" : kind === "voice" ? "🔊" : kind === "announcements" ? "📢" : "#";
     if (els.pollButton) els.pollButton.hidden = kind !== "text";
-    els.viewTitle.textContent = channel ? channel.name : "global";
-    els.viewTopic.textContent = kind === "voice"
-      ? "Voice channel — " + (state.voice.on ? "you are connected" : "join to talk")
-      : kind === "announcements"
-        ? (channel.topic || "Announcements — only admins can post here.")
-        : (channel.topic || "Everyone in this server sees this channel.");
+    els.viewTitle.textContent = friends ? "Friends" : channel ? channel.name : "global";
+    els.viewTopic.textContent = friends
+      ? "Your direct messages, friends and everyone online."
+      : kind === "voice"
+        ? "Voice channel — " + (state.voice.on ? "you are connected" : "join to talk")
+        : kind === "announcements"
+          ? (channel.topic || "Announcements — only admins can post here.")
+          : (channel.topic || "Everyone in this server sees this channel.");
     els.membersToggle.setAttribute("aria-pressed", String(!els.members.classList.contains("calls-members-hidden")));
     renderVoiceStage();
+    if (friends) {
+      renderFriends();
+      return;
+    }
     if (kind === "text") scrollToBottom(true);
     if (kind === "announcements") {
       markAnnouncementsSeen();
@@ -2624,6 +2670,8 @@
     renderVoiceCard();
     renderBans();
     renderMuteState();
+    renderDmList();
+    renderFriends();
     updateMini();
     setGuildStatus("");
   }
@@ -2796,6 +2844,169 @@
     }
   }
 
+  function personFromKey(key) {
+    if (!key) return null;
+    const online = state.users.find(user => personKey(user) === key);
+    if (online) return online;
+    const thread = state.dmThreads.find(entry => personKey(entry.person) === key || personKey({ key: entry.key }) === key);
+    if (thread && thread.person) return thread.person;
+    return state.social.incoming.get(key) || null;
+  }
+
+  function friendPeople() {
+    return [...state.social.friends]
+      .map(key => personFromKey(key) || { key, name: key })
+      .sort((left, right) => displayNameFor(left).localeCompare(displayNameFor(right), "en", { sensitivity: "base" }));
+  }
+
+  function dmDay(at) {
+    if (!at) return "";
+    const date = new Date(at);
+    if (date.toDateString() === new Date().toDateString()) return dmTime(at);
+    return date.toLocaleDateString([], { month: "short", day: "numeric" });
+  }
+
+  // The sidebar inbox: one row per conversation, newest first.
+  function renderDmList() {
+    if (!els.dmList) return;
+    els.dmList.replaceChildren();
+    const threads = [...state.dmThreads].sort((left, right) => (Number(right.at) || 0) - (Number(left.at) || 0));
+    if (!threads.length) {
+      const empty = document.createElement("p");
+      empty.className = "calls-dm-empty";
+      empty.textContent = "No conversations yet.";
+      els.dmList.append(empty);
+      return;
+    }
+    for (const entry of threads) {
+      const person = entry.person || { key: entry.key, name: entry.key };
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "calls-dm-item";
+      button.title = "Open your conversation with " + displayNameFor(person);
+      const avatar = document.createElement("span");
+      avatar.className = "calls-avatar calls-avatar-sm";
+      applyAvatar(avatar, displayNameFor(person), person.avatar, person.color);
+      const copy = document.createElement("b");
+      copy.textContent = displayNameFor(person);
+      const time = document.createElement("small");
+      time.textContent = dmDay(Number(entry.at));
+      button.append(avatar, copy, time);
+      button.addEventListener("click", () => openDm(person));
+      els.dmList.append(button);
+    }
+  }
+
+  function friendsGroup(body, label) {
+    const head = document.createElement("p");
+    head.className = "calls-friends-group";
+    head.textContent = label;
+    body.append(head);
+  }
+
+  function friendsEmpty(body, label) {
+    const empty = document.createElement("p");
+    empty.className = "calls-friends-empty";
+    empty.textContent = label;
+    body.append(empty);
+  }
+
+  function friendCard(person, online) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "calls-friend-card";
+    row.title = "Message " + displayNameFor(person);
+    const avatar = document.createElement("span");
+    avatar.className = "calls-avatar calls-avatar-sm";
+    applyAvatar(avatar, displayNameFor(person), person.avatar, person.color);
+    const copy = document.createElement("span");
+    copy.className = "calls-member-copy";
+    const name = document.createElement("b");
+    name.textContent = displayNameFor(person);
+    if (person.color) name.style.color = person.color;
+    const small = document.createElement("small");
+    small.textContent = online ? (person.voice ? "In voice" : person.status || "Online") : "Offline";
+    copy.append(name, small);
+    const go = document.createElement("span");
+    go.className = "calls-friend-msg";
+    go.textContent = "Message";
+    row.append(avatar, copy, go);
+    row.addEventListener("click", () => openDm(person));
+    return row;
+  }
+
+  // The Friends page: friends, friends online, and everyone else to start a DM.
+  function renderFriends() {
+    const body = els.friendsBody;
+    if (!body) return;
+    for (const tab of els.friendsTabs) {
+      const active = tab.dataset.friendsTab === state.friendsTab;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", String(active));
+    }
+    body.replaceChildren();
+    const query = state.friendsQuery.trim().toLowerCase();
+    const matches = person => !query
+      || displayNameFor(person).toLowerCase().includes(query)
+      || String(person.name || "").toLowerCase().includes(query);
+    if (state.friendsTab === "all") {
+      const self = state.me && state.me.id;
+      const people = state.users
+        .filter(user => user.id !== self && matches(user))
+        .sort((left, right) => displayNameFor(left).localeCompare(displayNameFor(right), "en", { sensitivity: "base" }));
+      if (!people.length) {
+        friendsEmpty(body, query ? "No one matches that search." : "No one else is online right now.");
+        return;
+      }
+      friendsGroup(body, "Everyone online — " + people.length);
+      for (const person of people) body.append(friendCard(person, true));
+      return;
+    }
+    const onlineKeys = new Set(state.users.map(user => personKey(user)));
+    const friends = friendPeople().filter(matches);
+    if (state.friendsTab === "online") {
+      const list = friends.filter(person => onlineKeys.has(personKey(person)));
+      friendsGroup(body, "Online — " + list.length);
+      if (!list.length) {
+        friendsEmpty(body, query ? "No friends match that search." : "None of your friends are online right now.");
+        return;
+      }
+      for (const person of list) body.append(friendCard(person, true));
+      return;
+    }
+    if (!friends.length) {
+      friendsEmpty(body, query ? "No friends match that search." : "No friends yet. Use All or Add friend to find people.");
+      return;
+    }
+    const online = friends.filter(person => onlineKeys.has(personKey(person)));
+    const offline = friends.filter(person => !onlineKeys.has(personKey(person)));
+    if (online.length) {
+      friendsGroup(body, "Online — " + online.length);
+      for (const person of online) body.append(friendCard(person, true));
+    }
+    if (offline.length) {
+      friendsGroup(body, "Offline — " + offline.length);
+      for (const person of offline) body.append(friendCard(person, false));
+    }
+  }
+
+  function wireFriends() {
+    if (els.friendsLink) els.friendsLink.addEventListener("click", () => setView("friends"));
+    if (els.friendsAdd) els.friendsAdd.addEventListener("click", () => openFriendDialog());
+    if (els.friendsSearch) {
+      els.friendsSearch.addEventListener("input", () => {
+        state.friendsQuery = els.friendsSearch.value;
+        renderFriends();
+      });
+    }
+    for (const tab of els.friendsTabs) {
+      tab.addEventListener("click", () => {
+        state.friendsTab = tab.dataset.friendsTab || "friends";
+        renderFriends();
+      });
+    }
+  }
+
   function openFriendDialog() {
     if (!els.friendDialog) return;
     state.friendDialogOpen = true;
@@ -2817,6 +3028,8 @@
     closeUserCard();
     closeFriendDialog();
     state.social = { friends: new Set(), incoming: new Map(), outgoing: new Set() };
+    state.dmThreads = [];
+    renderDmList();
     renderFriendRequests();
     if (els.noticeText) els.noticeText.textContent = "";
     if (els.notice) els.notice.hidden = true;
@@ -2947,6 +3160,24 @@
 
   function receiveDm(data) {
     if (!data || !data.message) return;
+    const threadKey = String(data.key || "").toLocaleLowerCase();
+    const other = threadKey
+      ? personFromKey(threadKey) || data.from || { key: threadKey, name: threadKey }
+      : null;
+    if (threadKey && other) {
+      state.dmThreads = state.dmThreads.filter(entry => personKey({ key: entry.key }) !== threadKey);
+      state.dmThreads.unshift({
+        key: threadKey,
+        person: other,
+        at: Number(data.message.ts) || Date.now(),
+        last: {
+          text: String(data.message.text || "").slice(0, 80),
+          at: Number(data.message.ts) || Date.now(),
+          mine: String(data.message.from || "").toLocaleLowerCase() === personKey(state.me)
+        }
+      });
+      renderDmList();
+    }
     if (String(data.message.from || "").toLocaleLowerCase() === personKey(state.me)) {
       const pending = state.dm.pendingText;
       state.dm.sending = false;
@@ -4170,7 +4401,7 @@
   function updateMini() {
     const inVoice = state.users.filter(user => user.voice).length;
     const channel = currentChannel();
-    els.miniTitle.textContent = !state.connected ? "Seuss Calls" : state.voice.on ? "Voice connected" : channel ? (channel.kind === "voice" ? "🔊 " : channel.kind === "announcements" ? "📢 " : "#") + channel.name : "#global";
+    els.miniTitle.textContent = !state.connected ? "Seuss Calls" : state.voice.on ? "Voice connected" : state.view === "friends" ? "Friends" : channel ? (channel.kind === "voice" ? "🔊 " : channel.kind === "announcements" ? "📢 " : "#") + channel.name : "#global";
     const parts = [];
     if (!state.connected) {
       parts.push(state.retry >= 3 ? "Offline" : "Reconnecting…");
@@ -5071,6 +5302,18 @@
 
   /* ------------------------------------------------------------------ events */
   function setView(view) {
+    if (view === "friends") {
+      state.view = "friends";
+      closeReactionPicker();
+      closeEmojiPicker();
+      closeImageLightbox();
+      closeMessageEditor();
+      state.typing.clear();
+      renderTyping();
+      renderChannel();
+      updateAnnounceDot();
+      return;
+    }
     const channels = state.server && Array.isArray(state.server.channels) && state.server.channels.length ? state.server.channels : LOBBY_CHANNELS;
     const channel = channels.find(item => item.id === view);
     state.view = channel ? channel.id : (channels.find(item => item.kind === "text") || LOBBY_CHANNELS[0]).id;
@@ -6150,6 +6393,8 @@
     }
     body.querySelector("[data-server-close]").addEventListener("click", closeServerDialog);
   }
+
+  wireFriends();
 
   // The library can repaint its navigation after this script boots, which
   // replaces the original button node. Delegate the open action so a repaint

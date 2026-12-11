@@ -42,6 +42,11 @@ main>header{position:relative;z-index:3}
   </aside>
   <aside class="calls-sidebar" aria-label="Channels">
    <div class="calls-guild"><div class="calls-guild-copy"><b id="callsGuildName">Seuss Lounge</b><select id="callsMobileServers" class="calls-mobile-servers" aria-label="Switch server" hidden></select><small id="callsGuildStatus" data-state="busy">Connecting…</small></div><div class="calls-guild-actions"><button type="button" id="callsInviteButton" class="calls-icon" title="Invite people" aria-label="Invite people">🔗</button><button type="button" id="callsServerSettings" class="calls-icon" title="Server settings" aria-label="Server settings">⚙</button></div></div>
+   <button type="button" class="calls-friends-link" id="callsFriendsLink"><span aria-hidden="true">👥</span> Friends</button>
+   <div class="calls-dm-block">
+    <p class="calls-group">Direct messages</p>
+    <div class="calls-dm-list" id="callsDmList"></div>
+   </div>
    <nav class="calls-channels" id="callsChannelList" aria-label="Channels"></nav>
    <div class="calls-voice-users" id="callsVoiceUsers" aria-label="People in voice" hidden></div>
    <div class="calls-voice-card" id="callsVoiceCard" hidden>
@@ -73,6 +78,18 @@ main>header{position:relative;z-index:3}
     </div>
    </header>
    <div class="calls-notice" id="callsNotice" role="status" aria-live="polite" hidden><span id="callsNoticeText"></span><button type="button" id="callsRetry" class="calls-notice-retry" hidden>Retry</button></div>
+   <section class="calls-friends" id="callsFriendsView" aria-label="Friends and direct messages" hidden>
+    <div class="calls-friends-bar">
+     <div class="calls-friends-tabs" role="tablist" aria-label="Friends">
+      <button type="button" class="calls-friends-tab active" role="tab" data-friends-tab="friends" aria-selected="true">Friends</button>
+      <button type="button" class="calls-friends-tab" role="tab" data-friends-tab="online" aria-selected="false">Online</button>
+      <button type="button" class="calls-friends-tab" role="tab" data-friends-tab="all" aria-selected="false">All</button>
+      <button type="button" class="calls-friends-add" id="callsFriendsAdd">Add friend</button>
+     </div>
+     <label class="calls-friends-search"><span aria-hidden="true">⌕</span><input id="callsFriendsSearch" type="search" placeholder="Search people" aria-label="Search people"></label>
+    </div>
+    <div class="calls-friends-body" id="callsFriendsBody"></div>
+   </section>
    <section class="calls-chat" id="callsChatView" aria-label="Global chat">
     <div class="calls-messages" id="callsMessages" aria-live="polite"></div>
     <div class="calls-typing" id="callsTyping" aria-live="polite" hidden></div>

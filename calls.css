@@ -3623,3 +3623,193 @@ body.calls-no-select {
     padding: 12px 14px;
   }
 }
+
+/* ------------------------------------------------------ friends and DMs */
+#callsOverlay .calls-friends-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 8px 2px;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #949ba4;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-friends-link:hover { background: #35373c; color: #dbdee1; }
+#callsOverlay .calls-friends-link.active { background: #404249; color: #fff; }
+#callsOverlay .calls-friends-link > span { width: 18px; text-align: center; }
+
+#callsOverlay .calls-dm-block {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 32%;
+  padding: 0 8px 6px;
+}
+
+#callsOverlay .calls-dm-block .calls-group { margin: 10px 8px 4px; }
+
+#callsOverlay .calls-dm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#callsOverlay .calls-dm-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #b5bac1;
+  text-align: left;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-dm-item:hover { background: #35373c; color: #fff; }
+
+#callsOverlay .calls-dm-item b {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#callsOverlay .calls-dm-item small { margin-left: auto; color: #80848e; font-size: 10px; }
+#callsOverlay .calls-dm-empty { margin: 2px 8px 4px; color: #80848e; font-size: 11px; }
+
+#callsOverlay .calls-friends {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#callsOverlay .calls-friends[hidden] { display: none; }
+
+#callsOverlay .calls-friends-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border-bottom: 1px solid #232428;
+}
+
+#callsOverlay .calls-friends-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+
+#callsOverlay .calls-friends-tab {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #b5bac1;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-friends-tab:hover { background: #35373c; color: #fff; }
+#callsOverlay .calls-friends-tab.active { background: #404249; color: #fff; }
+
+#callsOverlay .calls-friends-add {
+  margin-left: 4px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #5865f2;
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-friends-add:hover { background: #4752c4; }
+
+#callsOverlay .calls-friends-search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 160px;
+  max-width: 320px;
+  margin-left: auto;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #1e1f22;
+  color: #949ba4;
+}
+
+#callsOverlay .calls-friends-search input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: #f2f3f5;
+  font-size: 13px;
+  outline: none;
+}
+
+#callsOverlay .calls-friends-body {
+  flex: 1;
+  min-height: 0;
+  padding: 16px 20px 24px;
+  overflow-y: auto;
+}
+
+#callsOverlay .calls-friends-group {
+  margin: 18px 0 6px;
+  color: #949ba4;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+#callsOverlay .calls-friends-group:first-child { margin-top: 0; }
+
+#callsOverlay .calls-friend-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #f2f3f5;
+  text-align: left;
+  cursor: pointer;
+}
+
+#callsOverlay .calls-friend-card:hover { background: #35373c; }
+#callsOverlay .calls-friend-card .calls-member-copy { flex: 1; min-width: 0; }
+#callsOverlay .calls-friend-card b { display: block; font-size: 14px; }
+#callsOverlay .calls-friend-card small { display: block; color: #b5bac1; font-size: 11px; }
+
+#callsOverlay .calls-friend-msg {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #4e5058;
+  color: #fff;
+  font-size: 11px;
+}
+
+#callsOverlay .calls-friend-card:hover .calls-friend-msg { background: #5865f2; }
+#callsOverlay .calls-friends-empty { margin: 18px 0; color: #949ba4; font-size: 13px; }
+
+@media (max-width: 640px) {
+  #callsOverlay .calls-friends-bar { padding: 10px 12px; }
+  #callsOverlay .calls-friends-search { flex: 1 1 100%; max-width: none; margin-left: 0; }
+  #callsOverlay .calls-friends-body { padding: 12px; }
+  #callsOverlay .calls-dm-block { max-height: 26%; }
+}
