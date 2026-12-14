@@ -30,7 +30,10 @@ export function localGames(entries) {
   for (const entry of entries) {
     if (!entry || entry.kind !== "game") continue;
     const url = String(entry.url || "");
-    if (!url.startsWith(GAMES_PREFIX)) {
+    // A game played from the Worker keeps its launcher page on this site, so
+    // the Google page still frames the same-site copy through appsscriptPage.
+    const explicit = String(entry.appsscriptPage || "");
+    if (!url.startsWith(GAMES_PREFIX) && !explicit) {
       // A game marked local belongs to this site, so a URL elsewhere would be
       // left off the Google page without a word. Fail rather than drop it.
       if (entry.local === true) {
@@ -41,7 +44,7 @@ export function localGames(entries) {
     const game = {
       id: String(entry.id || ""),
       name: String(entry.name || ""),
-      path: url.slice(GAMES_PREFIX.length),
+      path: explicit || url.slice(GAMES_PREFIX.length),
       fullTab: Boolean(entry.newTab || entry.needsIsolation)
     };
     if (!game.id || !game.name || !game.path) {

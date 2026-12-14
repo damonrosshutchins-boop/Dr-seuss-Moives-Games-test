@@ -72,7 +72,7 @@ const relayHost="seuss-arcade-relay.damonrosshutchins.workers.dev";
 // The Worker's /mirror/* page routes are gone. Every former mirror card now
 // names the same-site games/<slug>/ document, and scripts/surge-mirrors.mjs is
 // the single map that the builders, the catalogue and this audit share.
-const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/2v2/","/approved-games/needle/"]);
+const relayRoutes=new Set(["/","/movies/shuttle/","/movies/movy/","/movies/projection/","/movies/youshows/","/approved-games/2v2/","/approved-games/needle/","/approved-games/zelda-oot/"]);
 const entries=rows.map(line=>({
   id:line.match(/^\{id:'([^']+)'/)?.[1],
   url:line.match(/url:'([^']+)'/)?.[1],
@@ -149,6 +149,16 @@ for(const mirror of SURGE_MIRRORS){
   const entry=entries.find(candidate=>candidate.id===mirror.id);
   if(!entry){errors.push("Game mirror card is missing: "+mirror.id);continue;}
   const pageUrl=sitePageUrl(mirror);
+  if(mirror.id==="zelda-oot"){
+    // Zelda plays in the Worker's .dev frame: the launcher, the emulator and the
+    // two game parts all come from the relay, so the card names that route and
+    // the fallback tab stays there too.
+    const proxied="https://"+relayHost+"/approved-games/zelda-oot/";
+    if(entry.url!==proxied)errors.push("zelda-oot: card must load the Worker launcher");
+    if(!entry.direct)errors.push("zelda-oot: card must frame the proxied launcher");
+    if(entry.openInTab!==proxied)errors.push("zelda-oot: fallback tab must stay on the Worker launcher");
+    continue;
+  }
   if(mirror.host==="mirror"){
     // The catalogue plays the copy published with this site, never the
     // separate Surge host; the Surge project stays a browsable fallback.
@@ -336,7 +346,7 @@ for(const [label,source,required] of [
   ["Search particle field",monoEffects,["function startParticles","drawConnections","pointermove","prefers-reduced-motion","monoParticles"]],
   ["Seuss Search relay choice",searchClient,["readRelay","writeRelay","relayUrlError","seuss-relay","DEFAULT_RELAY","BLOCKED_RELAY_HOSTS"]],
   ["Cloudflare relay worker",arcadeWorker,["cloudflare:sockets","class WispRelay","wisp-1","ALLOW_PRIVATE_IPS"]],
-  ["Pinned game routes",arcadeWorker,["emu-4.2.3","https://cdn.emulatorjs.org/4.2.3/data/","zelda-oot/rom.n64.part1","centipede/rom.zip","run2/Run2.swf","run2/ruffle.js","run2/4d882486fa9bfce731b9.wasm","run2/f7f28eb60b84863611ca.wasm","uwuclient/cluwuclient.html.part1","uwuclient/cluwuclient.html.part2","/approved-games/uwu-client/index.html","tomb-mask/UnityLoader.js","tomb-mask/totm.json","tomb-mask/totm.data.unityweb","tomb-mask/totm.wasm.code.unityweb","tomb-mask/totm.wasm.framework.unityweb","snow-rider/Build/UnityLoader.js","snow-rider/Build/SnowRider3D-gd-1.json","snow-rider/Build/SnowRider3D-gd-1.data.unityweb","snow-rider/Build/SnowRider3D-gd-1.wasm.code.unityweb","snow-rider/Build/SnowRider3D-gd-1.wasm.framework.unityweb.js","btd6Commit","gartenCommit","gartenFiles","/approved-assets/garten/","a82c94ea3e9a2f2cbc2e1d925007947134b4f156","repoHalloweenCommit","approvedRepoHalloweenFile","/approved-assets/repo-halloween/","edd5e11fae76bfe8966633f19a6e43935874a8b4","approvedBtd6Asset","/approved-assets/btd6/","9546494b3052e8e078fb28df7430ac35f42a8787"]],
+  ["Pinned game routes",arcadeWorker,["emu-4.2.3","https://cdn.emulatorjs.org/4.2.3/data/","zelda-oot/rom.n64.part1","ZELDA_ROUTE","ZELDA_LAUNCHER","serveZeldaLauncher","centipede/rom.zip","run2/Run2.swf","run2/ruffle.js","run2/4d882486fa9bfce731b9.wasm","run2/f7f28eb60b84863611ca.wasm","uwuclient/cluwuclient.html.part1","uwuclient/cluwuclient.html.part2","/approved-games/uwu-client/index.html","tomb-mask/UnityLoader.js","tomb-mask/totm.json","tomb-mask/totm.data.unityweb","tomb-mask/totm.wasm.code.unityweb","tomb-mask/totm.wasm.framework.unityweb","snow-rider/Build/UnityLoader.js","snow-rider/Build/SnowRider3D-gd-1.json","snow-rider/Build/SnowRider3D-gd-1.data.unityweb","snow-rider/Build/SnowRider3D-gd-1.wasm.code.unityweb","snow-rider/Build/SnowRider3D-gd-1.wasm.framework.unityweb.js","btd6Commit","gartenCommit","gartenFiles","/approved-assets/garten/","a82c94ea3e9a2f2cbc2e1d925007947134b4f156","repoHalloweenCommit","approvedRepoHalloweenFile","/approved-assets/repo-halloween/","edd5e11fae76bfe8966633f19a6e43935874a8b4","approvedBtd6Asset","/approved-assets/btd6/","9546494b3052e8e078fb28df7430ac35f42a8787"]],
   ["1v1.LOL pinned Unity route",arcadeWorker,["oneVOneCommit","af28b6e4c6ac08827a3404d33defd626cd236f74","n-101-1/1@","/approved-assets/imported/1v1/","new URL(file, base)"]],
   ["1v1.LOL Firebase relay",arcadeWorker,["FIREBASE_ROUTE","firebaseUpstreams","identitytoolkit","securetoken.googleapis.com","firestore.googleapis.com","serve11FirebaseSdk","handleFirebaseRelay","firebaseSdkAssets"]],
   ["Gamble With Your Friends pinned Cloudflare route",arcadeWorker,["gambleCommit","d7b3ac61ce6d2cb98e212dfa01ba0df413539a53","Camzzz-vrgt/gamble-with-your-friends-web","approvedGambleFile","gambleRoute"]],

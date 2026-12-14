@@ -250,9 +250,16 @@ try {
   assert.match(snapshot.alert, /opened after a slow start/);
   await close();
 
-  // The Surge hub's EmulatorJS and Unity launchers are published with this
-  // site, so their cards frame ./games/<id>/index.html and never request the
-  // hub. The launcher needs no network to prove the local launch path.
+  // Zelda plays in the Worker's proxied frame, so the card frames the relay
+  // launcher and never asks the Surge hub. The mocked launcher proves the
+  // player wiring without a network.
+  await page.route("https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/zelda-oot/**", route =>
+    route.fulfill({
+      status: 200,
+      headers: { "content-type": "text/html; charset=utf-8", "access-control-allow-origin": "*" },
+      body: "<!doctype html><title>Zelda launcher</title>"
+    })
+  );
   const hubRequests = [];
   page.on("request", request => {
     try {
@@ -263,24 +270,16 @@ try {
   await zelda.scrollIntoViewIfNeeded();
   await zelda.locator(".play").click();
   await open();
-  // The Zelda launcher starts the emulator on its own and reports progress, so
-  // the shell keeps its loading banner. The routing claim is the frame's src.
+  // The routing claim is the frame's src: the proxied .dev launcher, not the
+  // site's own copy and not a Surge page.
+  const proxiedFrame = "https://seuss-arcade-relay.damonrosshutchins.workers.dev/approved-games/zelda-oot/";
   await page.waitForFunction(
-    () => /\/games\/zelda-oot\/index\.html$/.test(document.getElementById("frame").getAttribute("src") || ""),
-    null,
+    expected => document.getElementById("frame").getAttribute("src") === expected,
+    proxiedFrame,
     { timeout: 10000 }
   );
-  const localFrame = await page.evaluate(() => document.getElementById("frame").getAttribute("src"));
-  assert.match(localFrame, /\/games\/zelda-oot\/index\.html$/);
-  // The launcher starts by itself and messages the shell. Every remote request
-  // is blocked here, so its first message is either a check or the failure.
-  await page.waitForFunction(
-    () => /^(Checking the emulator|Downloading the game file|Could not start the game)/.test(
-      document.getElementById("viewerStatus").textContent
-    ),
-    null,
-    { timeout: 15000 }
-  );
+  const frameSrc = await page.evaluate(() => document.getElementById("frame").getAttribute("src"));
+  assert.equal(frameSrc, proxiedFrame);
   assert.deepEqual(hubRequests, []);
   await close();
   assert.deepEqual(pageErrors, []);

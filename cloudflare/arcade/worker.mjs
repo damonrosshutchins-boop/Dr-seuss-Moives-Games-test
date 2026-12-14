@@ -969,6 +969,30 @@ const pinnedUnitySources = [
   ["snow-rider/", "https://cdn.jsdelivr.net/gh/Vrkids2009/snowrider3d@6b7c2b9167b592528b221428414e63f06c4640b9/", "https://raw.githubusercontent.com/Vrkids2009/snowrider3d/6b7c2b9167b592528b221428414e63f06c4640b9/"]
 ];
 
+// Zelda plays from this Worker so the launcher, the EmulatorJS runtime and the
+// two 32 MB game parts all arrive from one proxied .dev host. The launcher HTML
+// is published with the site; fetching it here keeps one copy of the page.
+const ZELDA_ROUTE = "/approved-games/zelda-oot/";
+const ZELDA_LAUNCHER = "https://seuss-search-app.web.app/games/zelda-oot/index.html";
+const ZELDA_RUNTIME = "emu-4.2.3";
+
+async function serveZeldaLauncher(request) {
+  const upstream = await fetch(ZELDA_LAUNCHER, {
+    cf: { cacheTtl: 120, cacheEverything: true },
+    headers: { accept: "text/html" }
+  });
+  if (!upstream.ok) return textError(502, "The Zelda launcher is unavailable.");
+  const html = await upstream.text();
+  return new Response(html, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "public, max-age=120",
+      "access-control-allow-origin": "*",
+      "x-content-type-options": "nosniff"
+    }
+  });
+}
+
 async function handleApproved(request, env, url) {
   const pathname = url.pathname;
 
@@ -1035,6 +1059,24 @@ async function handleApproved(request, env, url) {
   }
 
   /* ---------------------------------------------------------------- games --- */
+
+  if (pathname === "/approved-games/zelda-oot") return Response.redirect(url.origin + ZELDA_ROUTE, 308);
+  if (pathname === ZELDA_ROUTE || pathname === ZELDA_ROUTE + "index.html") {
+    return serveZeldaLauncher(request);
+  }
+  if (pathname === ZELDA_ROUTE + "rom.n64.part1" || pathname === ZELDA_ROUTE + "rom.n64.part2") {
+    const part = pathname.slice(-1);
+    return fetchPinned(request, importedExactAssets["zelda-oot/rom.n64.part" + part], {
+      mime: "application/octet-stream", cache: "public, max-age=86400, immutable", timeout: 240000
+    });
+  }
+  if (pathname.startsWith(ZELDA_ROUTE + "emu/")) {
+    const file = safeAssetPath(pathname.slice((ZELDA_ROUTE + "emu/").length));
+    if (!file) return textError(404, "Not an approved Zelda emulator file");
+    return fetchPinned(request, importedAssetRoots[ZELDA_RUNTIME] + encodePath(file), {
+      mime: mimeFor(file), cache: "public, max-age=86400, immutable", timeout: 180000
+    });
+  }
 
   if (pathname.startsWith("/approved-games/cheese/")) {
     const file = pathname.slice("/approved-games/cheese/".length);

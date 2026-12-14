@@ -200,9 +200,12 @@ The curated player reaches a game through the path that works for each host:
 
 Scramjet carries the Minecraft clients, UwU, Happy Wheels and every ordinary
 page in the catalogue. The EmulatorJS and Unity launchers on the Surge arcade
-hub (Plants vs. Zombies DS, Mario Kart 64, Zelda, Centipede and Tomb of the
-Mask) and Toby Web are also published with this site, and their cards load
-those same-origin copies, so no game frame asks the hub for a document. The 11
+hub (Plants vs. Zombies DS, Mario Kart 64, Centipede and Tomb of the Mask) and
+Toby Web are also published with this site, and their cards load those
+same-origin copies, so no game frame asks the hub for a document. Zelda plays
+in a proxied `.dev` frame: `/approved-games/zelda-oot/` on the arcade Worker
+serves the launcher, streams the pinned EmulatorJS runtime and hands over the
+two 32 MB game parts, so the browser never asks the CDNs for that game. The 11
 first-party GitHub Pages builds, GTA 2 and Dispatch are served from this site's
 own `games/<slug>/` pages, whose `<base>` points at the pinned GitHub Pages
 directories. The same entry documents load from the same-site copy rather than

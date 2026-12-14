@@ -59,7 +59,12 @@ button:disabled{opacity:.55;cursor:progress}
 const ROOT="https://cdn.jsdelivr.net/gh/bubbls/ugss@ffa46738ce21236742f4a44db08d87160fed6c7d/ocarinaoftime/";
 const RAW="https://raw.githubusercontent.com/bubbls/ugss/ffa46738ce21236742f4a44db08d87160fed6c7d/ocarinaoftime/";
 const FILE="Legend%20of%20Zelda%2C%20The%20-%20Ocarina%20of%20Time%20(USA).n64.part";
-const RUNTIME="https://cdn.emulatorjs.org/4.2.3/data/";
+// The Worker serves this page at /approved-games/zelda-oot/, so the same proxied
+// host carries the emulator runtime and the two game parts. The site's own copy
+// keeps the pinned CDN sources.
+const PROXIED=location.pathname.indexOf("/approved-games/zelda-oot/")===0;
+const PROXY_BASE="/approved-games/zelda-oot/";
+const RUNTIME=PROXIED?PROXY_BASE+"emu/":"https://cdn.emulatorjs.org/4.2.3/data/";
 // The third choice is the old page's "legacy WebGL 1" recovery for a black
 // picture. One button cycles them, so the player needs no settings screen.
 const CORES=[
@@ -220,6 +225,12 @@ async function fetchPart(url,doneBefore){
 async function downloadPart(index,doneBefore){
  const name="part "+index+" of 2";
  let lastError;
+ // Proxied first, so the publisher's host never answers the browser. The
+ // pinned CDN stays a fallback for a relay problem.
+ if(PROXIED){
+  try{return await fetchPart(PROXY_BASE+"rom.n64.part"+index,doneBefore);}
+  catch(error){lastError=error;console.warn("Zelda "+name+" failed from the arcade relay",error);}
+ }
  for(const base of [ROOT,RAW]){
   try{return await fetchPart(base+FILE+index,doneBefore);}
   catch(error){lastError=error;console.warn("Zelda "+name+" failed from "+base,error);}
