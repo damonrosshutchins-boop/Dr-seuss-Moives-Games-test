@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { libraryVersion } from "./stamp-library-version.mjs";
+import { verifyCs2goBuild } from "./cs2go.mjs";
 import { MIRROR_ORIGIN, HUB_ORIGIN, SURGE_MIRRORS, SITE_MIRRORS, mirrorPageUrl, sitePagePath, sitePageUrl } from "./surge-mirrors.mjs";
 import { MOVIE_MIRROR_ORIGIN, RELAY_ORIGIN as MOVIE_RELAY_ORIGIN, ARCADE_ORIGIN, MOVIE_MEDIA_FEATURES, MOVIE_MIRRORS } from "./movie-mirrors.mjs";
 
@@ -657,29 +658,15 @@ catch{errors.push("BeamNG page is missing from the Pages build");}
 // commit into dist/games/cs2go. Only the small client is published; game data
 // streams from the author's public R2 bucket, whose release manifest the build
 // checks. The upstream service worker and Steam endpoint need the origin root
-// and a Bun server, so this copy drops the worker and turns Steam sign-in off.
+// and a Bun server, so this copy drops the worker, turns Steam sign-in off, and
+// removes the author's online servers because they reject other origins.
 {
   const cs2goRow=rows.find(row=>row.startsWith("{id:'cs2go'"));
   if(!cs2goRow||!cs2goRow.includes("url:'./games/cs2go/index.html'")||!cs2goRow.includes("local:true")||!cs2goRow.includes("openInTab:'./games/cs2go/index.html'"))
     errors.push("CS2GO is not a local in-player game with an own-tab fallback in library.js");
   try{
-    const cs2goDir=path.join("dist","games","cs2go");
-    const cs2goPage=await fs.readFile(path.join(cs2goDir,"index.html"),"utf8");
-    const cs2goAssets=await fs.readdir(path.join(cs2goDir,"assets"));
-    const cs2goJs=(await Promise.all(cs2goAssets.filter(name=>name.endsWith(".js")).map(name=>fs.readFile(path.join(cs2goDir,"assets",name),"utf8")))).join("\n");
-    if(!cs2goPage.includes('src="./assets/')||/(?:src|href)="\/(?!\/)/.test(cs2goPage))
-      errors.push("CS2GO page does not use relative URLs under the Pages subpath");
-    if(!cs2goJs.includes("a.cs2go.3kh0.net/objects/"))
-      errors.push("CS2GO client is not linked to the published asset release");
-    if(!cs2goAssets.some(name=>/^basis_transcoder-.*\.wasm$/.test(name)))
-      errors.push("CS2GO wasm texture transcoder is missing from the build");
-    if(/register\([`"']\/sw\.js/.test(cs2goJs))
-      errors.push("CS2GO still registers the upstream root-scoped service worker");
-    if(!cs2goJs.includes("Steam sign-in uses the author"))
-      errors.push("CS2GO copy does not explain that Steam sign-in is unavailable");
-    if(await fs.access(path.join(cs2goDir,"sw.js")).then(()=>true,()=>false))
-      errors.push("CS2GO publishes the unused root-scoped service worker");
-  }catch(error){errors.push("CS2GO build is missing or unreadable: "+error.message);}
+    await verifyCs2goBuild(path.join("dist","games","cs2go"));
+  }catch(error){errors.push("CS2GO build check failed: "+error.message);}
   if(!pagesWorkflow.includes("games/cs2go/index.html"))
     errors.push("Deploy check does not verify games/cs2go/index.html");
   if(!readme.includes("CS2GO"))

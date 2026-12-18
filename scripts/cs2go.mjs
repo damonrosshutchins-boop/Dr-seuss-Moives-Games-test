@@ -3,7 +3,7 @@
 // monorepo with a 14.6 GB git asset tree, so GitHub Pages cannot host a copy of
 // the repository. This helper checks out only the small client source at a
 // pinned commit, builds the Vite client against the author's published asset
-// release on Cloudflare R2, and returns the roughly 21 MB static folder for
+// release on Cloudflare R2, and returns the roughly 15 MB static folder for
 // dist/games/cs2go/. The game data stays on the author's public bucket, which
 // allows cross-origin reads (Access-Control-Allow-Origin: *).
 import fs from "node:fs/promises";
@@ -46,7 +46,6 @@ function sha256(data) {
 function findBun() {
   const candidates = [
     process.env.BUN_BIN,
-    process.env.FREEBUFF_BUN,
     process.platform === "win32" ? "bun.exe" : "bun",
     "bun",
   ].filter(Boolean);
@@ -84,6 +83,50 @@ async function checkPublishedManifest() {
   if (digest !== CS2GO_MANIFEST_SHA256) {
     throw new Error("CS2GO published asset manifest does not match the pinned upstream manifest");
   }
+}
+
+/**
+ * Check one built CS2GO folder. The builder and the routing audit both call
+ * this, so the subpath and copy invariants live in one place.
+ */
+export async function verifyCs2goBuild(destination) {
+  const html = await fs.readFile(path.join(destination, "index.html"), "utf8");
+  if (!html.includes("https://github.com/3kh0/cs2go") || !html.includes("3KH0.NET"))
+    throw new Error("build lost the upstream credit line");
+  if (!html.includes('src="./assets/') || /(?:src|href)="\/(?!\/)/.test(html))
+    throw new Error("page does not use relative asset URLs for the Pages subpath");
+  if (await fs.access(path.join(destination, "sw.js")).then(() => true, () => false))
+    throw new Error("published copy still contains the unused root-scoped sw.js");
+  const assets = await fs.readdir(path.join(destination, "assets"));
+  if (!assets.some((name) => /^basis_transcoder-.*\.wasm$/.test(name)))
+    throw new Error("build is missing its wasm texture transcoder");
+  const files = [];
+  let bytes = 0;
+  let cdnLinked = false;
+  let steamNotice = false;
+  async function walk(folder) {
+    for (const entry of await fs.readdir(folder, { withFileTypes: true })) {
+      const full = path.join(folder, entry.name);
+      if (entry.isDirectory()) await walk(full);
+      else {
+        bytes += (await fs.stat(full)).size;
+        files.push(path.relative(destination, full).replaceAll("\\", "/"));
+        if (entry.name.endsWith(".js")) {
+          const source = await fs.readFile(full, "utf8");
+          if (source.includes("register(`/sw.js`") || source.includes('register("/sw.js"'))
+            throw new Error("build still registers /sw.js");
+          if (source.includes("a.cs2go.3kh0.net/objects/")) cdnLinked = true;
+          if (source.includes("Steam sign-in uses the author")) steamNotice = true;
+        }
+      }
+    }
+  }
+  await walk(destination);
+  if (!cdnLinked) throw new Error("client is not linked to the published asset release");
+  if (!steamNotice) throw new Error("copy does not explain that Steam sign-in is unavailable");
+  if (!files.includes("index.html") || files.length < 10 || bytes < 10_000_000 || bytes > 40_000_000)
+    throw new Error("output size is unexpected: " + bytes + " bytes");
+  return { files, bytes };
 }
 
 /**
@@ -126,12 +169,31 @@ export async function buildCs2go({ out = "dist" } = {}) {
     // The upstream service worker is registered at /sw.js and keys every cached
     // file from the origin root, so it cannot install under a project subpath.
     // Skip its startup registration; the browser HTTP cache still keeps the
-    // immutable R2 objects between visits, and offline play is not offered.
+    // immutable R2 objects between visits, and offline caching is not offered.
+    // Also name the real cause when online play is chosen without a server:
+    // this copy has no built-in servers (the author's reject other origins).
     await applyEdits(path.join(dir, "apps", "game", "src", "app.ts"), [
       ['import { startAssetCache } from "./asset-cache";\n', ""],
       [
         "startAssetCache();\n",
         "// The upstream service worker assumes the origin root; this subpath copy uses the browser cache.\n",
+      ],
+      [
+        "    } catch (error) {\n      el(\"match-status\").textContent =\n        error instanceof Error ? error.message : \"Could not reach the server.\";\n      game.matchLoading = false;\n      return;\n    }",
+        "    } catch (error) {\n      el(\"match-status\").textContent =\n        error instanceof TypeError\n          ? \"Add a custom server first.\"\n          : error instanceof Error\n            ? error.message\n            : \"Could not reach the server.\";\n      game.matchLoading = false;\n      return;\n    }",
+      ],
+    ]);
+    // The author's online fleet (na1-cs/na2-cs.3kh0.dev) answers 403 "Origin
+    // not allowed" to any other site, so remove those server choices and let
+    // the online panel ask for a custom server instead.
+    await applyEdits(path.join(dir, "apps", "game", "src", "home-menu.ts"), [
+      [
+        '<select id="match-server" aria-label="Server"><option value="wss://na1-cs.3kh0.dev/ws">na1-cs.3kh0.dev</option><option value="wss://na2-cs.3kh0.dev/ws">na2-cs.3kh0.dev</option></select>',
+        '<select id="match-server" aria-label="Server"></select>',
+      ],
+      [
+        "Choose the same server as your friends. Jump into a bot lobby, create a match, or enter a six-digit PIN and select GO.",
+        "The author's servers do not accept games hosted on another site. Add a custom server below, then create a match or join with a six-digit PIN.",
       ],
     ]);
     // GitHub Pages cannot run the Bun server behind /api/steam. Do not call it
@@ -169,37 +231,7 @@ export async function buildCs2go({ out = "dist" } = {}) {
     // The service worker is never registered by this copy, and it is 6.8 MB.
     await fs.rm(path.join(destination, "sw.js"), { force: true });
 
-    const html = await fs.readFile(path.join(destination, "index.html"), "utf8");
-    if (!html.includes("https://github.com/3kh0/cs2go") || !html.includes("3KH0.NET"))
-      throw new Error("CS2GO build lost the upstream credit line");
-    if (!html.includes('src="./assets/') || /(?:src|href)="\/(?!\/)/.test(html))
-      throw new Error("CS2GO build is not using relative asset URLs for the Pages subpath");
-    if (!/basis_transcoder-[^"]+\.wasm/.test(await fs.readdir(path.join(destination, "assets")).then((names) => names.join(" "))))
-      throw new Error("CS2GO build is missing its wasm texture transcoder");
-    const files = [];
-    let bytes = 0;
-    let cdnLinked = false;
-    async function walk(folder) {
-      for (const entry of await fs.readdir(folder, { withFileTypes: true })) {
-        const full = path.join(folder, entry.name);
-        if (entry.isDirectory()) await walk(full);
-        else {
-          const info = await fs.stat(full);
-          files.push(path.relative(destination, full).replaceAll("\\", "/"));
-          bytes += info.size;
-          if (entry.name.endsWith(".js")) {
-            const source = await fs.readFile(full, "utf8");
-            if (source.includes("register(`/sw.js`") || source.includes('register("/sw.js"'))
-              throw new Error("CS2GO build still registers /sw.js");
-            if (source.includes("a.cs2go.3kh0.net/objects/")) cdnLinked = true;
-          }
-        }
-      }
-    }
-    await walk(destination);
-    if (!cdnLinked) throw new Error("CS2GO build is not linked to the published R2 asset objects");
-    if (!files.includes("index.html") || bytes < 10_000_000 || bytes > 40_000_000)
-      throw new Error("CS2GO output size is unexpected: " + bytes + " bytes");
+    const { files, bytes } = await verifyCs2goBuild(destination);
     console.log(
       `Bundled CS2GO client (${files.length} files, ${(bytes / 1024 / 1024).toFixed(1)} MB) at ` +
         `dist/games/cs2go/ from ${CS2GO_COMMIT.slice(0, 12)}; game data streams from ${CS2GO_ASSET_ORIGIN} ` +

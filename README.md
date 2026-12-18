@@ -877,12 +877,15 @@ Three build-time edits adapt the client to a static subpath host:
 - The upstream service worker registers `/sw.js` and keys every cached file
   from the origin root, so it cannot install under a project subpath. This copy
   does not register it and drops the 6.8 MB `sw.js`; the browser HTTP cache still
-  keeps the immutable R2 objects between visits, and offline play is not offered.
+  keeps the immutable R2 objects between visits, and storing the game for
+  offline use is not offered.
 - `/api/steam` needs the author's Bun server, which GitHub Pages cannot run.
   The page makes no Steam request at startup, and the sign-in button explains
-  that Steam sign-in is unavailable; local skins and offline matches work.
-  The author's built-in online servers reject other origins, so online play
-  needs a custom server that accepts this site's origin.
+  that Steam sign-in is unavailable; local skins and the offline mode against
+  bots stay available. The author's online servers reject other origins, so the
+  build removes them from the server list and the online panel asks for a custom
+  server instead; online play works only with a server that accepts this site's
+  origin.
 
 The upstream project has no license file; the page keeps its credit comment
 ("Brought to you by 3kh0.net", fully open source at `github.com/3kh0/cs2go`).
