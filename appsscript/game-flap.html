@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<base target="_top">
+<title>Flap Hop · Seuss Arcade</title>
+<?!= include('shared') ?>
+<style>
+  #board { background: #070707; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-side">
+    <a class="chip" href="<?= base ?>">← All games</a>
+    <span class="bar-name">Flap Hop</span>
+  </div>
+  <div class="bar-side">
+    <button class="chip" type="button" data-sound>Sound on</button>
+    <button class="chip" type="button" data-full="#stage">Full screen</button>
+    <a class="chip" href="<?= base ?>?game=flap" target="_blank" rel="noopener">Open in a tab</a>
+  </div>
+</header>
+<main class="stage" id="stage">
+  <div class="frame">
+    <canvas id="board" width="420" height="660" aria-label="Flap hop game"></canvas>
+    <div class="overlay" id="overlay">
+      <h1 id="ovTitle">Flap Hop</h1>
+      <p id="ovText">Fly through the gaps. One touch ends the run.</p>
+      <p class="big" id="ovScore" hidden></p>
+      <button class="btn" id="ovBtn" type="button">Start</button>
+      <p class="hint" id="ovHint">Press Space or tap to flap</p>
+    </div>
+  </div>
+  <div class="hud">
+    <div class="stat">Score <b id="score">0</b></div>
+    <div class="stat">Best <b id="best">0</b></div>
+    <div class="actions">
+      <button class="btn ghost" type="button" id="pauseBtn">Pause</button>
+      <button class="btn ghost" type="button" id="resetBtn">New game</button>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var W = 420, H = 660, GROUND = 64;
+  var GAP = 168, PIPE_W = 58, SPACING = 228;
+  var canvas = document.getElementById("board");
+  var ctx = canvas.getContext("2d");
+  var overlay = document.getElementById("overlay");
+  var ovTitle = document.getElementById("ovTitle");
+  var ovText = document.getElementById("ovText");
+  var ovScore = document.getElementById("ovScore");
+  var ovBtn = document.getElementById("ovBtn");
+  var ovHint = document.getElementById("ovHint");
+  var scoreEl = document.getElementById("score");
+  var bestEl = document.getElementById("best");
+  var pauseBtn = document.getElementById("pauseBtn");
+  var resetBtn = document.getElementById("resetBtn");
+
+  var bird, pipes, score, speed, state, flapPulse;
+  var best = Arcade.best("flap");
+  var stars = [];
+  for (var s = 0; s < 42; s++) {
+    stars.push({ x: Math.random() * W, y: Math.random() * (H - GROUND - 120), r: Math.random() * 1.3 + 0.3, a: Math.random() * 0.35 + 0.08 });
+  }
+
+  function updateHud() {
+    scoreEl.textContent = String(score);
+    bestEl.textContent = String(best);
+  }
+
+  function showOverlay(title, text, button, hint, big) {
+    ovTitle.textContent = title;
+    ovText.textContent = text;
+    ovBtn.textContent = button;
+    ovHint.textContent = hint;
+    if (big) { ovScore.textContent = big; ovScore.hidden = false; }
+    else ovScore.hidden = true;
+    overlay.hidden = false;
+    pauseBtn.textContent = state === "paused" ? "Resume" : "Pause";
+  }
+
+  function reset() {
+    bird = { x: 112, y: H * 0.42, vy: 0, r: 13, rot: 0 };
+    pipes = [];
+    score = 0;
+    speed = 172;
+    state = "ready";
+    flapPulse = 0;
+    updateHud();
+    showOverlay("Flap Hop", "Fly through the gaps. One touch ends the run.", "Start", "Press Space or tap to flap");
+    draw();
+  }
+
+  function start() {
+    if (state !== "ready") return;
+    state = "play";
+    bird.vy = -430;
+    overlay.hidden = true;
+    pauseBtn.textContent = "Pause";
+    Arcade.tone(520, 0.05, "triangle", 0.05, 680);
+    pipes.push(makePipe(W + 60));
+  }
+
+  function pause() {
+    if (state === "play") {
+      state = "paused";
+      showOverlay("Paused", "The run hangs in the air.", "Resume", "Press P or Space to keep playing");
+    } else if (state === "paused") {
+      state = "play";
+      overlay.hidden = true;
+      pauseBtn.textContent = "Pause";
+    }
+  }
+
+  function finish() {
+    state = "over";
+    var record = Arcade.saveBest("flap", score);
+    best = Arcade.best("flap");
+    updateHud();
+    Arcade.tone(170, 0.3, "sawtooth", 0.06, 65);
+    showOverlay("Game over", record ? "A new best score." : "The pipes won this time.", "Again", "Press Space to start again", String(score));
+  }
+
+  function makePipe(x) {
+    var min = 86;
+    var max = H - GROUND - GAP - 86;
+    return { x: x, top: min + Math.random() * (max - min), scored: false };
+  }
+
+  function hitsRect(px, py, pw, ph) {
+    var cx = Math.max(px, Math.min(bird.x, px + pw));
+    var cy = Math.max(py, Math.min(bird.y, py + ph));
+    var dx = bird.x - cx;
+    var dy = bird.y - cy;
+    return dx * dx + dy * dy < bird.r * bird.r;
+  }
+
+  function die(fromGround) {
+    if (state !== "play") return;
+    state = "dying";
+    bird.vy = Math.min(bird.vy, -140);
+    Arcade.tone(220, 0.18, "square", 0.05, 90);
+    if (fromGround) finish();
+  }
+
+  function flap() {
+    if (state === "ready") { start(); return; }
+    if (state !== "play") return;
+    bird.vy = -432;
+    flapPulse = 0.14;
+    Arcade.tone(600, 0.045, "triangle", 0.04, 820);
+  }
+
+  function update(dt) {
+    if (state === "ready") {
+      bird.y = H * 0.42 + Math.sin(performance.now() / 420) * 7;
+      bird.rot = 0;
+      return;
+    }
+    if (state === "paused" || state === "over") return;
+
+    bird.vy += 1520 * dt;
+    bird.y += bird.vy * dt;
+    bird.rot = Math.max(-0.5, Math.min(1.15, bird.vy / 620));
+    if (flapPulse > 0) flapPulse -= dt;
+
+    if (bird.y + bird.r > H - GROUND) {
+      bird.y = H - GROUND - bird.r;
+      if (state === "dying") finish();
+      else die(true);
+      return;
+    }
+    if (bird.y - bird.r < 0) { bird.y = bird.r; bird.vy = 0; }
+
+    if (state !== "play") return;
+
+    if (!pipes.length || pipes[pipes.length - 1].x < W - SPACING) pipes.push(makePipe(W + 20));
+    for (var i = 0; i < pipes.length; i++) {
+      var pipe = pipes[i];
+      pipe.x -= speed * dt;
+      if (!pipe.scored && pipe.x + PIPE_W < bird.x - bird.r) {
+        pipe.scored = true;
+        score += 1;
+        speed = Math.min(250, 172 + score * 2);
+        updateHud();
+        Arcade.tone(760, 0.06, "triangle", 0.04, 980);
+      }
+      if (pipe.x + PIPE_W > 0 && pipe.x < W) {
+        if (hitsRect(pipe.x, 0, PIPE_W, pipe.top) || hitsRect(pipe.x, pipe.top + GAP, PIPE_W, H - GROUND - pipe.top - GAP)) {
+          die(false);
+          return;
+        }
+      }
+    }
+    while (pipes.length && pipes[0].x + PIPE_W < -30) pipes.shift();
+  }
+
+  function pipeShape(x, y, w, h, top) {
+    ctx.fillStyle = "#26241f";
+    ctx.beginPath();
+    var r = 7;
+    if (top) {
+      ctx.moveTo(x, y + h);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h);
+    } else {
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y + h - r);
+      ctx.quadraticCurveTo(x, y + h, x + r, y + h);
+      ctx.lineTo(x + w - r, y + h);
+      ctx.quadraticCurveTo(x + w, y + h, x + w, y + h - r);
+      ctx.lineTo(x + w, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#4b463c";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = "rgba(232,217,181,0.16)";
+    if (top) ctx.fillRect(x + 8, y + 12, 5, Math.max(0, h - 24));
+    else ctx.fillRect(x + 8, y + 12, 5, Math.max(0, h - 24));
+  }
+
+  function draw() {
+    var sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, "#191712");
+    sky.addColorStop(0.55, "#0d0c0a");
+    sky.addColorStop(1, "#070707");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    for (var i = 0; i < stars.length; i++) {
+      var star = stars[i];
+      ctx.fillStyle = "rgba(242,239,230," + star.a + ")";
+      ctx.fillRect(star.x, star.y, star.r, star.r);
+    }
+
+    ctx.fillStyle = "#12110e";
+    ctx.beginPath();
+    ctx.moveTo(0, H - GROUND - 30);
+    for (var x = 0; x <= W; x += 20) {
+      ctx.lineTo(x, H - GROUND - 34 - Math.sin((x + 40) / 70) * 26 - Math.sin(x / 31) * 9);
+    }
+    ctx.lineTo(W, H - GROUND);
+    ctx.lineTo(0, H - GROUND);
+    ctx.closePath();
+    ctx.fill();
+
+    for (var p = 0; p < pipes.length; p++) {
+      var pipe = pipes[p];
+      pipeShape(pipe.x, 0, PIPE_W, pipe.top, true);
+      pipeShape(pipe.x, pipe.top + GAP, PIPE_W, H - GROUND - pipe.top - GAP, false);
+    }
+
+    ctx.fillStyle = "#17140f";
+    ctx.fillRect(0, H - GROUND, W, GROUND);
+    ctx.fillStyle = "#282319";
+    ctx.fillRect(0, H - GROUND, W, 3);
+    ctx.fillStyle = "#211d15";
+    for (var gx = -20; gx < W; gx += 28) {
+      ctx.fillRect(gx, H - GROUND + 14, 14, 2);
+      ctx.fillRect(gx + 12, H - GROUND + 34, 14, 2);
+    }
+
+    ctx.save();
+    ctx.translate(bird.x, bird.y);
+    ctx.rotate(bird.rot);
+    ctx.fillStyle = "#f1e8d4";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 15, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = flapPulse > 0 ? "#cfc4a9" : "#8f8878";
+    ctx.beginPath();
+    ctx.ellipse(-3, 2, 8, 5, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#14120f";
+    ctx.beginPath();
+    ctx.arc(6, -4, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#d8b45a";
+    ctx.beginPath();
+    ctx.moveTo(13, 1);
+    ctx.lineTo(22, 4);
+    ctx.lineTo(13, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    if (state === "ready") {
+      ctx.fillStyle = "#6f6c66";
+      ctx.font = "12px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Tap or press Space", W / 2, H - GROUND - 28);
+      ctx.textAlign = "start";
+    }
+  }
+
+  var previous = performance.now();
+  function frame(now) {
+    var dt = Math.min(0.05, (now - previous) / 1000);
+    previous = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  document.addEventListener("keydown", function (event) {
+    var key = event.key;
+    var handled = true;
+    if (key === " " || key === "ArrowUp" || key === "w" || key === "W" || key === "Enter") {
+      if (state === "ready") { start(); }
+      else if (state === "over") { reset(); start(); }
+      else if (state === "paused") pause();
+      else flap();
+    } else if (key === "p" || key === "P" || key === "Escape") {
+      if (state === "play" || state === "paused") pause();
+    } else handled = false;
+    if (handled) event.preventDefault();
+  });
+
+  canvas.addEventListener("pointerdown", function (event) {
+    event.preventDefault();
+    if (state === "over") { reset(); start(); }
+    else if (state === "paused") pause();
+    else flap();
+  });
+
+  ovBtn.addEventListener("click", function () {
+    if (state === "paused") pause();
+    else if (state === "ready") start();
+    else { reset(); start(); }
+  });
+  pauseBtn.addEventListener("click", function () {
+    if (state === "play" || state === "paused") pause();
+  });
+  resetBtn.addEventListener("click", function () { reset(); });
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && state === "play") pause();
+  });
+  window.addEventListener("resize", resize);
+
+  function resize() {
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    Arcade.fit(canvas, W / H);
+    draw();
+  }
+
+  bestEl.textContent = String(best);
+  reset();
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

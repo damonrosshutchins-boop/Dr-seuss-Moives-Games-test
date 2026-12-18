@@ -64,25 +64,50 @@ that call the Cloudflare Worker still allow only the GitHub Pages origin, so
 those cards can refuse `https://seuss-search-app.web.app`. Seuss Search does not
 use that Worker and runs here.
 
-## Seuss Games on Google Apps Script
+## Seuss Arcade on Google Apps Script
 
-`appsscript/` holds a small Apps Script web app that lists the local games and
-frames each one from this site. It exists for the address format
-`https://script.google.com/macros/s/<ID>/exec?id=<game>`.
+`appsscript/` holds a small Arcade that hosts its own games. Seven small games
+are HTML files in the project, and the web app serves each one itself at
+`https://script.google.com/macros/s/<ID>/exec?game=<id>`. Those games run from
+code that ships with the project: there is no iframe around another site and no
+external game host. Apps Script allows 50 MB per project, so the N64, GameCube
+and Unity games stay on the site that hosts them, and the page links there.
 
-- `games.js` is the game table, generated from `library.js` by
-  `scripts/build-appsscript-games.mjs`. `npm run build:pages` rebuilds it, and
-  the routing audit fails when it is stale, so a new local game joins the Google
-  page without a hand copy. `Code.gs` holds the `?id=` route, and `index.html`
-  holds the picker and the frame. Apps Script cannot serve the game files or the
-  proxy worker, so every game still loads from `https://seuss-search-app.web.app`.
-- Update it with `npm run build:appsscript-games && cd appsscript && clasp push
-  -f && clasp update-deployment <deploymentId> --description "<note>"`.
-  `.clasp.json` names the script.
+The one big web port is Geometry Dash at `?game=geometrydash` (also
+`geometry-dash` and `gd`). Its repository is 843 MB, so the project holds only
+the official 83 KB loader page, `geometry-dash.html`, unchanged from
+`web-ports/geometry-dash` `index.html` at commit
+`8166f9fc671c81fc38c51b3e211523d61a82d37f` (SHA-256
+`2b42b8c472c7f8da7cfe7637eb4e1251c841852e2012378d971b473046ce6034`).
+`Code.gs` serves that page with `createHtmlOutputFromFile`, and the page streams
+the game data from the official GitHub/jsDelivr copy pinned upstream. It needs
+internet and a current Chrome or Edge. The first start downloads about 510 MB,
+and there is no online play because this project has no relay. The picker
+checks for WebAssembly JavaScript Promise Integration (JSPI), which the game
+needs; if the visitor's browser lacks it, the card shows a note to open the page
+in a current Chrome or Edge. The seven local games work in any current browser.
+
+- `games.js` is the game table for the seven local games: id, file, name, blurb
+  and controls. `Code.gs` routes `?game=<id>` to that file, and `index.html`
+  builds the cards plus the separate big-game link. `shared.html` holds the
+  shell, styles and sound helpers every local game includes. The games are
+  Snake, Brick Breaker, Block Drop, 2048, Flap Hop, Paddle Duel and Minefield.
+- `npm run check:appsscript` checks the table against the files, pins the
+  Geometry Dash loader by size and SHA-256, checks its route, keeps the web app
+  open to anyone without a Google sign-in (`ANYONE_ANONYMOUS`) and fails when a
+  local game page uses an iframe or loads another site. `npm run test:appsscript`
+  plays every local game in Chromium, checks the big-game link, checks that the
+  no-JSPI warning shows when the browser lacks that feature, checks the phone
+  layout and writes screenshots to `/tmp/seuss-arcade-shots`. It does not
+  download Geometry Dash.
+- Update it with `cd appsscript && npx @google/clasp push -f && npx
+  @google/clasp update-deployment <deploymentId> --description "<note>"`.
+  `.clasp.json` names the script and its deployment.
 - The account needs the Apps Script API turned on at
-  `script.google.com/home/usersettings`, and the manifest publishes the page to
-  anyone without a sign-in. A game marked `full tab` needs its own tab, and
-  fullscreen is best from the “Open in a full tab” link.
+  `script.google.com/home/usersettings`. The manifest publishes the page to
+  anyone   without a sign-in, so a shared `/exec` link opens on another computer
+  without a Google account; `check:appsscript` fails if the manifest's sharing
+  fields change. Best scores stay in the browser's local storage.
 
 ## Password gate
 
@@ -822,6 +847,46 @@ Deploy the Worker before the Pages card is used, otherwise the pack route
 answers 404. The loader needs WebAssembly JSPI and WebGPU; the supplied page
 checks for JSPI and reports "no WebGPU access" when the browser cannot provide
 an adapter. It starts loading as soon as the page opens.
+
+## CS2GO (3kh0 Counter-Strike 2 browser port)
+
+`scripts/cs2go.mjs` builds 3kh0's CS2GO client from pinned upstream commit
+`43ceca09e45231f82c6359d9eadd75940ecf37d5` into `dist/games/cs2go/`
+during `npm run build:pages`; the build job installs Bun 1.4.5 for it. CS2GO is
+a Three.js/WebGL game written in TypeScript, not a WebAssembly engine (only its
+KTX2 texture transcoder is wasm), so there is nothing to compile to wasm.
+The upstream repository is about 14.6 GB because its asset tree lives in git,
+so the Pages build fetches only the small client source with a sparse, blobless
+checkout and keeps that asset tree out of this repository and artifact.
+
+The published copy is about 15 MB. Its game data (maps, models, audio) streams
+from the author's public R2 bucket at `https://a.cs2go.3kh0.net`, which serves
+release objects with `Access-Control-Allow-Origin: *`. The build pins asset
+release `248f252c0904c7f4720e27723bd8679f43d9028663166a871f11092146e9bcce`
+and checks that the published release manifest matches the upstream
+`manifest.json` SHA-256
+`324ab5eb90a64de291f6c072274fa8ad1651b89868a016b6cdd2de98911cea9e` before
+bundling, so a moved upstream `main` cannot change what the card runs. The
+Arcade card (`cs2go`) opens the page in the player and offers an own-tab link;
+the page also works directly at `games/cs2go/index.html`.
+
+Three build-time edits adapt the client to a static subpath host:
+
+- Vite `base` is `./`, so the page and its module workers load from
+  `/<repo>/games/cs2go/assets/` rather than the origin root.
+- The upstream service worker registers `/sw.js` and keys every cached file
+  from the origin root, so it cannot install under a project subpath. This copy
+  does not register it and drops the 6.8 MB `sw.js`; the browser HTTP cache still
+  keeps the immutable R2 objects between visits, and offline play is not offered.
+- `/api/steam` needs the author's Bun server, which GitHub Pages cannot run.
+  The page makes no Steam request at startup, and the sign-in button explains
+  that Steam sign-in is unavailable; local skins and offline matches work.
+  The author's built-in online servers reject other origins, so online play
+  needs a custom server that accepts this site's origin.
+
+The upstream project has no license file; the page keeps its credit comment
+("Brought to you by 3kh0.net", fully open source at `github.com/3kh0/cs2go`).
+First open takes a while because map and menu data download from the bucket.
 
 ## Browser ports published from this site
 

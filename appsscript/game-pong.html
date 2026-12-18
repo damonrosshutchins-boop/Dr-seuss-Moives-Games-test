@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<base target="_top">
+<title>Paddle Duel · Seuss Arcade</title>
+<?!= include('shared') ?>
+<style>
+  #board { background: #060606; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-side">
+    <a class="chip" href="<?= base ?>">← All games</a>
+    <span class="bar-name">Paddle Duel</span>
+  </div>
+  <div class="bar-side">
+    <button class="chip" type="button" data-sound>Sound on</button>
+    <button class="chip" type="button" data-full="#stage">Full screen</button>
+    <a class="chip" href="<?= base ?>?game=pong" target="_blank" rel="noopener">Open in a tab</a>
+  </div>
+</header>
+<main class="stage" id="stage">
+  <div class="frame">
+    <canvas id="board" width="760" height="480" aria-label="Paddle duel court"></canvas>
+    <div class="overlay" id="overlay">
+      <h1 id="ovTitle">Paddle Duel</h1>
+      <p id="ovText">First to seven points. Move your paddle on the left.</p>
+      <p class="big" id="ovScore" hidden></p>
+      <button class="btn" id="ovBtn" type="button">Start</button>
+      <p class="hint" id="ovHint">Mouse or W/S · the ball serves itself</p>
+    </div>
+  </div>
+  <div class="hud">
+    <div class="stat">You <b id="you">0</b></div>
+    <div class="stat">CPU <b id="foe">0</b></div>
+    <div class="stat">To win <b>7</b></div>
+    <div class="actions">
+      <button class="btn ghost" type="button" id="pauseBtn">Pause</button>
+      <button class="btn ghost" type="button" id="resetBtn">New game</button>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var W = 760, H = 480;
+  var PW = 12, PH = 88, MARGIN = 30, BALL = 9, TARGET = 7;
+  var canvas = document.getElementById("board");
+  var ctx = canvas.getContext("2d");
+  var youEl = document.getElementById("you");
+  var foeEl = document.getElementById("foe");
+  var overlay = document.getElementById("overlay");
+  var ovTitle = document.getElementById("ovTitle");
+  var ovText = document.getElementById("ovText");
+  var ovScore = document.getElementById("ovScore");
+  var ovBtn = document.getElementById("ovBtn");
+  var ovHint = document.getElementById("ovHint");
+  var pauseBtn = document.getElementById("pauseBtn");
+  var resetBtn = document.getElementById("resetBtn");
+
+  var player, cpu, ball, you, foe, state, serveTimer, serveDir, cpuError, rally;
+  var upKey = false, downKey = false;
+
+  function updateHud() {
+    youEl.textContent = String(you);
+    foeEl.textContent = String(foe);
+  }
+
+  function showOverlay(title, text, button, hint, big) {
+    ovTitle.textContent = title;
+    ovText.textContent = text;
+    ovBtn.textContent = button;
+    ovHint.textContent = hint;
+    if (big) { ovScore.textContent = big; ovScore.hidden = false; }
+    else ovScore.hidden = true;
+    overlay.hidden = false;
+    pauseBtn.textContent = state === "paused" ? "Resume" : "Pause";
+  }
+
+  function center() {
+    return {
+      player: (H - PH) / 2,
+      cpu: (H - PH) / 2,
+      ball: { x: W / 2, y: H / 2, vx: 0, vy: 0 }
+    };
+  }
+
+  function reset() {
+    var c = center();
+    player = { y: c.player };
+    cpu = { y: c.cpu };
+    ball = c.ball;
+    you = 0;
+    foe = 0;
+    rally = 0;
+    serveTimer = 0;
+    serveDir = Math.random() < 0.5 ? -1 : 1;
+    cpuError = 0;
+    state = "ready";
+    updateHud();
+    showOverlay("Paddle Duel", "First to seven points. Move your paddle on the left.", "Start", "Mouse or W/S · the ball serves itself");
+    draw();
+  }
+
+  function start() {
+    if (state !== "ready") return;
+    state = "play";
+    overlay.hidden = true;
+    pauseBtn.textContent = "Pause";
+    serveTimer = 0.6;
+    Arcade.tone(440, 0.06, "triangle", 0.05, 620);
+  }
+
+  function pause() {
+    if (state === "play") {
+      state = "paused";
+      showOverlay("Paused", "The rally waits.", "Resume", "Press P or Space to keep playing");
+    } else if (state === "paused") {
+      state = "play";
+      overlay.hidden = true;
+      pauseBtn.textContent = "Pause";
+    }
+  }
+
+  function finish(playerWon) {
+    state = "over";
+    Arcade.tone(playerWon ? 720 : 180, 0.3, "triangle", 0.06, playerWon ? 1100 : 70);
+    showOverlay(playerWon ? "You win" : "Computer wins", playerWon ? "You reached seven points first." : "The computer reached seven points first.", "Again", "Press Space to start again", you + " – " + foe);
+  }
+
+  function serve() {
+    var angle = (Math.random() * 0.6 - 0.3);
+    var speed = 320;
+    ball.x = W / 2;
+    ball.y = H / 2 + (Math.random() * 80 - 40);
+    ball.vx = Math.cos(angle) * speed * serveDir;
+    ball.vy = Math.sin(angle) * speed;
+    rally = 0;
+    cpuError = Math.random() * 40 - 20;
+    Arcade.tone(600, 0.05, "triangle", 0.04, 760);
+  }
+
+  function point(byPlayer) {
+    if (byPlayer) you += 1;
+    else foe += 1;
+    updateHud();
+    ball.x = W / 2;
+    ball.y = H / 2;
+    ball.vx = 0;
+    ball.vy = 0;
+    serveDir = byPlayer ? -1 : 1;
+    serveTimer = 1.0;
+    state = "play";
+    Arcade.tone(byPlayer ? 660 : 260, 0.1, "triangle", 0.05, byPlayer ? 860 : 160);
+    if (you >= TARGET) finish(true);
+    else if (foe >= TARGET) finish(false);
+  }
+
+  function clampPaddle() {
+    player.y = Math.max(0, Math.min(H - PH, player.y));
+    cpu.y = Math.max(0, Math.min(H - PH, cpu.y));
+  }
+
+  function bounceOff(paddleY, fromLeft) {
+    var half = PH / 2;
+    var offset = (ball.y - (paddleY + half)) / half;
+    offset = Math.max(-1, Math.min(1, offset));
+    var speed = Math.min(680, Math.hypot(ball.vx, ball.vy) * 1.045);
+    ball.vx = (fromLeft ? 1 : -1) * Math.abs(Math.cos(offset * 0.9) * speed);
+    ball.vy = Math.sin(offset * 0.9) * speed;
+    rally += 1;
+    Arcade.tone(360 + Math.min(240, rally * 22), 0.035, "square", 0.04);
+  }
+
+  function moveBall(dt) {
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+    if (ball.y < BALL) { ball.y = BALL; ball.vy = Math.abs(ball.vy); }
+    if (ball.y > H - BALL) { ball.y = H - BALL; ball.vy = -Math.abs(ball.vy); }
+
+    if (ball.vx < 0 && ball.x - BALL <= MARGIN + PW && ball.x - BALL > MARGIN - 24 &&
+        ball.y >= player.y && ball.y <= player.y + PH) {
+      ball.x = MARGIN + PW + BALL;
+      bounceOff(player.y, true);
+    }
+    if (ball.vx > 0 && ball.x + BALL >= W - MARGIN - PW && ball.x + BALL < W - MARGIN + 24 &&
+        ball.y >= cpu.y && ball.y <= cpu.y + PH) {
+      ball.x = W - MARGIN - PW - BALL;
+      bounceOff(cpu.y, false);
+    }
+
+    if (ball.x < -40) point(false);
+    else if (ball.x > W + 40) point(true);
+  }
+
+  function step(dt) {
+    if (upKey) player.y -= 430 * dt;
+    if (downKey) player.y += 430 * dt;
+    var target = H / 2;
+    if (ball.vx > 0) target = ball.y + ball.vy * 0.14 + cpuError;
+    var speed = 300 + Math.min(130, (you + foe) * 10);
+    var gap = target - (cpu.y + PH / 2);
+    if (Math.abs(gap) > 7) cpu.y += Math.sign(gap) * Math.min(Math.abs(gap), speed * dt);
+    clampPaddle();
+
+    if (state !== "play") return;
+    if (serveTimer > 0) {
+      serveTimer -= dt;
+      if (serveTimer <= 0) serve();
+      return;
+    }
+    var dist = Math.hypot(ball.vx, ball.vy) * dt;
+    var steps = Math.max(1, Math.ceil(dist / 6));
+    for (var i = 0; i < steps && state === "play"; i++) moveBall(dt / steps);
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#060606";
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = "rgba(242,239,230,0.055)";
+    ctx.font = "600 150px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(String(you), W * 0.28, H * 0.5 + 52);
+    ctx.fillText(String(foe), W * 0.72, H * 0.5 + 52);
+    ctx.textAlign = "start";
+
+    ctx.strokeStyle = "#1d1c19";
+    ctx.setLineDash([7, 13]);
+    ctx.beginPath();
+    ctx.moveTo(W / 2, 0);
+    ctx.lineTo(W / 2, H);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = "#e8d9b5";
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(MARGIN, player.y, PW, PH, 6) : ctx.rect(MARGIN, player.y, PW, PH);
+    ctx.fill();
+    ctx.fillStyle = "#9d988c";
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(W - MARGIN - PW, cpu.y, PW, PH, 6) : ctx.rect(W - MARGIN - PW, cpu.y, PW, PH);
+    ctx.fill();
+
+    ctx.save();
+    ctx.shadowColor = "rgba(232,217,181,0.5)";
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = "#f4ecd9";
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, BALL, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    if (state === "play" && serveTimer > 0) {
+      ctx.fillStyle = "#6f6c66";
+      ctx.font = "12px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Serve", W / 2, H / 2 - 26);
+      ctx.textAlign = "start";
+    }
+  }
+
+  var previous = performance.now();
+  function frame(now) {
+    var dt = Math.min(0.05, (now - previous) / 1000);
+    previous = now;
+    if (state === "play" || state === "ready") step(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  canvas.addEventListener("pointermove", function (event) {
+    var rect = canvas.getBoundingClientRect();
+    var y = (event.clientY - rect.top) * (H / rect.height);
+    if (event.pointerType === "mouse" || event.buttons) player.y = y - PH / 2;
+    clampPaddle();
+  });
+  canvas.addEventListener("pointerdown", function (event) {
+    var rect = canvas.getBoundingClientRect();
+    player.y = (event.clientY - rect.top) * (H / rect.height) - PH / 2;
+    clampPaddle();
+    if (state === "ready") start();
+  });
+
+  document.addEventListener("keydown", function (event) {
+    var key = event.key;
+    var handled = true;
+    if (key === "ArrowUp" || key === "w" || key === "W") upKey = true;
+    else if (key === "ArrowDown" || key === "s" || key === "S") downKey = true;
+    else if (key === " " || key === "Enter") {
+      if (state === "ready") start();
+      else if (state === "paused") pause();
+      else if (state === "over") { reset(); start(); }
+      else pause();
+    } else if (key === "p" || key === "P" || key === "Escape") pause();
+    else handled = false;
+    if (handled) event.preventDefault();
+  });
+  document.addEventListener("keyup", function (event) {
+    var key = event.key;
+    if (key === "ArrowUp" || key === "w" || key === "W") upKey = false;
+    if (key === "ArrowDown" || key === "s" || key === "S") downKey = false;
+  });
+
+  ovBtn.addEventListener("click", function () {
+    if (state === "paused") pause();
+    else if (state === "ready") start();
+    else { reset(); start(); }
+  });
+  pauseBtn.addEventListener("click", function () { pause(); });
+  resetBtn.addEventListener("click", function () { reset(); });
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && state === "play") pause();
+  });
+  window.addEventListener("resize", resize);
+
+  function resize() {
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    Arcade.fit(canvas, W / H);
+    draw();
+  }
+
+  reset();
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

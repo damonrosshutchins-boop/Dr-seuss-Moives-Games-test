@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<base target="_top">
+<title>Brick Breaker · Seuss Arcade</title>
+<?!= include('shared') ?>
+<style>
+  #board { background: #060606; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-side">
+    <a class="chip" href="<?= base ?>">← All games</a>
+    <span class="bar-name">Brick Breaker</span>
+  </div>
+  <div class="bar-side">
+    <button class="chip" type="button" data-sound>Sound on</button>
+    <button class="chip" type="button" data-full="#stage">Full screen</button>
+    <a class="chip" href="<?= base ?>?game=breakout" target="_blank" rel="noopener">Open in a tab</a>
+  </div>
+</header>
+<main class="stage" id="stage">
+  <div class="frame">
+    <canvas id="board" width="760" height="540" aria-label="Brick breaker board"></canvas>
+    <div class="overlay" id="overlay">
+      <h1 id="ovTitle">Brick Breaker</h1>
+      <p id="ovText">Clear every brick. You have three lives.</p>
+      <p class="big" id="ovScore" hidden></p>
+      <button class="btn" id="ovBtn" type="button">Start</button>
+      <p class="hint" id="ovHint">Move the mouse or press A and D · space launches</p>
+    </div>
+  </div>
+  <div class="hud">
+    <div class="stat">Score <b id="score">0</b></div>
+    <div class="stat">Best <b id="best">0</b></div>
+    <div class="stat">Lives <b id="lives">3</b></div>
+    <div class="stat">Level <b id="level">1</b></div>
+    <div class="actions">
+      <button class="btn ghost" type="button" id="pauseBtn">Pause</button>
+      <button class="btn ghost" type="button" id="resetBtn">New game</button>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var W = 760, H = 540;
+  var PADDLE = { w: 114, h: 12, y: H - 44 };
+  var BALL = 8;
+  var COLS = 9, ROWS = 5, GAP = 7, TOP = 62, SIDE = 28;
+  var BRICK_W = (W - SIDE * 2 - GAP * (COLS - 1)) / COLS;
+  var BRICK_H = 21;
+  var canvas = document.getElementById("board");
+  var ctx = canvas.getContext("2d");
+  var scoreEl = document.getElementById("score");
+  var bestEl = document.getElementById("best");
+  var livesEl = document.getElementById("lives");
+  var levelEl = document.getElementById("level");
+  var overlay = document.getElementById("overlay");
+  var ovTitle = document.getElementById("ovTitle");
+  var ovText = document.getElementById("ovText");
+  var ovScore = document.getElementById("ovScore");
+  var ovBtn = document.getElementById("ovBtn");
+  var ovHint = document.getElementById("ovHint");
+  var pauseBtn = document.getElementById("pauseBtn");
+  var resetBtn = document.getElementById("resetBtn");
+
+  var bricks, paddleX, ball, score, lives, level, state, banner, paddleGlow, clearWait;
+  var moveLeft = false, moveRight = false;
+  var best = Arcade.best("breakout");
+
+  function updateHud() {
+    scoreEl.textContent = String(score);
+    bestEl.textContent = String(best);
+    livesEl.textContent = String(lives);
+    levelEl.textContent = String(level);
+  }
+
+  function showOverlay(title, text, button, hint, big) {
+    ovTitle.textContent = title;
+    ovText.textContent = text;
+    ovBtn.textContent = button;
+    ovHint.textContent = hint;
+    if (big) { ovScore.textContent = big; ovScore.hidden = false; }
+    else ovScore.hidden = true;
+    overlay.hidden = false;
+    pauseBtn.textContent = state === "paused" ? "Resume" : "Pause";
+  }
+
+  function buildBricks() {
+    bricks = [];
+    for (var row = 0; row < ROWS; row++) {
+      for (var col = 0; col < COLS; col++) {
+        bricks.push({
+          x: SIDE + col * (BRICK_W + GAP),
+          y: TOP + row * (BRICK_H + GAP),
+          w: BRICK_W,
+          h: BRICK_H,
+          row: row,
+          alive: true
+        });
+      }
+    }
+  }
+
+  function attachBall(showCard) {
+    paddleX = W / 2;
+    ball = { x: paddleX, y: PADDLE.y - BALL - 1, vx: 0, vy: 0 };
+    state = "ready";
+    if (showCard) {
+      showOverlay("Brick Breaker", "Clear every brick. You have three lives.", "Start", "Mouse or A/D · space or click launches");
+    } else {
+      overlay.hidden = true;
+      pauseBtn.textContent = "Pause";
+    }
+  }
+
+  function reset() {
+    score = 0;
+    lives = 3;
+    level = 1;
+    banner = 0;
+    paddleGlow = 0;
+    clearWait = 0;
+    buildBricks();
+    updateHud();
+    attachBall(true);
+  }
+
+  function launch() {
+    if (state === "paused") return;
+    if (state !== "ready") return;
+    var speed = 340 + (level - 1) * 28;
+    var angle = (Math.random() * 0.9 - 0.45);
+    ball.vx = Math.sin(angle) * speed;
+    ball.vy = -Math.cos(angle) * speed;
+    state = "play";
+    overlay.hidden = true;
+    pauseBtn.textContent = "Pause";
+    Arcade.tone(480, 0.06, "square", 0.05, 700);
+  }
+
+  function pause() {
+    if (state === "play") {
+      state = "paused";
+      showOverlay("Paused", "The ball waits where it is.", "Resume", "Press P or Space to keep playing");
+    } else if (state === "paused") {
+      state = "play";
+      overlay.hidden = true;
+      pauseBtn.textContent = "Pause";
+    }
+  }
+
+  function over() {
+    state = "over";
+    var record = Arcade.saveBest("breakout", score);
+    best = Arcade.best("breakout");
+    updateHud();
+    Arcade.tone(200, 0.28, "sawtooth", 0.06, 70);
+    showOverlay("Game over", record ? "A new best score." : "The wall won this time.", "Again", "Press Space to start again", String(score));
+  }
+
+  function nextLevel() {
+    level += 1;
+    score += 200;
+    buildBricks();
+    updateHud();
+    attachBall(false);
+    banner = 1.4;
+    clearWait = 0;
+  }
+
+  function circleHitsBrick(brick) {
+    var cx = brick.x + brick.w / 2;
+    var cy = brick.y + brick.h / 2;
+    return Math.abs(ball.x - cx) < brick.w / 2 + BALL && Math.abs(ball.y - cy) < brick.h / 2 + BALL;
+  }
+
+  function moveBall(dt) {
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+
+    if (ball.x < BALL) { ball.x = BALL; ball.vx = Math.abs(ball.vx); Arcade.tone(520, 0.03, "square", 0.03); }
+    if (ball.x > W - BALL) { ball.x = W - BALL; ball.vx = -Math.abs(ball.vx); Arcade.tone(520, 0.03, "square", 0.03); }
+    if (ball.y < BALL) { ball.y = BALL; ball.vy = Math.abs(ball.vy); Arcade.tone(520, 0.03, "square", 0.03); }
+
+    if (ball.vy > 0 && ball.y + BALL >= PADDLE.y && ball.y - BALL <= PADDLE.y + PADDLE.h &&
+        ball.x >= paddleX - PADDLE.w / 2 - BALL && ball.x <= paddleX + PADDLE.w / 2 + BALL) {
+      var hit = Math.max(-1, Math.min(1, (ball.x - paddleX) / (PADDLE.w / 2)));
+      var speed = Math.min(660, Math.hypot(ball.vx, ball.vy) * 1.03);
+      ball.vx = Math.sin(hit * 1.02) * speed;
+      ball.vy = -Math.abs(Math.cos(hit * 1.02) * speed);
+      ball.y = PADDLE.y - BALL - 0.5;
+      paddleGlow = 0.18;
+      Arcade.tone(360, 0.04, "triangle", 0.04, 460);
+    }
+
+    for (var i = 0; i < bricks.length; i++) {
+      var brick = bricks[i];
+      if (!brick.alive || !circleHitsBrick(brick)) continue;
+      var bx = brick.x + brick.w / 2;
+      var by = brick.y + brick.h / 2;
+      var overlapX = brick.w / 2 + BALL - Math.abs(ball.x - bx);
+      var overlapY = brick.h / 2 + BALL - Math.abs(ball.y - by);
+      if (overlapX < overlapY) {
+        ball.vx = (ball.x < bx ? -1 : 1) * Math.abs(ball.vx);
+        ball.x += (ball.x < bx ? -1 : 1) * overlapX;
+      } else {
+        ball.vy = (ball.y < by ? -1 : 1) * Math.abs(ball.vy);
+        ball.y += (ball.y < by ? -1 : 1) * overlapY;
+      }
+      brick.alive = false;
+      score += 10 * level;
+      updateHud();
+      Arcade.tone(640 + brick.row * 40, 0.05, "square", 0.04, 860);
+      break;
+    }
+
+    if (ball.y - BALL > H) {
+      lives -= 1;
+      updateHud();
+      if (lives <= 0) { over(); return; }
+      Arcade.tone(180, 0.2, "sawtooth", 0.05, 90);
+      attachBall(false);
+      return;
+    }
+
+    var left = 0;
+    for (var b = 0; b < bricks.length; b++) if (bricks[b].alive) { left += 1; break; }
+    if (!left) {
+      state = "clear";
+      banner = 1.2;
+      clearWait = 1.2;
+      Arcade.tone(720, 0.12, "triangle", 0.05, 980);
+    }
+  }
+
+  function step(dt) {
+    if (moveLeft) paddleX -= 520 * dt;
+    if (moveRight) paddleX += 520 * dt;
+    var half = PADDLE.w / 2;
+    paddleX = Math.max(half, Math.min(W - half, paddleX));
+    if (state === "ready") {
+      ball.x = paddleX;
+      ball.y = PADDLE.y - BALL - 1;
+      return;
+    }
+    var dist = Math.hypot(ball.vx, ball.vy) * dt;
+    var steps = Math.max(1, Math.ceil(dist / 6));
+    for (var i = 0; i < steps && state === "play"; i++) moveBall(dt / steps);
+  }
+
+  function clamped(x, y, w, h, radius) {
+    var r = Math.min(radius, h / 2, w / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  var shades = ["#d9d4c7", "#bcb6a8", "#a09a8c", "#847e72", "#68635a"];
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#060606";
+    ctx.fillRect(0, 0, W, H);
+
+    for (var i = 0; i < bricks.length; i++) {
+      var brick = bricks[i];
+      if (!brick.alive) continue;
+      ctx.fillStyle = shades[brick.row % shades.length];
+      clamped(brick.x, brick.y, brick.w, brick.h, 5);
+      ctx.fill();
+      ctx.fillStyle = "rgba(0,0,0,0.18)";
+      ctx.fillRect(brick.x + 2, brick.y + brick.h - 4, brick.w - 4, 2);
+      ctx.fillStyle = "rgba(255,255,255,0.22)";
+      ctx.fillRect(brick.x + 2, brick.y + 2, brick.w - 4, 1.5);
+    }
+
+
+    ctx.save();
+    ctx.shadowColor = "rgba(232,217,181,0.55)";
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = "#f3ebd7";
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, BALL, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = paddleGlow > 0 ? "#fff6e2" : "#e8d9b5";
+    clamped(paddleX - PADDLE.w / 2, PADDLE.y, PADDLE.w, PADDLE.h, 6);
+    ctx.fill();
+
+    if (state === "ready") {
+      ctx.fillStyle = "rgba(242,239,230,0.55)";
+      ctx.font = "12px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Press Space or click to launch", W / 2, PADDLE.y + 34);
+      ctx.textAlign = "start";
+    }
+
+    if (banner > 0) {
+      ctx.fillStyle = "rgba(232,217,181," + Math.min(1, banner) + ")";
+      ctx.font = "600 30px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("LEVEL " + level, W / 2, H / 2 - 20);
+      ctx.font = "13px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "rgba(242,239,230," + Math.min(1, banner) + ")";
+      ctx.fillText("The wall is back, and faster.", W / 2, H / 2 + 8);
+      ctx.textAlign = "start";
+    }
+  }
+
+  var previous = performance.now();
+  function frame(now) {
+    var dt = Math.min(0.05, (now - previous) / 1000);
+    previous = now;
+    if (banner > 0) banner -= dt;
+    if (paddleGlow > 0) paddleGlow -= dt;
+    if (state === "play" || state === "ready") step(dt);
+    if (state === "clear") {
+      clearWait -= dt;
+      if (clearWait <= 0) nextLevel();
+    }
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  function pointerMove(event) {
+    var rect = canvas.getBoundingClientRect();
+    var x = (event.clientX - rect.left) * (W / rect.width);
+    if (event.pointerType === "mouse" || event.buttons) {
+      paddleX = Math.max(PADDLE.w / 2, Math.min(W - PADDLE.w / 2, x));
+    }
+  }
+
+  canvas.addEventListener("pointermove", pointerMove);
+  canvas.addEventListener("pointerdown", function (event) {
+    event.preventDefault();
+    var rect = canvas.getBoundingClientRect();
+    paddleX = Math.max(PADDLE.w / 2, Math.min(W - PADDLE.w / 2, (event.clientX - rect.left) * (W / rect.width)));
+    if (state === "ready") launch();
+  });
+
+  document.addEventListener("keydown", function (event) {
+    var key = event.key;
+    var handled = true;
+    if (key === "ArrowLeft" || key === "a" || key === "A") moveLeft = true;
+    else if (key === "ArrowRight" || key === "d" || key === "D") moveRight = true;
+    else if (key === " " || key === "Enter") {
+      if (state === "ready") launch();
+      else if (state === "paused") pause();
+      else if (state === "over") { reset(); launch(); }
+      else pause();
+    } else if (key === "p" || key === "P" || key === "Escape") pause();
+    else handled = false;
+    if (handled) event.preventDefault();
+  });
+  document.addEventListener("keyup", function (event) {
+    var key = event.key;
+    if (key === "ArrowLeft" || key === "a" || key === "A") moveLeft = false;
+    if (key === "ArrowRight" || key === "d" || key === "D") moveRight = false;
+  });
+
+  ovBtn.addEventListener("click", function () {
+    if (state === "paused") pause();
+    else if (state === "ready") launch();
+    else { reset(); launch(); }
+  });
+  pauseBtn.addEventListener("click", function () { pause(); });
+  resetBtn.addEventListener("click", function () { reset(); });
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && state === "play") pause();
+  });
+  window.addEventListener("resize", resize);
+
+  function resize() {
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    Arcade.fit(canvas, W / H);
+    draw();
+  }
+
+  if (/[?&]test=1/.test(location.search)) {
+    window.__breakoutTest = {
+      clear: function () {
+        for (var i = 0; i < bricks.length; i++) bricks[i].alive = false;
+        state = "clear";
+        banner = 0.2;
+        clearWait = 0.2;
+      },
+      state: function () {
+        return { state: state, level: level, score: score, lives: lives };
+      }
+    };
+  }
+
+  bestEl.textContent = String(best);
+  reset();
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

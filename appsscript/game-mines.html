@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<base target="_top">
+<title>Minefield · Seuss Arcade</title>
+<?!= include('shared') ?>
+<style>
+  .board {
+    --cell: clamp(27px, calc((100vw - 52px) / 9), 40px);
+    display: grid;
+    grid-template-columns: repeat(9, var(--cell));
+    grid-auto-rows: var(--cell);
+    gap: 2px;
+    padding: 7px;
+    background: #121110;
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .cell {
+    appearance: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    font: 600 calc(var(--cell) * 0.44) / 1 var(--mono);
+    color: transparent;
+    background: #292823;
+    border: 1px solid #34322c;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 0.1s ease;
+  }
+  .cell:hover { background: #32302a; }
+  .cell.open {
+    background: #141312;
+    border-color: #201f1c;
+    cursor: default;
+  }
+  .cell.open:hover { background: #141312; }
+  .cell.open[data-n="1"] { color: #d9d4c7; }
+  .cell.open[data-n="2"] { color: #bcb5a5; }
+  .cell.open[data-n="3"] { color: #9f988a; }
+  .cell.open[data-n="4"], .cell.open[data-n="5"], .cell.open[data-n="6"],
+  .cell.open[data-n="7"], .cell.open[data-n="8"] { color: #7f796e; }
+  .cell.flag { color: #e8d9b5; background: #1d1c19; }
+  .cell.mine { color: #e8b4b4; background: #241a1a; border-color: #3a2626; }
+  .cell.wrong { color: #b98f8f; background: #1e1616; }
+  .cell.boom { background: #e8d9b5; color: #14120f; }
+  .flag-mode[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .status { display: flex; gap: 22px; align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-side">
+    <a class="chip" href="<?= base ?>">← All games</a>
+    <span class="bar-name">Minefield</span>
+  </div>
+  <div class="bar-side">
+    <button class="chip" type="button" data-sound>Sound on</button>
+    <button class="chip" type="button" data-full="#stage">Full screen</button>
+    <a class="chip" href="<?= base ?>?game=mines" target="_blank" rel="noopener">Open in a tab</a>
+  </div>
+</header>
+<main class="stage" id="stage">
+  <div class="frame">
+    <div class="board" id="board" aria-label="Minefield board"></div>
+    <div class="overlay" id="overlay">
+      <h1 id="ovTitle">Minefield</h1>
+      <p id="ovText">Ten mines hide in the field. Open every safe square.</p>
+      <p class="big" id="ovScore" hidden></p>
+      <button class="btn" id="ovBtn" type="button">Start</button>
+      <p class="hint" id="ovHint">The first square you open is always safe.</p>
+    </div>
+  </div>
+  <div class="hud">
+    <div class="status">
+      <div class="stat">Mines <b id="mines">10</b></div>
+      <div class="stat">Time <b id="time">0</b></div>
+    </div>
+    <div class="actions">
+      <button class="btn ghost flag-mode" type="button" id="flagMode" aria-pressed="false">Flag mode off</button>
+      <button class="btn ghost" type="button" id="resetBtn">New game</button>
+    </div>
+  </div>
+  <p class="hint">Right-click or long-press to flag · tap a number to open</p>
+</main>
+<script>
+(function () {
+  "use strict";
+  var SIZE = 9, TOTAL = SIZE * SIZE, MINES = 10;
+  var boardEl = document.getElementById("board");
+  var minesEl = document.getElementById("mines");
+  var timeEl = document.getElementById("time");
+  var overlay = document.getElementById("overlay");
+  var ovTitle = document.getElementById("ovTitle");
+  var ovText = document.getElementById("ovText");
+  var ovScore = document.getElementById("ovScore");
+  var ovBtn = document.getElementById("ovBtn");
+  var ovHint = document.getElementById("ovHint");
+  var flagModeBtn = document.getElementById("flagMode");
+  var resetBtn = document.getElementById("resetBtn");
+
+  var mines = null;
+  var revealed = new Set();
+  var flags = new Set();
+  var cells = [];
+  var over = false;
+  var startedAt = 0;
+  var timer = null;
+  var seconds = 0;
+  var flagMode = false;
+  var pressTimer = null;
+  var pressIndex = -1;
+  var pressPoint = null;
+  var suppressClick = false;
+
+  for (var i = 0; i < TOTAL; i++) {
+    var cell = document.createElement("button");
+    cell.type = "button";
+    cell.className = "cell";
+    cell.dataset.i = String(i);
+    cell.setAttribute("aria-label", "Square " + (i + 1) + ", hidden");
+    boardEl.appendChild(cell);
+    cells.push(cell);
+  }
+
+  function around(index) {
+    var row = Math.floor(index / SIZE);
+    var col = index % SIZE;
+    var out = [];
+    for (var dr = -1; dr <= 1; dr++) {
+      for (var dc = -1; dc <= 1; dc++) {
+        if (!dr && !dc) continue;
+        var r = row + dr;
+        var c = col + dc;
+        if (r >= 0 && r < SIZE && c >= 0 && c < SIZE) out.push(r * SIZE + c);
+      }
+    }
+    return out;
+  }
+
+  function count(index) {
+    var n = 0;
+    var near = around(index);
+    for (var i = 0; i < near.length; i++) if (mines.has(near[i])) n += 1;
+    return n;
+  }
+
+  function placeMines(safe) {
+    var banned = new Set([safe].concat(around(safe)));
+    var pool = [];
+    for (var i = 0; i < TOTAL; i++) if (!banned.has(i)) pool.push(i);
+    for (var j = pool.length - 1; j > 0; j--) {
+      var k = Math.floor(Math.random() * (j + 1));
+      var t = pool[j]; pool[j] = pool[k]; pool[k] = t;
+    }
+    mines = new Set(pool.slice(0, MINES));
+  }
+
+  function paint(index) {
+    var cell = cells[index];
+    cell.className = "cell";
+    cell.removeAttribute("data-n");
+    var isFlag = flags.has(index);
+    var isOpen = revealed.has(index);
+    if (isOpen) {
+      cell.classList.add("open");
+      if (mines && mines.has(index)) {
+        cell.classList.add("mine");
+        cell.textContent = "✹";
+      } else {
+        var n = count(index);
+        if (n) { cell.dataset.n = String(n); cell.textContent = String(n); }
+        else cell.textContent = "";
+      }
+    } else if (over && mines && mines.has(index)) {
+      cell.classList.add("open", "mine");
+      cell.textContent = "✹";
+    } else if (over && isFlag && !mines.has(index)) {
+      cell.classList.add("open", "wrong");
+      cell.textContent = "✕";
+    } else if (isFlag) {
+      cell.classList.add("flag");
+      cell.textContent = "⚑";
+    } else {
+      cell.textContent = "";
+    }
+    cell.setAttribute("aria-label", "Square " + (index + 1) + (isOpen ? ", open" : isFlag ? ", flagged" : ", hidden"));
+  }
+
+  function paintAll() {
+    for (var i = 0; i < TOTAL; i++) paint(i);
+  }
+
+  function updateCounters() {
+    minesEl.textContent = String(Math.max(0, MINES - flags.size));
+    timeEl.textContent = String(seconds);
+  }
+
+  function startTimer() {
+    if (timer) return;
+    startedAt = Date.now();
+    timer = setInterval(function () {
+      seconds = Math.floor((Date.now() - startedAt) / 1000);
+      updateCounters();
+    }, 250);
+  }
+
+  function stopTimer() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+      seconds = Math.floor((Date.now() - startedAt) / 1000);
+    }
+    updateCounters();
+  }
+
+  function reset() {
+    mines = null;
+    revealed = new Set();
+    flags = new Set();
+    over = false;
+    seconds = 0;
+    startedAt = 0;
+    stopTimer();
+    timer = null;
+    for (var i = 0; i < TOTAL; i++) {
+      cells[i].className = "cell";
+      cells[i].textContent = "";
+      cells[i].removeAttribute("data-n");
+      cells[i].setAttribute("aria-label", "Square " + (i + 1) + ", hidden");
+    }
+    updateCounters();
+    overlay.hidden = false;
+    ovTitle.textContent = "Minefield";
+    ovText.textContent = "Ten mines hide in the field. Open every safe square.";
+    ovBtn.textContent = "Start";
+    ovHint.textContent = "The first square you open is always safe.";
+    ovScore.hidden = true;
+  }
+
+  function reveal(index) {
+    if (over || revealed.has(index) || flags.has(index)) return;
+    if (!mines) { placeMines(index); startTimer(); }
+    if (mines.has(index)) { boom(index); return; }
+    var queue = [index];
+    while (queue.length) {
+      var current = queue.pop();
+      if (revealed.has(current) || flags.has(current)) continue;
+      revealed.add(current);
+      if (count(current) === 0) {
+        var near = around(current);
+        for (var i = 0; i < near.length; i++) {
+          if (!revealed.has(near[i]) && !mines.has(near[i])) queue.push(near[i]);
+        }
+      }
+    }
+    for (var r = 0; r < TOTAL; r++) if (revealed.has(r)) paint(r);
+    Arcade.tone(420, 0.03, "square", 0.025);
+    checkWin();
+  }
+
+  function boom(index) {
+    over = true;
+    stopTimer();
+    revealed.add(index);
+    for (var i = 0; i < TOTAL; i++) if (mines.has(i)) revealed.add(i);
+    paintAll();
+    cells[index].classList.add("boom");
+    Arcade.tone(150, 0.35, "sawtooth", 0.07, 55);
+    ovTitle.textContent = "Boom";
+    ovText.textContent = "You opened a mine.";
+    ovScore.textContent = seconds + "s";
+    ovScore.hidden = false;
+    ovBtn.textContent = "Try again";
+    ovHint.textContent = "The first square is safe next time too.";
+    overlay.hidden = false;
+  }
+
+  function checkWin() {
+    if (revealed.size !== TOTAL - MINES) return;
+    over = true;
+    stopTimer();
+    for (var i = 0; i < TOTAL; i++) if (mines.has(i)) flags.add(i);
+    paintAll();
+    updateCounters();
+    Arcade.tone(660, 0.12, "triangle", 0.05, 980);
+    setTimeout(function () { Arcade.tone(880, 0.16, "triangle", 0.05, 1180); }, 110);
+    ovTitle.textContent = "Field clear";
+    ovText.textContent = "You found every safe square.";
+    ovScore.textContent = seconds + "s";
+    ovScore.hidden = false;
+    ovBtn.textContent = "New game";
+    ovHint.textContent = MINES + " mines flagged.";
+    overlay.hidden = false;
+  }
+
+  function toggleFlag(index) {
+    if (over) return;
+    if (revealed.has(index)) return;
+    if (flags.has(index)) flags.delete(index);
+    else flags.add(index);
+    paint(index);
+    updateCounters();
+    Arcade.tone(flags.has(index) ? 560 : 380, 0.03, "triangle", 0.03);
+  }
+
+  function cellFrom(event) {
+    var target = event.target.closest("[data-i]");
+    if (!target || !boardEl.contains(target)) return -1;
+    return Number(target.dataset.i);
+  }
+
+  boardEl.addEventListener("contextmenu", function (event) {
+    event.preventDefault();
+    var index = cellFrom(event);
+    if (index >= 0) toggleFlag(index);
+  });
+
+  boardEl.addEventListener("click", function (event) {
+    if (suppressClick) { suppressClick = false; return; }
+    var index = cellFrom(event);
+    if (index < 0) return;
+    if (flagMode) toggleFlag(index);
+    else reveal(index);
+  });
+
+  boardEl.addEventListener("pointerdown", function (event) {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    var index = cellFrom(event);
+    if (index < 0) return;
+    pressIndex = index;
+    pressPoint = { x: event.clientX, y: event.clientY };
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(function () {
+      pressTimer = null;
+      if (pressIndex >= 0) {
+        toggleFlag(pressIndex);
+        suppressClick = true;
+      }
+    }, 430);
+  });
+
+  boardEl.addEventListener("pointermove", function (event) {
+    if (!pressPoint) return;
+    if (Math.abs(event.clientX - pressPoint.x) > 12 || Math.abs(event.clientY - pressPoint.y) > 12) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+      pressIndex = -1;
+      pressPoint = null;
+    }
+  });
+
+  function endPress() {
+    clearTimeout(pressTimer);
+    pressTimer = null;
+    pressIndex = -1;
+    pressPoint = null;
+  }
+  boardEl.addEventListener("pointerup", endPress);
+  boardEl.addEventListener("pointercancel", endPress);
+  boardEl.addEventListener("pointerleave", endPress);
+
+  flagModeBtn.addEventListener("click", function () {
+    flagMode = !flagMode;
+    flagModeBtn.setAttribute("aria-pressed", flagMode ? "true" : "false");
+    flagModeBtn.textContent = flagMode ? "Flag mode on" : "Flag mode off";
+    Arcade.tone(flagMode ? 620 : 420, 0.04, "triangle", 0.03);
+  });
+
+  ovBtn.addEventListener("click", function () {
+    if (over) reset();
+    else overlay.hidden = true;
+  });
+  resetBtn.addEventListener("click", function () { reset(); });
+
+  reset();
+})();
+</script>
+</body>
+</html>

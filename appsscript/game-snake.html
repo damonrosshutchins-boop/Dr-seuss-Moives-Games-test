@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<base target="_top">
+<title>Snake · Seuss Arcade</title>
+<?!= include('shared') ?>
+<style>
+  #board { background: #070707; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-side">
+    <a class="chip" href="<?= base ?>">← All games</a>
+    <span class="bar-name">Snake</span>
+  </div>
+  <div class="bar-side">
+    <button class="chip" type="button" data-sound>Sound on</button>
+    <button class="chip" type="button" data-full="#stage">Full screen</button>
+    <a class="chip" href="<?= base ?>?game=snake" target="_blank" rel="noopener">Open in a tab</a>
+  </div>
+</header>
+<main class="stage" id="stage">
+  <div class="frame">
+    <canvas id="board" width="480" height="480" aria-label="Snake game board"></canvas>
+    <div class="overlay" id="overlay">
+      <h1 id="ovTitle">Snake</h1>
+      <p id="ovText">Eat the seeds. Do not bite yourself.</p>
+      <p class="big" id="ovScore" hidden></p>
+      <button class="btn" id="ovBtn" type="button">Start</button>
+      <p class="hint" id="ovHint">Arrow keys or WASD · swipe on a phone</p>
+    </div>
+  </div>
+  <div class="hud">
+    <div class="stat">Score <b id="score">0</b></div>
+    <div class="stat">Best <b id="best">0</b></div>
+    <div class="actions">
+      <button class="btn ghost" type="button" id="pauseBtn">Pause</button>
+      <button class="btn ghost" type="button" id="resetBtn">New game</button>
+    </div>
+  </div>
+  <div class="touch" aria-label="Direction pad">
+    <button type="button" data-dir="left" aria-label="Left">←</button>
+    <button type="button" data-dir="up" aria-label="Up">↑</button>
+    <button type="button" data-dir="down" aria-label="Down">↓</button>
+    <button type="button" data-dir="right" aria-label="Right">→</button>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var W = 480, H = 480, GRID = 20, CELL = W / GRID;
+  var canvas = document.getElementById("board");
+  var ctx = canvas.getContext("2d");
+  var scoreEl = document.getElementById("score");
+  var bestEl = document.getElementById("best");
+  var overlay = document.getElementById("overlay");
+  var ovTitle = document.getElementById("ovTitle");
+  var ovText = document.getElementById("ovText");
+  var ovScore = document.getElementById("ovScore");
+  var ovBtn = document.getElementById("ovBtn");
+  var ovHint = document.getElementById("ovHint");
+  var pauseBtn = document.getElementById("pauseBtn");
+  var resetBtn = document.getElementById("resetBtn");
+
+  var snake, dir, queue, food, score, speed, carry, state;
+  var best = Arcade.best("snake");
+
+  function resize() {
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    Arcade.fit(canvas, W / H);
+    draw();
+  }
+
+  function spawnFood() {
+    var free = [];
+    for (var y = 0; y < GRID; y++) {
+      for (var x = 0; x < GRID; x++) {
+        var taken = false;
+        for (var i = 0; i < snake.length; i++) {
+          if (snake[i].x === x && snake[i].y === y) { taken = true; break; }
+        }
+        if (!taken) free.push({ x: x, y: y });
+      }
+    }
+    return free.length ? free[Math.floor(Math.random() * free.length)] : { x: 0, y: 0 };
+  }
+
+  function updateHud() {
+    scoreEl.textContent = String(score);
+    bestEl.textContent = String(best);
+  }
+
+  function showOverlay(title, text, button, hint, big) {
+    ovTitle.textContent = title;
+    ovText.textContent = text;
+    ovBtn.textContent = button;
+    ovHint.textContent = hint;
+    if (big) { ovScore.textContent = big; ovScore.hidden = false; }
+    else { ovScore.hidden = true; }
+    overlay.hidden = false;
+    pauseBtn.textContent = state === "paused" ? "Resume" : "Pause";
+  }
+
+  function reset() {
+    snake = [{ x: 9, y: 10 }, { x: 8, y: 10 }, { x: 7, y: 10 }];
+    dir = { x: 1, y: 0 };
+    queue = [];
+    score = 0;
+    speed = 7.5;
+    carry = 0;
+    state = "ready";
+    food = spawnFood();
+    updateHud();
+    showOverlay("Snake", "Eat the seeds. Do not bite yourself.", "Start", "Arrow keys or WASD · swipe on a phone");
+    draw();
+  }
+
+  function start() {
+    if (state === "ready" || state === "over") {
+      if (state === "over") { reset(); }
+      state = "play";
+      overlay.hidden = true;
+      pauseBtn.textContent = "Pause";
+      Arcade.tone(420, 0.07, "triangle", 0.05, 620);
+    }
+  }
+
+  function pause() {
+    if (state === "play") {
+      state = "paused";
+      showOverlay("Paused", "The snake waits. Take your time.", "Resume", "Press P or Space to keep playing");
+    } else if (state === "paused") {
+      state = "play";
+      overlay.hidden = true;
+      pauseBtn.textContent = "Pause";
+    }
+  }
+
+  function over() {
+    state = "over";
+    var record = Arcade.saveBest("snake", score);
+    best = Arcade.best("snake");
+    updateHud();
+    Arcade.tone(180, 0.24, "sawtooth", 0.06, 70);
+    showOverlay("Game over", record ? "A new best score." : "The tail caught up.", "Again", "Press Space to start again", String(score));
+  }
+
+  function push(dx, dy) {
+    var last = queue.length ? queue[queue.length - 1] : dir;
+    if (last.x === -dx && last.y === -dy) return;
+    if (last.x === dx && last.y === dy) return;
+    if (queue.length < 3) queue.push({ x: dx, y: dy });
+  }
+
+  function tick() {
+    if (queue.length) dir = queue.shift();
+    var head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+    if (head.x < 0 || head.x >= GRID || head.y < 0 || head.y >= GRID) { over(); return; }
+    var eating = head.x === food.x && head.y === food.y;
+    var limit = eating ? snake.length : snake.length - 1;
+    for (var i = 0; i < limit; i++) {
+      if (snake[i].x === head.x && snake[i].y === head.y) { over(); return; }
+    }
+    snake.unshift(head);
+    if (eating) {
+      score += 10;
+      speed = Math.min(17, speed + 0.42);
+      food = spawnFood();
+      Arcade.tone(660, 0.06, "square", 0.05, 920);
+      updateHud();
+    } else {
+      snake.pop();
+    }
+  }
+
+  function rounded(x, y, size, radius) {
+    var r = Math.min(radius, size / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + size, y, x + size, y + size, r);
+    ctx.arcTo(x + size, y + size, x, y + size, r);
+    ctx.arcTo(x, y + size, x, y, r);
+    ctx.arcTo(x, y, x + size, y, r);
+    ctx.closePath();
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#070707";
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = "#131312";
+    for (var gy = 0; gy < GRID; gy++) {
+      for (var gx = 0; gx < GRID; gx++) {
+        ctx.fillRect(gx * CELL + CELL / 2, gy * CELL + CELL / 2, 1, 1);
+      }
+    }
+
+    if (food) {
+      var pulse = 0.5 + Math.sin(performance.now() / 320) * 0.5;
+      var cx = food.x * CELL + CELL / 2;
+      var cy = food.y * CELL + CELL / 2;
+      ctx.beginPath();
+      ctx.fillStyle = "rgba(232,217,181," + (0.10 + pulse * 0.08) + ")";
+      ctx.arc(cx, cy, CELL * (0.46 + pulse * 0.08), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.fillStyle = "#e8d9b5";
+      ctx.arc(cx, cy, CELL * 0.24, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    for (var i = snake.length - 1; i >= 0; i--) {
+      var seg = snake[i];
+      var t = snake.length === 1 ? 0 : i / (snake.length - 1);
+      var light = Math.round(84 - t * 46);
+      ctx.fillStyle = "hsl(45 13% " + light + "%)";
+      if (i === 0) ctx.fillStyle = "#f4ecd9";
+      var pad = CELL * 0.09;
+      rounded(seg.x * CELL + pad, seg.y * CELL + pad, CELL - pad * 2, CELL * 0.32);
+      ctx.fill();
+    }
+
+    if (snake.length) {
+      var head = snake[0];
+      var hx = head.x * CELL + CELL / 2;
+      var hy = head.y * CELL + CELL / 2;
+      var ox = dir.x * CELL * 0.16;
+      var oy = dir.y * CELL * 0.16;
+      var px = dir.y * CELL * 0.18;
+      var py = dir.x * CELL * 0.18;
+      ctx.fillStyle = "#131210";
+      ctx.beginPath();
+      ctx.arc(hx + ox + px, hy + oy + py, CELL * 0.085, 0, Math.PI * 2);
+      ctx.arc(hx + ox - px, hy + oy - py, CELL * 0.085, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (state === "ready" || state === "over" || state === "paused") {
+      ctx.fillStyle = "rgba(8,8,8,0.18)";
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  var previous = performance.now();
+  function frame(now) {
+    var dt = Math.min(0.1, (now - previous) / 1000);
+    previous = now;
+    if (state === "play") {
+      carry += dt;
+      var step = 1 / speed;
+      while (carry >= step) {
+        carry -= step;
+        tick();
+        if (state !== "play") break;
+      }
+    }
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  function setDirection(dx, dy) {
+    if (state === "ready") start();
+    if (state === "play") push(dx, dy);
+  }
+
+  document.addEventListener("keydown", function (event) {
+    var key = event.key;
+    var handled = true;
+    if (key === "ArrowLeft" || key === "a" || key === "A") setDirection(-1, 0);
+    else if (key === "ArrowRight" || key === "d" || key === "D") setDirection(1, 0);
+    else if (key === "ArrowUp" || key === "w" || key === "W") setDirection(0, -1);
+    else if (key === "ArrowDown" || key === "s" || key === "S") setDirection(0, 1);
+    else if (key === " " || key === "Enter") {
+      if (state === "ready" || state === "over") start();
+      else if (state === "paused") pause();
+      else pause();
+    } else if (key === "p" || key === "P" || key === "Escape") pause();
+    else handled = false;
+    if (handled) event.preventDefault();
+  });
+
+  var pointerFrom = null;
+  canvas.addEventListener("pointerdown", function (event) {
+    pointerFrom = { x: event.clientX, y: event.clientY };
+    if (state === "ready" || state === "over") start();
+  });
+  canvas.addEventListener("pointerup", function (event) {
+    if (!pointerFrom) return;
+    var dx = event.clientX - pointerFrom.x;
+    var dy = event.clientY - pointerFrom.y;
+    pointerFrom = null;
+    if (Math.abs(dx) < 18 && Math.abs(dy) < 18) return;
+    if (Math.abs(dx) > Math.abs(dy)) setDirection(dx > 0 ? 1 : -1, 0);
+    else setDirection(0, dy > 0 ? 1 : -1);
+  });
+
+  var pad = document.querySelectorAll("[data-dir]");
+  for (var p = 0; p < pad.length; p++) {
+    pad[p].addEventListener("click", function () {
+      var map = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+      var d = map[this.getAttribute("data-dir")];
+      if (d) setDirection(d[0], d[1]);
+    });
+  }
+
+  ovBtn.addEventListener("click", function () {
+    if (state === "paused") pause();
+    else start();
+  });
+  pauseBtn.addEventListener("click", function () { pause(); });
+  resetBtn.addEventListener("click", function () {
+    reset();
+    Arcade.tone(300, 0.05, "triangle", 0.04, 360);
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && state === "play") pause();
+  });
+  window.addEventListener("resize", resize);
+
+  bestEl.textContent = String(best);
+  reset();
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

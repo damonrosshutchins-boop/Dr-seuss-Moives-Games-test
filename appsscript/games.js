@@ -1,56 +1,64 @@
 /**
- * Generated from library.js by scripts/build-appsscript-games.mjs.
- * Do not edit by hand: run `npm run build:appsscript-games` after a
- * catalogue change, then push the result with clasp.
- * [id for ?id=, display name, path under /games/, needs a full tab]
+ * The games this Google Apps Script project serves itself.
+ *
+ * Each entry names one HTML file beside this table: `file` without the .html
+ * suffix. The file is what the web app serves at ?game=<id>. scripts/
+ * check-appsscript-games.mjs fails when a listed file is missing, when a
+ * game-*.html file is not listed, or when a game page reaches another site.
+ *
+ * This file used to hold the site's whole catalogue; it now holds only the
+ * games that this project serves itself, so clasp overwrites the old table.
+ *
+ * The order here is the order of the cards on the page.
  */
 var SEUSS_GAMES = [
-  ["gamble-with-your-friends", "Gamble With Your Friends", "gamble-with-your-friends/index.html", false],
-  ["plants-vs-zombies-ds", "Plants vs. Zombies (DS)", "plants-vs-zombies-ds/index.html", false],
-  ["mario-kart-64", "Mario Kart 64", "mario-kart-64/index.html", false],
-  ["zelda-oot", "The Legend of Zelda: Ocarina of Time", "zelda-oot/index.html", false],
-  ["tomb-of-the-mask", "Tomb of the Mask", "tomb-of-the-mask/index.html", false],
-  ["paper-mario-ttyd", "Paper Mario: The Thousand-Year Door", "paper-mario-ttyd/index.html", true],
-  ["webcompiled", "WebCompiled (Mario Kart Wii)", "webcompiled/index.html", false],
-  ["eaglercraft-26-2", "Eaglercraft 26.2", "eaglercraft-26-2/index.html", false],
-  ["beamng-drive", "BeamNG.drive (Browser Port)", "beamng/index.html", false],
-  ["toby-web", "Toby Web (Undertale & Deltarune)", "toby/index.html", false],
-  ["centipede-arcade", "Centipede (Arcade)", "centipede-arcade/index.html", false],
-  ["karlson", "Karlson (Web Port)", "karlson/index.html", false],
-  ["happy-sheepies", "Happy Sheepies", "happy-sheepies/index.html", false],
-  ["sonic-exe", "Sonic.EXE", "sonic-exe/index.html", false],
-  ["slender", "Slender: The Eight Pages", "slender/index.html", false],
-  ["tattletail", "Tattletail", "tattletail/index.html", false],
-  ["jelly-drift", "Jelly Drift", "jelly-drift/index.html", false],
-  ["deltatraveler", "DELTATRAVELER (Web Port)", "deltatraveler/index.html", false],
-  ["thats-not-my-neighbor", "That's Not My Neighbor (Web Port)", "thats-not-my-neighbor/index.html", false],
-  ["donottakethiscathome", "Do Not Take This Cat Home (Web Port)", "donottakethiscathome/index.html", false],
-  ["amanda-the-adventurer", "Amanda the Adventurer", "amanda-the-adventurer/index.html", false],
-  ["fears-to-fathom", "Fears to Fathom: Home Alone", "fears-to-fathom/index.html", false],
-  ["getting-over-it", "Getting Over It with Bennett Foddy", "getting-over-it/index.html", false],
-  ["dead-plate", "Dead Plate (Web Port)", "dead-plate/index.html", false],
-  ["undertale-yellow", "Undertale Yellow (Web Port)", "undertale-yellow/index.html", false],
-  ["dispatch", "Dispatch", "dispatch/index.html", false],
-  ["gta2-browser", "GTA 2 (Browser Port)", "gta2/index.html", false],
-  ["grand-v", "Grand-V (GTA V Web)", "grand-v/index.html", true],
-  ["horizon", "Minecraft 26.3 Rust (Horizon)", "horizon/index.html", true],
-  ["gow-sparta", "God of War: Ghost of Sparta", "gow-sparta/index.html", true],
-  ["rocket-legue", "Rocket League", "rocket-legue/index.html", true],
-  ["sm64", "Super Mario 64 JS", "sm64/start.html", false],
-  ["meowdoku", "Meowdoku", "meowdoku/index.html", false],
-  ["stardew-valley", "Stardew Valley", "stardew-valley/index.html", false],
-  ["polytrack", "PolyTrack", "polytrack/index.html", false],
-  ["gang-beasts", "Gang Beasts (Single-File Port)", "gang-beasts/index.html", false],
-  ["worldbox", "WorldBox", "worldbox/index.html", false],
-  ["mechachameleon", "Meccha Chameleon", "mechachameleon/index.html", false],
-  ["clustertruck", "Clustertruck (unavailable)", "unavailable/index.html?game=clustertruck", false],
-  ["how-to-fish", "How To Fish (unavailable)", "unavailable/index.html?game=how-to-fish", false],
-  ["web-dashers", "Web Dashers", "web-dashers/index.html", false],
-  ["lmrip", "Luigi's Mansion (Web)", "lmrip/index.html", true],
-  ["half-life-2", "Half-Life 2 Web Port", "half-life-2/index.html", false],
-  ["portal-1", "Portal 1 Web Port", "portal-1/index.html", true],
-  ["granny3", "Granny 3 Web Port", "granny3/index.html", false],
-  ["fnash2", "Five Nights at Shrek's Hotel 2", "fnash2/index.html", false],
-  ["hollowknight", "Hollow Knight Webport", "hollow-knight/index.html", false],
-  ["fish", "FISH (Unity web port)", "fish/index.html", false]
+  {
+    id: "snake",
+    file: "game-snake",
+    name: "Snake",
+    blurb: "Eat the seeds, grow longer, and stay off your own tail.",
+    controls: "Arrow keys or WASD · swipe"
+  },
+  {
+    id: "breakout",
+    file: "game-breakout",
+    name: "Brick Breaker",
+    blurb: "Clear the wall with a paddle, a ball and three lives.",
+    controls: "Mouse or arrows · space to launch"
+  },
+  {
+    id: "blocks",
+    file: "game-blocks",
+    name: "Block Drop",
+    blurb: "Stack the falling blocks and clear a full line.",
+    controls: "Arrows · space to drop"
+  },
+  {
+    id: "merge",
+    file: "game-merge",
+    name: "2048",
+    blurb: "Slide the tiles and join equal numbers to reach 2048.",
+    controls: "Arrow keys or swipe"
+  },
+  {
+    id: "flap",
+    file: "game-flap",
+    name: "Flap Hop",
+    blurb: "Tap to flap through the gaps. One touch ends the run.",
+    controls: "Space, ↑ or tap"
+  },
+  {
+    id: "pong",
+    file: "game-pong",
+    name: "Paddle Duel",
+    blurb: "First to seven. Beat the computer's paddle.",
+    controls: "Mouse or W/S · first to 7"
+  },
+  {
+    id: "mines",
+    file: "game-mines",
+    name: "Minefield",
+    blurb: "Find the ten mines without opening one.",
+    controls: "Click to open · right-click to flag"
+  }
 ];

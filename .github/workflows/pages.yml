@@ -19,22 +19,24 @@ jobs:
         with:
           node-version: '22'
       - run: npm install
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
       - name: Check server, proxy, and build script syntax
         run: |
           node --check server.mjs
           node --check proxy-client.js
           node --check scripts/build-pages.mjs
+          node --check scripts/cs2go.mjs
           node --check scripts/build-site-mirrors.mjs
           node --check scripts/mirror-documents.mjs
           node --check scripts/gate-page.mjs
-          node --check scripts/appsscript-games.mjs
-          node --check scripts/build-appsscript-games.mjs
       - name: Test the Seuss Calls room protocol
         run: npm run test:calls
-      # Before the build regenerates the table: a catalogue change that was not
-      # committed with its generated table must fail here, not pass silently.
-      - name: Check the Apps Script game table matches library.js
-        run: node scripts/build-appsscript-games.mjs --check
+      # The Apps Script arcade hosts its own games. A game page that frames
+      # another site, or a table entry with no file, must fail here.
+      - name: Check the Apps Script arcade is self-contained
+        run: npm run check:appsscript
       - run: npm run build:pages
       - name: Import provided Eaglercraft 26.2 HTML if publicly downloadable
         shell: bash
@@ -103,7 +105,7 @@ jobs:
         run: |
           set -euo pipefail
           BASE="https://damonrosshutchins-boop.github.io/Dr-seuss-Moives-Games-test"
-          for file in scram/scramjet.js controller/controller.api.js controller/controller.sw.js utils/scramjet-utils.js libcurl/index.mjs epoxy/index.mjs games/plants-vs-zombies-ds/index.html games/pvz-portable/index.html games/mario-kart-64/index.html games/1v1-lol/index.html games/fnae/index.html games/zelda-oot/index.html games/centipede-arcade/index.html games/run-2/index.html games/uwu-client/index.html games/tomb-of-the-mask/index.html games/snow-rider-3d/index.html games/btd6/index.html games/repo-halloween/index.html games/garten-of-banban/index.html games/webcompiled/index.html games/eaglercraft-26-2/index.html games/gamble-with-your-friends/index.html games/buckshot/index.html games/grand-v/index.html games/karlson/index.html games/happy-sheepies/index.html games/sonic-exe/index.html games/slender/index.html games/tattletail/index.html games/jelly-drift/index.html games/deltatraveler/index.html games/thats-not-my-neighbor/index.html games/donottakethiscathome/index.html games/dead-plate/index.html games/undertale-yellow/index.html games/dispatch/index.html games/gta2/index.html games/paper-mario-ttyd/index.html games/paper-mario-ttyd/coi-serviceworker.js seuss-search.html; do
+          for file in scram/scramjet.js controller/controller.api.js controller/controller.sw.js utils/scramjet-utils.js libcurl/index.mjs epoxy/index.mjs games/plants-vs-zombies-ds/index.html games/pvz-portable/index.html games/mario-kart-64/index.html games/1v1-lol/index.html games/fnae/index.html games/zelda-oot/index.html games/centipede-arcade/index.html games/run-2/index.html games/uwu-client/index.html games/tomb-of-the-mask/index.html games/snow-rider-3d/index.html games/btd6/index.html games/repo-halloween/index.html games/garten-of-banban/index.html games/webcompiled/index.html games/eaglercraft-26-2/index.html games/gamble-with-your-friends/index.html games/buckshot/index.html games/grand-v/index.html games/karlson/index.html games/happy-sheepies/index.html games/sonic-exe/index.html games/slender/index.html games/tattletail/index.html games/jelly-drift/index.html games/deltatraveler/index.html games/thats-not-my-neighbor/index.html games/donottakethiscathome/index.html games/dead-plate/index.html games/undertale-yellow/index.html games/dispatch/index.html games/gta2/index.html games/paper-mario-ttyd/index.html games/paper-mario-ttyd/coi-serviceworker.js games/cs2go/index.html seuss-search.html; do
             echo "Checking $BASE/$file"
             curl --fail --location --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors --max-time 20 -o /tmp/asset-check "$BASE/$file"
             test -s /tmp/asset-check
@@ -142,6 +144,8 @@ jobs:
         env:
           PLAYWRIGHT_CHANNEL: chromium
         run: npm run test:calls-browser
+      - name: Apps Script arcade browser checks
+        run: npm run test:appsscript
 
   cloudflare-deploy:
     # The arcade relay (pinned game asset routes, BeamNG pack streaming, and

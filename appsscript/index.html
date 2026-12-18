@@ -1,78 +1,305 @@
 <!doctype html>
 <html lang="en">
 <head>
-<base target="_top">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<base target="_top">
+<title>Seuss Arcade</title>
+<?!= include('shared') ?>
 <style>
-  :root { color-scheme: dark; --bg:#0b0b0b; --panel:#151515; --edge:#2c2c2c; --text:#f2f0ea; --muted:#a0a0a0; }
-  * { box-sizing: border-box; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
-    font-family:"Josefin Sans","Segoe UI",system-ui,Arial,sans-serif; }
-  body { display:flex; flex-direction:column; height:100dvh; }
-  header { flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px;
-    padding:10px 14px; border-bottom:1px solid var(--edge); background:#080808; }
-  header .name { font-size:16px; letter-spacing:.4px; }
-  header .name b { font-weight:800; }
-  header .tools { display:flex; gap:8px; align-items:center; }
-  header a { color:var(--text); text-decoration:none; font:inherit; font-size:13px;
-    padding:7px 11px; border:1px solid var(--edge); border-radius:6px; background:#181818; }
-  header a:hover { background:#262626; }
-  main { flex:1 1 auto; min-height:0; }
-  #player { display:flex; flex-direction:column; height:100%; }
-  #player iframe { flex:1 1 auto; width:100%; border:0; background:#000; }
-  #tabs { flex:none; padding:8px 14px; font-size:12px; color:var(--muted);
-    border-bottom:1px solid var(--edge); background:var(--panel); }
-  #list { height:100%; overflow:auto; padding:18px 16px 40px; }
-  #list h1 { font-size:20px; margin:4px 0 4px; }
-  #list p { margin:0 0 18px; color:var(--muted); font-size:13px; max-width:60ch; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:10px; }
-  .game { display:flex; flex-direction:column; gap:4px; padding:12px 13px; border:1px solid var(--edge);
-    border-radius:8px; background:#121212; color:var(--text); text-decoration:none; }
-  .game:hover { background:#1e1e1e; border-color:#4a4a4a; }
-  .game span { font-size:14px; }
-  .game small { color:var(--muted); font-size:11px; letter-spacing:.3px; }
+  .page {
+    width: min(1080px, 100%);
+    margin: 0 auto;
+    padding: clamp(26px, 6vw, 58px) clamp(16px, 4vw, 34px) 18px;
+  }
+  .eyebrow {
+    margin: 0 0 14px;
+    font-size: 10.5px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  .hero {
+    display: grid;
+    gap: 16px;
+    padding-bottom: clamp(24px, 4vw, 34px);
+    border-bottom: 1px solid var(--edge);
+  }
+  .hero h1 {
+    margin: 0;
+    max-width: 18ch;
+    font-size: clamp(34px, 7.4vw, 66px);
+    font-weight: 650;
+    line-height: 1.02;
+    letter-spacing: -0.025em;
+  }
+  .hero h1 em { font-style: normal; color: var(--accent); }
+  .lede {
+    margin: 0;
+    max-width: 62ch;
+    font-size: clamp(14px, 1.7vw, 16px);
+    line-height: 1.7;
+    color: var(--muted);
+  }
+  .meta { display: flex; flex-wrap: wrap; gap: 7px; }
+  .meta span {
+    font-size: 10.5px;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border: 1px solid var(--edge);
+    border-radius: 999px;
+    padding: 6px 11px;
+    background: #101010;
+  }
+  .notice {
+    margin: 18px 0 0;
+    padding: 11px 13px;
+    font-size: 13px;
+    color: var(--accent);
+    border: 1px solid var(--edge-2);
+    border-radius: 8px;
+    background: #141310;
+  }
+  .notice:empty { display: none; }
+  .games {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+    gap: 11px;
+    margin: 26px 0 0;
+    padding: 0;
+  }
+  .game {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 15px;
+    padding: 17px 18px;
+    text-decoration: none;
+    color: var(--text);
+    background: #0f0f0e;
+    border: 1px solid var(--edge);
+    border-radius: 11px;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  }
+  .game:hover {
+    background: #171614;
+    border-color: #4a463d;
+    transform: translateY(-1px);
+  }
+  .num {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--faint);
+    align-self: start;
+    padding-top: 3px;
+  }
+  .game h2 { margin: 0 0 4px; font-size: 16.5px; font-weight: 650; letter-spacing: 0.01em; }
+  .game p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+  .game small {
+    display: block;
+    margin-top: 7px;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  .best {
+    display: inline-block;
+    margin-top: 8px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+  }
+  .arrow {
+    font-size: 17px;
+    color: var(--faint);
+    transition: color 0.15s ease, transform 0.15s ease;
+  }
+  .game:hover .arrow { color: var(--accent); transform: translateX(3px); }
+  .big {
+    margin: 30px 0 0;
+    padding-top: 24px;
+    border-top: 1px solid var(--edge);
+  }
+  .big-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .big-head h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: 0.01em; }
+  .big-head span {
+    font-size: 10.5px;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  .big-game {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 18px;
+    padding: 19px 20px;
+    text-decoration: none;
+    color: var(--text);
+    background: #12110e;
+    border: 1px solid var(--edge-2);
+    border-radius: 11px;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  }
+  .big-game:hover {
+    background: #191712;
+    border-color: #5b5548;
+    transform: translateY(-1px);
+  }
+  .big-game h3 { margin: 0 0 5px; font-size: 18px; font-weight: 650; letter-spacing: 0.01em; }
+  .big-game p { margin: 0; max-width: 70ch; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+  .big-game small {
+    display: block;
+    margin-top: 9px;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    line-height: 1.7;
+    color: var(--faint);
+  }
+  .big-game:hover .arrow { color: var(--accent); transform: translateX(3px); }
+  .big-game .big-warn {
+    margin: 10px 0 0;
+    padding: 8px 11px;
+    max-width: 70ch;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--accent);
+    border: 1px solid var(--edge-2);
+    border-radius: 8px;
+    background: #141310;
+  }
+  .big-game .big-warn[hidden] { display: none; }
+  .end {
+    margin: 26px 0 0;
+    padding-top: 20px;
+    border-top: 1px solid var(--edge);
+    font-size: 12.5px;
+    line-height: 1.75;
+    color: var(--faint);
+  }
+  .end a { color: var(--muted); text-underline-offset: 3px; }
+  @media (max-width: 520px) {
+    .hero h1 { max-width: none; }
+    .games { grid-template-columns: 1fr; }
+    .game { padding: 15px; }
+    .big-game { padding: 15px; }
+  }
 </style>
-  <title><?= selected ? selected.name : "Seuss Games" ?></title>
 </head>
 <body>
-<header>
-  <div class="name"><b>Seuss Games</b></div>
-  <div class="tools">
-    <? if (selected) { ?>
-      <a href="<?= selected.url ?>" target="_blank" rel="noopener">Open in a full tab ↗</a>
-      <a href="<?= base ?>">Game list</a>
-    <? } else { ?>
-      <a href="<?= site ?>/seuss-search.html" target="_blank" rel="noopener">Seuss Search ↗</a>
-    <? } ?>
+<header class="bar">
+  <div class="bar-side">
+    <span class="brand"><b>SEUSS</b> ARCADE</span>
+  </div>
+  <div class="bar-side">
+    <a class="chip" href="<?= base ?>" target="_blank" rel="noopener">Open in a tab</a>
+    <a class="chip" href="<?= site ?>" target="_blank" rel="noopener">Full arcade</a>
   </div>
 </header>
+<main class="page">
+  <p class="eyebrow">Google Apps Script edition</p>
+  <div class="hero">
+    <h1>Small games that live <em>in this project</em>.</h1>
+    <p class="lede">Every game in the list below is a local HTML file inside this Apps Script app.
+      The app serves its own code and plays it on this page: no frame around another
+      site, no external game host. Open a card to play. The big game below works
+      another way: it streams its game data from the official GitHub copy.</p>
+    <div class="meta">
+      <span><b id="count">7</b> local games</span>
+      <span>Keyboard and touch</span>
+      <span>Best scores stay in this browser</span>
+    </div>
+    <p class="notice"><?= notice ?></p>
+  </div>
+  <div class="games" id="games"></div>
+  <section class="big" aria-labelledby="big-title">
+    <div class="big-head">
+      <h2 id="big-title">Big game</h2>
+      <span>Loads from the official GitHub copy</span>
+    </div>
+    <a class="big-game" id="geometry-dash" href="<?= base ?>?game=geometrydash">
+      <div>
+        <h3>Geometry Dash</h3>
+        <p>The community web port. This project holds only the small loader page.
+          The game data comes from the official GitHub copy each time you start.</p>
+        <small>Needs internet and a current Chrome or Edge · first start downloads about 510 MB · no online play</small>
+        <p class="big-warn" id="big-warn" hidden>This browser cannot run Geometry Dash. Open this page in a current Chrome or Edge.</p>
+      </div>
+      <span class="arrow" aria-hidden="true">→</span>
+    </a>
+  </section>
+  <p class="end">
+    Other big games (Nintendo 64, GameCube and Unity builds) need gigabytes of game
+    files. Apps Script keeps 50 MB per project, so those stay on the site that
+    hosts them: <a href="<?= site ?>" target="_blank" rel="noopener">the full arcade</a>.
+  </p>
+</main>
+<script>
+var GAMES = <?!= gamesJson ?>;
+var BASE = <?!= baseJson ?>;
+(function () {
+  "use strict";
+  var grid = document.getElementById("games");
+  document.getElementById("count").textContent = String(GAMES.length);
 
-<? if (selected) { ?>
-<main id="player">
-  <div id="tabs">
-    <?= selected.name ?><? if (selected.fullTab) { ?> · this game needs its own tab: use “Open in a full tab”.<? } else { ?> · the full screen is best in its own tab: use “Open in a full tab”.<? } ?>
-  </div>
-  <iframe src="<?= selected.url ?>" title="<?= selected.name ?>"
-    allow="fullscreen; autoplay; gamepad; microphone; camera; clipboard-write; screen-wake-lock"
-    allowfullscreen referrerpolicy="no-referrer"></iframe>
-</main>
-<? } else { ?>
-<main id="list">
-  <h1>Pick a game</h1>
-  <p><?= games.length ?> local games. Each one opens in this page and loads from the site.
-    The page asks for the site password once. The full screen is best in its own tab,
-    so use “Open in a full tab” when you want it. A game marked “full tab” needs its
-    own tab to start.</p>
-  <div class="grid">
-    <? for (var i = 0; i < games.length; i++) { ?>
-      <a class="game" href="<?= base ?>?id=<?= games[i].id ?>">
-        <span><?= games[i].name ?></span>
-        <? if (games[i].fullTab) { ?><small>FULL TAB</small><? } ?>
-      </a>
-    <? } ?>
-  </div>
-</main>
-<? } ?>
+  function card(game, index) {
+    var link = document.createElement("a");
+    link.className = "game";
+    link.href = BASE + "?game=" + encodeURIComponent(game.id);
+
+    var number = document.createElement("span");
+    number.className = "num";
+    number.textContent = String(index + 1).padStart(2, "0");
+
+    var body = document.createElement("div");
+    var name = document.createElement("h2");
+    name.textContent = game.name;
+    var blurb = document.createElement("p");
+    blurb.textContent = game.blurb;
+    var controls = document.createElement("small");
+    controls.textContent = game.controls;
+    body.appendChild(name);
+    body.appendChild(blurb);
+    body.appendChild(controls);
+
+    var best = Arcade.best(game.id);
+    if (best > 0) {
+      var record = document.createElement("span");
+      record.className = "best";
+      record.textContent = "Best " + best;
+      body.appendChild(record);
+    }
+
+    var arrow = document.createElement("span");
+    arrow.className = "arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "→";
+
+    link.appendChild(number);
+    link.appendChild(body);
+    link.appendChild(arrow);
+    return link;
+  }
+
+  for (var i = 0; i < GAMES.length; i++) grid.appendChild(card(GAMES[i], i));
+
+  // Geometry Dash needs WebAssembly JavaScript Promise Integration (JSPI).
+  // The local games do not, so warn before the visitor opens the big game.
+  var warn = document.getElementById("big-warn");
+  var wasm = window.WebAssembly;
+  if (warn && !(wasm && "Suspending" in wasm)) warn.hidden = false;
+})();
+</script>
 </body>
 </html>

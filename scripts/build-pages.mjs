@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
 import { stampLibraryVersion } from "./stamp-library-version.mjs";
 import { gatePage } from "./gate-page.mjs";
+import { buildCs2go } from "./cs2go.mjs";
 import { SITE_MIRRORS, sitePagePath } from "./surge-mirrors.mjs";
 
 const require=createRequire(import.meta.url);
@@ -688,6 +689,9 @@ try{
   console.log("Published Buckshot Roulette entry page; game files stream from Cloudflare.");
   }
 }
+// CS2GO is built from pinned upstream source into dist/games/cs2go/; its game
+// data streams from the author's public bucket, not from this artifact.
+await buildCs2go({ out });
 // A direct URL to a game page must meet the same password as the front door.
 // The gate decides from localStorage, so it is a no-op inside the player once
 // the visitor has unlocked the arcade. Only locally published launchers are

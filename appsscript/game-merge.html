@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<base target="_top">
+<title>2048 · Seuss Arcade</title>
+<?!= include('shared') ?>
+<style>
+  .board {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: clamp(6px, 1.7vw, 10px);
+    width: min(88vw, 56vh, 464px);
+    aspect-ratio: 1;
+    padding: clamp(7px, 1.8vw, 10px);
+    background: #121110;
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: #1a1917;
+    font-family: var(--mono);
+    font-size: clamp(17px, 5.6vw, 34px);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: #f3eddd;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+  .cell[data-len="4"] { font-size: clamp(13px, 4.2vw, 26px); }
+  .cell[data-len="5"] { font-size: clamp(11px, 3.6vw, 22px); }
+  .cell[data-v="0"] { color: transparent; }
+  .cell[data-v="2"] { background: #24231f; }
+  .cell[data-v="4"] { background: #2e2d27; }
+  .cell[data-v="8"] { background: #3b3930; }
+  .cell[data-v="16"] { background: #494636; }
+  .cell[data-v="32"] { background: #5a553f; }
+  .cell[data-v="64"] { background: #6d6648; }
+  .cell[data-v="128"] { background: #847a54; color: #14120f; }
+  .cell[data-v="256"] { background: #9a8e60; color: #14120f; }
+  .cell[data-v="512"] { background: #b0a26c; color: #14120f; }
+  .cell[data-v="1024"] { background: #c8b87c; color: #14120f; }
+  .cell[data-v="2048"] { background: #e8d9b5; color: #14120f; }
+  .cell[data-v="4096"], .cell[data-v="8192"] { background: #f6ecd2; color: #14120f; }
+  .cell.pop { animation: pop 0.16s ease; }
+  @keyframes pop {
+    from { transform: scale(0.72); }
+    to { transform: scale(1); }
+  }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-side">
+    <a class="chip" href="<?= base ?>">← All games</a>
+    <span class="bar-name">2048</span>
+  </div>
+  <div class="bar-side">
+    <button class="chip" type="button" data-sound>Sound on</button>
+    <button class="chip" type="button" data-full="#stage">Full screen</button>
+    <a class="chip" href="<?= base ?>?game=merge" target="_blank" rel="noopener">Open in a tab</a>
+  </div>
+</header>
+<main class="stage" id="stage">
+  <div class="frame">
+    <div class="board" id="board" aria-label="2048 board"></div>
+    <div class="overlay" id="overlay">
+      <h1 id="ovTitle">2048</h1>
+      <p id="ovText">Slide the tiles and join equal numbers.</p>
+      <p class="big" id="ovScore" hidden></p>
+      <button class="btn" id="ovBtn" type="button">Start</button>
+      <p class="hint" id="ovHint">Arrow keys, WASD or swipe</p>
+    </div>
+  </div>
+  <div class="hud">
+    <div class="stat">Score <b id="score">0</b></div>
+    <div class="stat">Best <b id="best">0</b></div>
+    <div class="actions">
+      <button class="btn ghost" type="button" id="resetBtn">New game</button>
+    </div>
+  </div>
+  <p class="hint">Arrow keys, WASD or swipe · equal tiles join</p>
+</main>
+<script>
+(function () {
+  "use strict";
+  var SIZE = 4;
+  var boardEl = document.getElementById("board");
+  var overlay = document.getElementById("overlay");
+  var ovTitle = document.getElementById("ovTitle");
+  var ovText = document.getElementById("ovText");
+  var ovScore = document.getElementById("ovScore");
+  var ovBtn = document.getElementById("ovBtn");
+  var ovHint = document.getElementById("ovHint");
+  var scoreEl = document.getElementById("score");
+  var bestEl = document.getElementById("best");
+  var resetBtn = document.getElementById("resetBtn");
+
+  var grid = new Array(SIZE * SIZE).fill(0);
+  var cells = [];
+  var score = 0;
+  var best = Arcade.best("merge");
+  var won = false;
+  var over = false;
+  var mode = "win";
+  var moves = 0;
+
+  for (var i = 0; i < SIZE * SIZE; i++) {
+    var cell = document.createElement("div");
+    cell.className = "cell";
+    cell.dataset.v = "0";
+    boardEl.appendChild(cell);
+    cells.push(cell);
+  }
+
+  function updateHud() {
+    scoreEl.textContent = String(score);
+    bestEl.textContent = String(best);
+  }
+
+  function paint(popIndex) {
+    for (var i = 0; i < cells.length; i++) {
+      var value = grid[i];
+      cells[i].textContent = value ? String(value) : "";
+      cells[i].dataset.v = String(value);
+      cells[i].dataset.len = String(value).length;
+      if (i === popIndex) {
+        cells[i].classList.remove("pop");
+        void cells[i].offsetWidth;
+        cells[i].classList.add("pop");
+      }
+    }
+  }
+
+  function freeCells() {
+    var free = [];
+    for (var i = 0; i < grid.length; i++) if (!grid[i]) free.push(i);
+    return free;
+  }
+
+  function spawn() {
+    var free = freeCells();
+    if (!free.length) return -1;
+    var index = free[Math.floor(Math.random() * free.length)];
+    grid[index] = Math.random() < 0.9 ? 2 : 4;
+    return index;
+  }
+
+  function canMove() {
+    if (freeCells().length) return true;
+    for (var r = 0; r < SIZE; r++) {
+      for (var c = 0; c < SIZE; c++) {
+        var v = grid[r * SIZE + c];
+        if (c + 1 < SIZE && grid[r * SIZE + c + 1] === v) return true;
+        if (r + 1 < SIZE && grid[(r + 1) * SIZE + c] === v) return true;
+      }
+    }
+    return false;
+  }
+
+  function newGame() {
+    grid = new Array(SIZE * SIZE).fill(0);
+    score = 0;
+    won = false;
+    over = false;
+    moves = 0;
+    boardEl.dataset.moves = "0";
+    overlay.hidden = true;
+    spawn();
+    spawn();
+    updateHud();
+    paint(-1);
+  }
+
+  function show(title, text, label, hint) {
+    ovTitle.textContent = title;
+    ovText.textContent = text;
+    ovBtn.textContent = label;
+    ovHint.textContent = hint;
+    ovScore.hidden = true;
+    overlay.hidden = false;
+  }
+
+  function positions(dir, line) {
+    var out = [];
+    for (var j = 0; j < SIZE; j++) {
+      var r, c;
+      if (dir === "left") { r = line; c = j; }
+      else if (dir === "right") { r = line; c = SIZE - 1 - j; }
+      else if (dir === "up") { r = j; c = line; }
+      else { r = SIZE - 1 - j; c = line; }
+      out.push(r * SIZE + c);
+    }
+    return out;
+  }
+
+  function move(dir) {
+    if (over || !overlay.hidden) return;
+    var changed = false;
+    var gained = 0;
+    for (var line = 0; line < SIZE; line++) {
+      var spots = positions(dir, line);
+      var values = [];
+      for (var s = 0; s < spots.length; s++) if (grid[spots[s]]) values.push(grid[spots[s]]);
+      var out = [];
+      var k = 0;
+      while (k < values.length) {
+        if (k + 1 < values.length && values[k] === values[k + 1]) {
+          var merged = values[k] * 2;
+          out.push(merged);
+          gained += merged;
+          k += 2;
+        } else {
+          out.push(values[k]);
+          k += 1;
+        }
+      }
+      for (var p = 0; p < spots.length; p++) {
+        var next = out[p] || 0;
+        if (grid[spots[p]] !== next) changed = true;
+        grid[spots[p]] = next;
+      }
+    }
+    if (!changed) {
+      Arcade.tone(160, 0.04, "square", 0.02);
+      return;
+    }
+    score += gained;
+    moves += 1;
+    boardEl.dataset.moves = String(moves);
+    var newIndex = spawn();
+    updateHud();
+    paint(newIndex);
+    Arcade.tone(gained ? 520 : 300, 0.05, "triangle", 0.035, gained ? 700 : 340);
+    if (gained) setTimeout(function () { Arcade.tone(760, 0.06, "triangle", 0.03, 900); }, 60);
+    if (!won) {
+      for (var i = 0; i < grid.length; i++) {
+        if (grid[i] === 2048) {
+          won = true;
+          mode = "win";
+          show("2048", "You joined the last tile. Keep going for a higher score.", "Keep going", "The board is still open");
+          break;
+        }
+      }
+    }
+    if (!canMove()) {
+      over = true;
+      var record = Arcade.saveBest("merge", score);
+      best = Arcade.best("merge");
+      updateHud();
+      mode = "over";
+      show("No moves left", record ? "A new best score." : "The board is full.", "New game", "Every tile is blocked");
+      ovScore.textContent = String(score);
+      ovScore.hidden = false;
+    }
+  }
+
+  ovBtn.addEventListener("click", function () {
+    if (mode === "over") newGame();
+    else overlay.hidden = true;
+  });
+  resetBtn.addEventListener("click", function () {
+    newGame();
+    Arcade.tone(320, 0.05, "triangle", 0.04, 420);
+  });
+
+  document.addEventListener("keydown", function (event) {
+    var key = event.key;
+    var handled = true;
+    if (key === "ArrowLeft" || key === "a" || key === "A") move("left");
+    else if (key === "ArrowRight" || key === "d" || key === "D") move("right");
+    else if (key === "ArrowUp" || key === "w" || key === "W") move("up");
+    else if (key === "ArrowDown" || key === "s" || key === "S") move("down");
+    else handled = false;
+    if (handled) event.preventDefault();
+  });
+
+  var start = null;
+  boardEl.addEventListener("pointerdown", function (event) {
+    start = { x: event.clientX, y: event.clientY };
+  });
+  boardEl.addEventListener("pointerup", function (event) {
+    if (!start) return;
+    var dx = event.clientX - start.x;
+    var dy = event.clientY - start.y;
+    start = null;
+    if (Math.abs(dx) < 22 && Math.abs(dy) < 22) return;
+    if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? "right" : "left");
+    else move(dy > 0 ? "down" : "up");
+  });
+  boardEl.addEventListener("pointercancel", function () { start = null; });
+
+  newGame();
+  mode = "win";
+  show("2048", "Slide the tiles and join equal numbers.", "Start", "Arrow keys, WASD or swipe");
+})();
+</script>
+</body>
+</html>
